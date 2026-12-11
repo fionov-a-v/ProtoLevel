@@ -1,0 +1,30 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/fionov-a-v/ProtoLevel/schemas/scatter.schema.json",
+  "title": "ProtoLevel scatter.json",
+  "description": "Экземпляры разброса (лес, кусты, камни): items[preset] = [[x, z, rotY, scale], ...]; y — по рельефу.",
+  "type": "object",
+  "required": ["format", "items"],
+  "properties": {
+    "format": { "enum": ["protolevel/scatter", "worldsketch/scatter"] },
+    "version": { "type": "integer", "minimum": 1 },
+    "note": { "type": "string" },
+    "presets": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "object", "additionalProperties": false,
+        "properties": {
+          "kind": { "type": "string" }, "label": { "type": "string" }, "shape": { "type": "string" }, "color": { "type": "string" },
+          "defaultSize": { "type": "array", "items": { "type": "number" }, "minItems": 3, "maxItems": 3 }
+        }
+      }
+    },
+    "items": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "array",
+        "items": { "type": "array", "items": { "type": "number" }, "minItems": 2, "maxItems": 4 }
+      }
+    }
+  }
+}

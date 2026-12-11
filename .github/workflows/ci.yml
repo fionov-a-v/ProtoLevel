@@ -1,0 +1,38 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  unit:
+    name: Юнит-тесты (Node)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm test
+
+  checks:
+    name: Схемы, PWA, тестовая страница
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install jsonschema
+      - name: JSON Schema корректны, примеры им соответствуют
+        run: python tests/check_schemas.py
+      - name: Офлайн-кэш (sw.js) знает все файлы редактора
+        run: python tests/check_pwa.py
+      - name: tests/ui-smoke.html пересобран после правок index.html
+        run: |
+          bash tests/mk_smoke.sh
+          git diff --exit-code tests/ui-smoke.html || { echo "::error::Запустите bash tests/mk_smoke.sh и закоммитьте tests/ui-smoke.html"; exit 1; }

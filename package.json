@@ -1,0 +1,11 @@
+{
+  "name": "protolevel",
+  "private": true,
+  "description": "ProtoLevel — браузерный редактор эскизов игровых уровней. Сборка не нужна; этот файл — для тестов в Node.",
+  "license": "MIT",
+  "type": "module",
+  "engines": { "node": ">=22" },
+  "scripts": {
+    "test": "node --import ./tests/node-setup.mjs tests/run-node.mjs"
+  }
+}

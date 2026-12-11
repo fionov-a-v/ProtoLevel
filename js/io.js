@@ -10,6 +10,21 @@ export function isFormat(json, kind) {
   return f === `protolevel/${kind}` || f === `worldsketch/${kind}`;
 }
 
+/** Миграции формата: MIGRATIONS[n](json) переводит файл версии n в версию n + 1.
+ *  При изменении формата: поднять SCHEMA_VERSION в catalog.js и добавить сюда шаг. */
+const MIGRATIONS = {};
+
+/** Привести файл (проект или world.json) к текущей версии формата. Файл без version считается версией 1. */
+export function migrate(json) {
+  const v = Number.isInteger(json?.version) ? json.version : 1;
+  if (v > SCHEMA_VERSION) {
+    throw new Error(`Файл сохранён более новой версией ProtoLevel (формат v${v}, этот редактор понимает до v${SCHEMA_VERSION}). Обновите редактор.`);
+  }
+  let out = { ...json, version: v };
+  for (let i = v; i < SCHEMA_VERSION; i++) out = { ...MIGRATIONS[i](out), version: i + 1 };
+  return out;
+}
+
 // ---------- base64 ----------
 export function bytesToBase64(bytes) {
   let s = '';
@@ -184,6 +199,7 @@ export function serializeProject(world) {
 
 export function deserializeProject(json) {
   if (!isFormat(json, 'project')) throw new Error('Это не проект ProtoLevel');
+  json = migrate(json);
   const tj = json.terrain;
   // Старые проекты: { size, resolution } — квадрат от (0, 0).
   const terrain = new Terrain({
@@ -364,6 +380,7 @@ export function buildWorldJson(world) {
 /** Все слои (объекты, стены, зоны, пути, заметки) из world.json — например, отредактированного ИИ. */
 export function layersFromWorldJson(json) {
   if (!isFormat(json, 'world')) throw new Error('Это не world.json');
+  json = migrate(json);
   const layers = Object.fromEntries(LAYER_KEYS.map((k) => [k, (json[k] ?? []).map(NORMALIZE[k])]));
   layers.groups = normalizeGroups(json.groups, layers);
   const seen = new Set();

@@ -3,7 +3,12 @@
 Лёгкий браузерный редактор для быстрого эскиза игровых миров: рельеф, объекты, заметки.
 Эскиз сохраняется в «смысловой» `world.json`, понятный ИИ (Claude, ChatGPT) и импортёру Unity.
 
-## Запуск
+[![CI](https://github.com/fionov-a-v/ProtoLevel/actions/workflows/ci.yml/badge.svg)](https://github.com/fionov-a-v/ProtoLevel/actions/workflows/ci.yml)
+
+**Попробовать без установки:** https://fionov-a-v.github.io/ProtoLevel/ — редактор можно установить как приложение
+(значок установки в адресной строке), после первого открытия он работает без интернета.
+
+## Запуск у себя
 
 Сборка и интернет не нужны: Three.js лежит в проекте (`vendor/three`).
 
@@ -20,6 +25,15 @@ python3 serve.py
 Если это случилось — обновите страницу с очисткой кэша (Ctrl+Shift+R).
 
 Если что-то пошло не так, ошибка показывается красным окном в правом нижнем углу вьюпорта.
+
+## Тесты
+
+- **В браузере:** запустите `python3 serve.py` и откройте http://127.0.0.1:5173/tests/unit.html.
+- **В Node 22+:** `npm test` (зависимостей нет, `npm install` не нужен).
+- **Схемы:** `python3 tests/check_schemas.py` (нужен `pip install jsonschema`).
+
+Те же проверки запускает CI на каждый push и pull request. После правок `index.html` пересоберите
+тестовую страницу без WebGL: `bash tests/mk_smoke.sh`.
 
 ## Что умеет
 
@@ -57,7 +71,7 @@ python3 serve.py
 - **Карта 2D:** просмотр topdown.png прямо в редакторе.
 - **Импорт `world.json` обратно:** ИИ может изменить мир, а вы откроете результат в редакторе.
 
-Формат описан в [docs/WORLD_FORMAT.md](docs/WORLD_FORMAT.md).
+Формат описан в [docs/WORLD_FORMAT.md](docs/WORLD_FORMAT.md), машиночитаемая схема — [schemas/world.schema.json](schemas/world.schema.json).
 
 ## Импорт в Unity
 
@@ -87,10 +101,16 @@ js/objects.js     блокаут-модели пресетов, трансфор
 js/io.js          проект, world.json, RAW
 js/history.js     undo/redo
 js/main.js        приложение: ввод, камеры, панели
+tests/unit/        юнит-тесты (geom, рельеф и врезка, io, brief, zip, история, схема); tests/unit.html — запуск в браузере
+tests/run-node.mjs   запуск юнит-тестов в Node (npm test)
+tests/check_*.py     проверки схем и офлайн-кэша для CI
 tests/ui-smoke.html  тот же редактор с заглушкой рендерера — для проверки 3D-ветки кода там, где нет WebGL
 tests/mk_smoke.sh    пересобирает ui-smoke.html из index.html (запускать после правок index.html)
 unity/com.protolevel.importer/  пакет Unity: импорт экспорта .zip в сцену
 vendor/three/     three.js r170: только нужные редактору файлы (лицензия MIT)
+schemas/          JSON Schema для world.json и scatter.json
+manifest.webmanifest, sw.js, icons/  установка как приложение и работа без сети (PWA)
+.github/workflows/  CI и публикация демо на GitHub Pages
 ```
 
 ## Лицензия

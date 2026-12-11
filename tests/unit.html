@@ -1,0 +1,48 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>Юнит-тесты — ProtoLevel</title>
+<script type="importmap">
+{
+  "imports": {
+    "three": "../vendor/three/build/three.module.min.js",
+    "three/addons/": "../vendor/three/examples/jsm/"
+  }
+}
+</script>
+<style>
+  body { font: 14px/1.5 system-ui, sans-serif; background: #15181c; color: #dde3ea; margin: 24px; }
+  h1 { font-size: 18px; }
+  .ok { color: #7bd88f; } .fail { color: #ff6b6b; }
+  pre { white-space: pre-wrap; margin: 2px 0 10px 22px; color: #ffb4b4; }
+  li { list-style: none; }
+</style>
+</head>
+<body>
+<h1 id="summary">Тесты выполняются…</h1>
+<ul id="list"></ul>
+<script type="module">
+  const summary = document.getElementById('summary');
+  try {
+    const { run } = await import('./unit/all.js');
+    const r = await run();
+    window.TEST_RESULTS = r;
+    summary.textContent = `${r.failed ? '✗' : '✓'} пройдено ${r.passed}, упало ${r.failed}`;
+    summary.className = r.failed ? 'fail' : 'ok';
+    const list = document.getElementById('list');
+    for (const t of r.results) {
+      const li = document.createElement('li');
+      li.innerHTML = `<span class="${t.ok ? 'ok' : 'fail'}">${t.ok ? '✓' : '✗'}</span> `;
+      li.append(t.name);
+      if (!t.ok) { const pre = document.createElement('pre'); pre.textContent = t.error; li.append(pre); }
+      list.append(li);
+    }
+  } catch (e) {
+    window.TEST_RESULTS = { passed: 0, failed: 1, results: [{ name: 'загрузка тестов', ok: false, error: e.stack ?? String(e) }] };
+    summary.textContent = '✗ тесты не загрузились: ' + (e.message ?? e);
+    summary.className = 'fail';
+  }
+</script>
+</body>
+</html>

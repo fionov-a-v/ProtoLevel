@@ -1,0 +1,178 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/fionov-a-v/ProtoLevel/schemas/world.schema.json",
+  "title": "ProtoLevel world.json",
+  "description": "Смысловое описание игрового мира ProtoLevel для ИИ и импортёров движков. Единицы — метры; +X восток, +Y вверх, +Z север (как в Unity). Описание полей — docs/WORLD_FORMAT.md.",
+  "type": "object",
+  "required": ["format", "version", "name", "terrain"],
+  "properties": {
+    "format": { "enum": ["protolevel/world", "worldsketch/world"], "description": "worldsketch/world — файлы, сохранённые до переименования проекта" },
+    "version": { "type": "integer", "minimum": 1 },
+    "name": { "type": "string" },
+    "generatedAt": { "type": "string" },
+    "conventions": { "$ref": "#/$defs/stringMap" },
+    "terrain": { "$ref": "#/$defs/terrain" },
+    "kinds": { "$ref": "#/$defs/stringMap" },
+    "presets": { "type": "object", "additionalProperties": { "$ref": "#/$defs/preset" } },
+    "wallTypes": { "$ref": "#/$defs/stringMap" },
+    "zoneKinds": { "$ref": "#/$defs/stringMap" },
+    "pathKinds": { "$ref": "#/$defs/stringMap" },
+    "roadSurfaces": { "$ref": "#/$defs/stringMap" },
+    "scatter": { "$ref": "#/$defs/scatterSummary" },
+    "groups": { "type": "array", "items": { "$ref": "#/$defs/group" } },
+    "summary": { "type": "object" },
+    "objects": { "type": "array", "items": { "$ref": "#/$defs/object" } },
+    "walls": { "type": "array", "items": { "$ref": "#/$defs/wall" } },
+    "zones": { "type": "array", "items": { "$ref": "#/$defs/zone" } },
+    "paths": { "type": "array", "items": { "$ref": "#/$defs/path" } },
+    "notes": { "type": "array", "items": { "$ref": "#/$defs/note" } }
+  },
+  "$defs": {
+    "id": { "type": "string", "minLength": 1, "description": "Уникален во всём мире: объекты, стены, зоны, пути, заметки" },
+    "stringMap": { "type": "object", "additionalProperties": { "type": "string" } },
+    "strings": { "type": "array", "items": { "type": "string" } },
+    "vec2": { "type": "array", "items": { "type": "number" }, "minItems": 2, "maxItems": 2 },
+    "vec3": { "type": "array", "items": { "type": "number" }, "minItems": 3, "maxItems": 3 },
+    "ivec2": { "type": "array", "items": { "type": "integer", "minimum": 2 }, "minItems": 2, "maxItems": 2 },
+    "points": { "type": "array", "items": { "$ref": "#/$defs/vec2" }, "description": "[[x, z], ...] по земле" },
+    "rows": {
+      "type": "array",
+      "items": {
+        "type": "object", "required": ["z", "map"], "additionalProperties": false,
+        "properties": { "z": { "type": "number" }, "map": { "type": "string" } }
+      }
+    },
+    "terrain": {
+      "type": "object",
+      "required": ["bounds", "size", "heightRange"],
+      "additionalProperties": false,
+      "properties": {
+        "bounds": {
+          "type": "object", "required": ["minX", "minZ", "maxX", "maxZ"], "additionalProperties": false,
+          "properties": { "minX": { "type": "number" }, "minZ": { "type": "number" }, "maxX": { "type": "number" }, "maxZ": { "type": "number" } }
+        },
+        "size": { "$ref": "#/$defs/vec2" },
+        "heightRange": { "$ref": "#/$defs/vec2" },
+        "cell": { "type": "number", "exclusiveMinimum": 0 },
+        "resolution": { "$ref": "#/$defs/ivec2" },
+        "heightmap": {
+          "type": "object", "required": ["file"], "additionalProperties": false,
+          "properties": { "file": { "type": "string" }, "format": { "type": "string" }, "unity": { "type": "string" } }
+        },
+        "splatmap": {
+          "type": "object", "required": ["file"], "additionalProperties": false,
+          "properties": { "file": { "type": "string" }, "format": { "type": "string" } }
+        },
+        "stats": {
+          "type": "object", "additionalProperties": false,
+          "properties": { "minHeight": { "type": "number" }, "maxHeight": { "type": "number" }, "meanHeight": { "type": "number" } }
+        },
+        "layers": {
+          "type": "array",
+          "items": {
+            "type": "object", "required": ["index", "char", "id"], "additionalProperties": false,
+            "properties": {
+              "index": { "type": "integer", "minimum": 0, "maximum": 255 },
+              "char": { "type": "string", "minLength": 1, "maxLength": 1 },
+              "id": { "type": "string" }, "label": { "type": "string" }, "color": { "type": "string" }
+            }
+          }
+        },
+        "overview": {
+          "type": "object", "required": ["step", "xs", "heights"], "additionalProperties": false,
+          "description": "Грубая сетка рельефа; строки с севера на юг",
+          "properties": {
+            "note": { "type": "string" },
+            "step": { "type": "number", "exclusiveMinimum": 0 },
+            "xs": { "type": "array", "items": { "type": "number" } },
+            "heights": {
+              "type": "array",
+              "items": {
+                "type": "object", "required": ["z", "h"], "additionalProperties": false,
+                "properties": { "z": { "type": "number" }, "h": { "type": "array", "items": { "type": "number" } } }
+              }
+            },
+            "layerMap": { "$ref": "#/$defs/rows" }
+          }
+        }
+      }
+    },
+    "preset": {
+      "type": "object", "additionalProperties": false,
+      "properties": {
+        "kind": { "type": "string" }, "label": { "type": "string" }, "shape": { "type": "string" },
+        "color": { "type": "string" }, "defaultSize": { "$ref": "#/$defs/vec3" }, "description": { "type": "string" },
+        "prefab": { "type": "string" }, "prefabGuid": { "type": "string" }
+      }
+    },
+    "scatterSummary": {
+      "type": "object", "required": ["file", "total"], "additionalProperties": false,
+      "properties": {
+        "file": { "type": "string" }, "note": { "type": "string" },
+        "total": { "type": "integer", "minimum": 0 },
+        "counts": { "type": "object", "additionalProperties": { "type": "integer", "minimum": 0 } },
+        "map": { "$ref": "#/$defs/rows" }
+      }
+    },
+    "group": {
+      "type": "object", "required": ["id"], "additionalProperties": false,
+      "properties": {
+        "id": { "$ref": "#/$defs/id" }, "name": { "type": "string" },
+        "members": { "$ref": "#/$defs/strings" }, "hiddenInEditor": { "type": "boolean" }
+      }
+    },
+    "object": {
+      "type": "object", "required": ["id", "preset", "pos"], "additionalProperties": false,
+      "properties": {
+        "id": { "$ref": "#/$defs/id" },
+        "kind": { "enum": ["structure", "building", "vegetation", "rock", "prop", "gameplay"] },
+        "preset": { "type": "string", "minLength": 1, "description": "Ключ из presets; prefab:<id> — префаб из каталога Unity" },
+        "name": { "type": "string" },
+        "pos": { "$ref": "#/$defs/vec3", "description": "Центр нижней грани" },
+        "rotY": { "type": "number", "description": "Градусы, = transform.eulerAngles.y в Unity; 0 — лицом на север" },
+        "size": { "type": "array", "items": { "type": "number", "exclusiveMinimum": 0 }, "minItems": 3, "maxItems": 3 },
+        "prefab": { "type": "string" }, "prefabGuid": { "type": "string" },
+        "group": { "type": "string" }, "tags": { "$ref": "#/$defs/strings" }, "note": { "type": "string" }
+      }
+    },
+    "wall": {
+      "type": "object", "required": ["id", "points"], "additionalProperties": false,
+      "properties": {
+        "id": { "$ref": "#/$defs/id" },
+        "type": { "enum": ["wall", "half_wall", "fence", "cliff", "boundary"] },
+        "name": { "type": "string" }, "points": { "$ref": "#/$defs/points" }, "closed": { "type": "boolean" },
+        "height": { "type": "number", "exclusiveMinimum": 0 }, "thickness": { "type": "number", "exclusiveMinimum": 0 },
+        "group": { "type": "string" }, "tags": { "$ref": "#/$defs/strings" }, "note": { "type": "string" }
+      }
+    },
+    "zone": {
+      "type": "object", "required": ["id", "polygon"], "additionalProperties": false,
+      "properties": {
+        "id": { "$ref": "#/$defs/id" },
+        "kind": { "enum": ["area", "combat", "safe", "trigger", "spawn_area", "quest", "restricted"] },
+        "name": { "type": "string" }, "polygon": { "$ref": "#/$defs/points" },
+        "group": { "type": "string" }, "refs": { "$ref": "#/$defs/strings" }, "tags": { "$ref": "#/$defs/strings" }, "note": { "type": "string" }
+      }
+    },
+    "path": {
+      "type": "object", "required": ["id", "points"], "additionalProperties": false,
+      "properties": {
+        "id": { "$ref": "#/$defs/id" },
+        "kind": { "enum": ["route", "patrol", "arrow", "road", "river"] },
+        "name": { "type": "string" },
+        "surface": { "enum": ["asphalt", "gravel", "dirt", "trail"], "description": "Только у kind: road" },
+        "points": { "$ref": "#/$defs/points" }, "closed": { "type": "boolean" },
+        "width": { "type": "number", "minimum": 0 },
+        "carved": { "const": true, "description": "Рельеф под дорогой или рекой уже врезан" },
+        "group": { "type": "string" }, "refs": { "$ref": "#/$defs/strings" }, "tags": { "$ref": "#/$defs/strings" }, "note": { "type": "string" }
+      }
+    },
+    "note": {
+      "type": "object", "required": ["id", "text"], "additionalProperties": false,
+      "properties": {
+        "id": { "$ref": "#/$defs/id" }, "text": { "type": "string" }, "pos": { "$ref": "#/$defs/vec3" },
+        "attachedTo": { "type": ["string", "null"] }, "group": { "type": "string" }
+      }
+    }
+  }
+}
