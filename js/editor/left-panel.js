@@ -12,7 +12,7 @@ import { minimap } from './view2d-mode.js';
 import { select } from './selection.js';
 import { setTopView } from './view.js';
 import { $, esc, toast } from './common.js';
-import { copyForAI, dlgNew, exportZip, redo, saveProject, showMap, undo } from './files.js';
+import { copyForAI, dlgNew, exportGlb, exportZip, redo, saveProject, showMap, undo } from './files.js';
 import { groupAction, groupFromSelection } from './groups.js';
 import { applyUnderlay, loadUnderlayFile, renderUnderlayPanel } from './underlay.js';
 import { loadCatalog, registerCatalog, renderPrefabPanel } from './prefabs.js';
@@ -96,6 +96,7 @@ export function buildLeftPanel() {
       case 'open': $('#file-open').click(); break;
       case 'save': saveProject(); break;
       case 'export-zip': exportZip(); break;
+      case 'export-glb': exportGlb(); break;
       case 'copy-ai': copyForAI(); break;
       case 'map': showMap(); break;
       case 'undo': undo(); break;

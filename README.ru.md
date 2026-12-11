@@ -3,7 +3,8 @@
 [English](README.md) · **Русский**
 
 Лёгкий браузерный редактор для быстрого эскиза игровых миров: рельеф, объекты, заметки.
-Эскиз сохраняется в «смысловой» `world.json`, понятный ИИ (Claude, ChatGPT) и импортёру Unity.
+Эскиз сохраняется в «смысловой» `world.json`, понятный ИИ (Claude, ChatGPT) и импортёру Unity,
+а весь блокаут экспортируется в glTF (`.glb`) для Blender, Godot, Unreal и других движков.
 
 [![CI](https://github.com/fionov-a-v/ProtoLevel/actions/workflows/ci.yml/badge.svg)](https://github.com/fionov-a-v/ProtoLevel/actions/workflows/ci.yml)
 
@@ -32,6 +33,8 @@ python3 serve.py
 
 - **В браузере:** запустите `python3 serve.py` и откройте http://127.0.0.1:5173/tests/unit.html.
 - **В Node 22+:** `npm test` (зависимостей нет, `npm install` не нужен).
+- **glTF:** `npm i --no-save gltf-validator@2.0.0-dev.3.10 && node --import ./tests/node-setup.mjs tests/validate_gltf.mjs` —
+  экспорт `.glb` каждого шаблона проходит официальный Khronos glTF Validator.
 - **Схемы:** `python3 tests/check_schemas.py` (нужен `pip install jsonschema`).
 - **В headless-браузере:** `python3 tests/browser_smoke.py` (нужны `pip install playwright` и
   `python -m playwright install chromium`): юнит-тесты в Chromium, редактор на обоих языках, шаблоны миров.
@@ -74,6 +77,7 @@ python3 serve.py
 - **Камера:** 3D-вид и вид сверху (T), подписи ID, сетка 1 м и 10 м, компас.
 - **Сохранение и история:** undo/redo, автосохранение в браузер, проект в файл.
 - **Экспорт .zip:** `brief.md` (мир словами), `world.json` (точные данные), `topdown.png` (карта сверху с координатами и id), `terrain_height.raw`.
+- **Экспорт .glb:** блокаут одним файлом glTF 2.0, см. [glTF / GLB](#gltf--glb-blender-godot-unreal) ниже.
 - **Копировать для ИИ:** brief.md + world.json в буфер, чтобы вставить в чат.
 - **Карта 2D:** просмотр topdown.png прямо в редакторе.
 - **Импорт `world.json` обратно:** ИИ может изменить мир, а вы откроете результат в редакторе.
@@ -90,6 +94,29 @@ python3 serve.py
 (или Add package from disk → `unity/com.protolevel.importer/package.json` из клона репозитория).
 Импорт: Tools → ProtoLevel → Import World… → выбрать `<имя>_export.zip` → **Import into the open scene**.
 
+## glTF / GLB (Blender, Godot, Unreal)
+
+Кнопка **Экспорт .glb** в верхней панели сохраняет `<имя>_blockout.glb` — один файл glTF 2.0, который открывает любой
+движок или 3D-редактор (Godot — как сцену, Blender — File → Import → glTF, Unreal — через Import).
+
+```
+ProtoLevel · <имя мира>     extras: format, bounds, groups
+├─ Terrain                  меш рельефа, цвет вершин — слой поверхности
+├─ Objects / Buildings, Vegetation, Rocks, Props, Blockout, Gameplay
+│  └─ house_small_01 · Кузница   заглушка той же формы, размер и поворот как в эскизе
+├─ Scatter / tree, bush, …  узел на экземпляр, общий меш на пресет
+├─ Walls                    стены по рельефу
+├─ Zones                    полупрозрачные многоугольники чуть над рельефом
+├─ Paths                    полосы дорог и рек; маршруты и патрули — пустые узлы-точки
+└─ Notes                    пустые узлы в точке заметки
+```
+
+- **Оси:** glTF правый, +Y вверх: +X — восток, −Z — север (z эскиза = −z в glTF). Единицы — метры.
+- **Данные ProtoLevel** — в `extras` каждого узла: `id`, `kind`/`type`, `preset`, `tags`, `refs`, `group`, `note`,
+  точки стен, зон и путей, текст заметки. Blender показывает их как Custom Properties, Godot 4.3+ — как metadata узла.
+- **Рельеф:** до 513 вершин по стороне; большие карты прореживаются (карта 1024 м — с шагом 2 м).
+  Точная карта высот — `terrain_height.raw` из экспорта .zip.
+
 ## Структура
 
 ```
@@ -103,6 +130,7 @@ js/view2d.js      2D-режим без WebGL: рендерер-заглушка,
 js/ruler.js       линейка: расстояния, азимуты, уклоны, углы
 js/brief.js       генератор brief.md
 js/zip.js         минимальный ZIP-архиватор
+js/gltf.js        запись glTF 2.0 / GLB и экспорт блокаута
 js/terrain.js     карта высот, кисти, рейкаст
 js/scatter.js     разброс: данные, кисть, инстансинг
 js/carve.js       врезка дорог и рек в рельеф, уклоны
@@ -117,7 +145,7 @@ js/editor/        само приложение: state.js (общее состо
                   left-panel.js, groups.js, underlay.js, prefabs.js, scene-list.js, inspector.js
 js/i18n.js        перевод интерфейса: t(), tn(), язык по браузеру, переключатель
 js/locales/en.js  английский словарь (ключ — русская фраза из кода)
-tests/unit/        юнит-тесты (geom, рельеф и врезка, io, brief, zip, история, схема, перевод, шаблоны); tests/unit.html — запуск в браузере
+tests/unit/        юнит-тесты (geom, рельеф и врезка, io, brief, zip, история, схема, перевод, шаблоны, glTF); tests/unit.html — запуск в браузере
 tests/run-node.mjs   запуск юнит-тестов в Node (npm test)
 tests/check_*.py     проверки схем, офлайн-кэша и полноты перевода для CI
 tests/ui-smoke.html  тот же редактор с заглушкой рендерера — для проверки 3D-ветки кода там, где нет WebGL

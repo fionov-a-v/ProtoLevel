@@ -19,11 +19,12 @@ html, body { margin: 0; height: 100%; background: var(--bg); overflow: hidden; }
 #app {
   display: grid;
   grid-template-columns: 236px 1fr 290px;
-  grid-template-rows: 42px 1fr 26px;
+  grid-template-rows: auto 1fr 26px;
   grid-template-areas: "top top top" "left view right" "status status status";
   height: 100vh;
 }
-#topbar { grid-area: top; display: flex; align-items: center; gap: 10px; padding: 0 10px;
+/* На узком экране кнопки переносятся на вторую строку, а не уходят за край */
+#topbar { grid-area: top; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; padding: 5px 10px; min-height: 42px; box-sizing: border-box;
   background: var(--panel); border-bottom: 1px solid var(--line); }
 #left { grid-area: left; overflow-y: auto; background: var(--panel); border-right: 1px solid var(--line); }
 #right { grid-area: right; display: flex; flex-direction: column; background: var(--panel);

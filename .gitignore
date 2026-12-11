@@ -10,6 +10,10 @@ __pycache__/
 
 # Результаты работы редактора
 *_export.zip
+*_blockout.glb
+
+# Node (gltf-validator ставится в CI без сохранения)
+node_modules/
 
 # Unity: служебные папки, если пакет открыт в проекте рядом
 unity/**/Library/

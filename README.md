@@ -3,7 +3,8 @@
 **English** · [Русский](README.ru.md)
 
 A lightweight in-browser editor for quickly sketching game worlds: terrain, objects, walls, zones, paths and notes.
-The sketch is saved as a meaningful `world.json` that AI assistants (Claude, ChatGPT) and the Unity importer understand.
+The sketch is saved as a meaningful `world.json` that AI assistants (Claude, ChatGPT) and the Unity importer understand,
+and the whole blockout exports to glTF (`.glb`) for Blender, Godot, Unreal and other engines.
 
 [![CI](https://github.com/fionov-a-v/ProtoLevel/actions/workflows/ci.yml/badge.svg)](https://github.com/fionov-a-v/ProtoLevel/actions/workflows/ci.yml)
 
@@ -31,6 +32,8 @@ If something goes wrong, the error is shown in a red box in the bottom-right cor
 
 - **In the browser:** run `python3 serve.py` and open http://127.0.0.1:5173/tests/unit.html.
 - **In Node 22+:** `npm test` (no dependencies, no `npm install` needed).
+- **glTF:** `npm i --no-save gltf-validator@2.0.0-dev.3.10 && node --import ./tests/node-setup.mjs tests/validate_gltf.mjs`:
+  the `.glb` export of every template passes the official Khronos glTF Validator.
 - **Schemas:** `python3 tests/check_schemas.py` (needs `pip install jsonschema`).
 - **In a headless browser:** `python3 tests/browser_smoke.py` (needs `pip install playwright` and
   `python -m playwright install chromium`): unit tests in Chromium, the editor in both languages, world templates.
@@ -81,6 +84,7 @@ WebGL: `bash tests/mk_smoke.sh`.
 - **Saving and history:** undo/redo, autosave in the browser, project to a file.
 - **Export .zip:** `brief.md` (the world in words), `world.json` (exact data), `topdown.png` (top-down map with
   coordinates and ids), `terrain_height.raw`.
+- **Export .glb:** the blockout as one glTF 2.0 file; see [glTF / GLB](#gltf--glb-blender-godot-unreal) below.
 - **Copy for AI:** brief.md + world.json to the clipboard, ready to paste into a chat.
 - **2D map:** view topdown.png right in the editor.
 - **Importing `world.json` back:** an AI can change the world, and you open the result in the editor.
@@ -97,8 +101,30 @@ The importer package is [unity/com.protolevel.importer](unity/com.protolevel.imp
 Built-in/URP/HDRP). To add it: Window → Package Manager → “+” → **Add package from git URL…** →
 `https://github.com/fionov-a-v/ProtoLevel.git?path=/unity/com.protolevel.importer`
 (or Add package from disk → `unity/com.protolevel.importer/package.json` from a clone of the repository).
-To import: Tools → ProtoLevel → Import World… → pick `<name>_export.zip` → import into the open scene.
-Menu items are in English; the importer's dialogs, messages and its README are currently in Russian.
+To import: Tools → ProtoLevel → Import World… → pick `<name>_export.zip` → **Import into the open scene**.
+
+## glTF / GLB (Blender, Godot, Unreal)
+
+**Export .glb** in the top bar writes `<name>_blockout.glb`: one glTF 2.0 file that any engine or DCC tool opens
+(Godot imports it as a scene, Blender via File → Import → glTF, Unreal via Import).
+
+```
+ProtoLevel · <world name>   extras: format, bounds, groups
+├─ Terrain                  heightmap mesh, vertex colors from the surface layers
+├─ Objects / Buildings, Vegetation, Rocks, Props, Blockout, Gameplay
+│  └─ house_small_01 · Smithy   the placeholder shape, sized and rotated as in the sketch
+├─ Scatter / tree, bush, …  one node per instance, one shared mesh per preset
+├─ Walls                    wall meshes following the terrain
+├─ Zones                    translucent polygons slightly above the terrain
+├─ Paths                    road and river strips; routes and patrols as empty point nodes
+└─ Notes                    empty nodes at the note position
+```
+
+- **Axes:** glTF is right-handed, +Y up: +X is east and −Z is north (the sketch's z is −z in glTF). Units are meters.
+- **ProtoLevel data** is in each node's `extras`: `id`, `kind`/`type`, `preset`, `tags`, `refs`, `group`, `note`,
+  the points of walls, zones and paths, the note text. Blender shows it as Custom Properties, Godot 4.3+ as node metadata.
+- **Terrain:** up to 513 vertices per side; larger maps are thinned out (a 1024 m map exports with a 2 m step).
+  For the exact heightmap use `terrain_height.raw` from the .zip export.
 
 ## Project layout
 
@@ -113,6 +139,7 @@ js/view2d.js      2D mode without WebGL: stub renderer, terrain cache, grid, min
 js/ruler.js       ruler: distances, bearings, grades, angles
 js/brief.js       brief.md generator
 js/zip.js         minimal ZIP writer
+js/gltf.js        glTF 2.0 / GLB writer and the blockout export
 js/terrain.js     heightmap, brushes, raycast
 js/scatter.js     scatter: data, brush, instancing
 js/carve.js       carving roads and rivers into the terrain, grades
@@ -127,7 +154,7 @@ js/editor/        the app itself: state.js (shared state), scene.js (Three.js se
                   left-panel.js, groups.js, underlay.js, prefabs.js, scene-list.js, inspector.js
 js/i18n.js        interface translation: t(), tn(), browser language, switcher
 js/locales/en.js  English dictionary (the key is the Russian phrase from the code)
-tests/unit/        unit tests (geom, terrain and carving, io, brief, zip, history, schema, translation, templates); tests/unit.html runs them in a browser
+tests/unit/        unit tests (geom, terrain and carving, io, brief, zip, history, schema, translation, templates, glTF); tests/unit.html runs them in a browser
 tests/run-node.mjs   runs the unit tests in Node (npm test)
 tests/check_*.py     schema, offline cache and translation completeness checks for CI
 tests/ui-smoke.html  the same editor with a stub renderer, to exercise the 3D code path where there is no WebGL

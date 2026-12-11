@@ -5,6 +5,7 @@ import * as io from '../io.js';
 import { renderTopdown } from '../map2d.js';
 import { buildBrief } from '../brief.js';
 import { makeZip } from '../zip.js';
+import { buildBlockoutGlb } from '../gltf.js';
 import { scatterCount } from '../scatter.js';
 import { TEMPLATES, worldFromTemplate } from '../templates.js';
 import { t as tr } from '../i18n.js';
@@ -70,6 +71,18 @@ export async function exportZip() {
     ];
     io.download(`${io.fileSlug(app.world.name)}_export.zip`, makeZip(files));
     toast(tr('Экспорт: brief.md, world.json, topdown.png, terrain_height.raw, terrain_splat.raw'), false, true);
+  } catch (err) {
+    console.error(err);
+    toast(tr('Экспорт не удался: {msg}', { msg: err.message }), true);
+  }
+}
+
+export function exportGlb() {
+  try {
+    const { glb, stats } = buildBlockoutGlb(app.world);
+    io.download(`${io.fileSlug(app.world.name)}_blockout.glb`, glb, 'model/gltf-binary');
+    const mb = (glb.byteLength / 1048576).toFixed(1);
+    toast(tr('Экспорт .glb: {mb} МБ, объектов {objects}, разброса {scatter}, стен {walls}, зон {zones}, путей {paths}', { mb, ...stats }), false, true);
   } catch (err) {
     console.error(err);
     toast(tr('Экспорт не удался: {msg}', { msg: err.message }), true);
