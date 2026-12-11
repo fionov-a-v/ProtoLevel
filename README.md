@@ -3,7 +3,7 @@
 **English** · [Русский](README.ru.md)
 
 A lightweight in-browser editor for quickly sketching game worlds: terrain, objects, walls, zones, paths and notes.
-The sketch is saved as a meaningful `world.json` that AI assistants (Claude, ChatGPT) and the Unity importer understand,
+The sketch is saved as a meaningful `world.json` that AI assistants (Claude, ChatGPT) and the Unity and Godot importers understand,
 and the whole blockout exports to glTF (`.glb`) for Blender, Godot, Unreal and other engines.
 
 [![CI](https://github.com/fionov-a-v/ProtoLevel/actions/workflows/ci.yml/badge.svg)](https://github.com/fionov-a-v/ProtoLevel/actions/workflows/ci.yml)
@@ -37,6 +37,9 @@ If something goes wrong, the error is shown in a red box in the bottom-right cor
 - **Schemas:** `python3 tests/check_schemas.py` (needs `pip install jsonschema`).
 - **In a headless browser:** `python3 tests/browser_smoke.py` (needs `pip install playwright` and
   `python -m playwright install chromium`): unit tests in Chromium, the editor in both languages, world templates.
+- **Godot importer:** `node --import ./tests/node-setup.mjs tests/godot/make_exports.mjs /tmp/exports`, then
+  `godot --headless --path godot --import` and
+  `godot --headless --path godot --script res://tests/import_test.gd -- /tmp/exports` (Godot 4.3+).
 - **Translation:** `python3 tests/check_i18n.py`: every Russian string in `js/` is wrapped in `t()` and present in `js/locales/en.js`.
 
 CI runs the same checks on every push and pull request. After editing `index.html`, rebuild the test page without
@@ -103,6 +106,15 @@ Built-in/URP/HDRP). To add it: Window → Package Manager → “+” → **Add 
 (or Add package from disk → `unity/com.protolevel.importer/package.json` from a clone of the repository).
 To import: Tools → ProtoLevel → Import World… → pick `<name>_export.zip` → **Import into the open scene**.
 
+## Importing into Godot 4
+
+The addon is [godot/addons/protolevel](godot/addons/protolevel/README.md) (Godot 4.3+). Copy the folder into your
+project's `addons/` and turn on **ProtoLevel Importer** in Project Settings → Plugins. To import: Project → Tools →
+**ProtoLevel: Import World…** → pick `<name>_export.zip`. The scene is saved to `res://protolevel/<world>/` and opened:
+terrain with `HeightMapShape3D` collision, objects (placeholders or your scenes via a Scene Map), `MultiMesh` scatter,
+walls with collision, `Area3D` zones, `Path3D` paths, road and river strips, and notes. ProtoLevel data is in each
+node's `protolevel` metadata.
+
 ## glTF / GLB (Blender, Godot, Unreal)
 
 **Export .glb** in the top bar writes `<name>_blockout.glb`: one glTF 2.0 file that any engine or DCC tool opens
@@ -160,6 +172,8 @@ tests/check_*.py     schema, offline cache and translation completeness checks f
 tests/ui-smoke.html  the same editor with a stub renderer, to exercise the 3D code path where there is no WebGL
 tests/mk_smoke.sh    rebuilds ui-smoke.html from index.html (run after editing index.html)
 unity/com.protolevel.importer/  Unity package: imports the .zip export into a scene
+godot/addons/protolevel/  Godot 4 addon: imports the .zip export into a scene; godot/ is a test project for it
+tests/godot/         exports for the Godot importer test (godot/tests/import_test.gd, runs in CI)
 vendor/three/     three.js r170: only the files the editor needs (MIT license)
 schemas/          JSON Schema for world.json and scatter.json
 manifest.webmanifest, sw.js, icons/  install as an app and offline use (PWA)

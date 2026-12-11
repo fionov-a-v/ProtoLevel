@@ -1,0 +1,13 @@
+; Минимальный проект Godot 4 для проверки аддона ProtoLevel (CI: tests/import_test.gd).
+; В свой проект копируйте только папку addons/protolevel.
+
+config_version=5
+
+[application]
+
+config/name="ProtoLevel importer (test project)"
+config/features=PackedStringArray("4.3")
+
+[editor_plugins]
+
+enabled=PackedStringArray("res://addons/protolevel/plugin.cfg")

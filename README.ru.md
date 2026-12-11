@@ -3,7 +3,7 @@
 [English](README.md) · **Русский**
 
 Лёгкий браузерный редактор для быстрого эскиза игровых миров: рельеф, объекты, заметки.
-Эскиз сохраняется в «смысловой» `world.json`, понятный ИИ (Claude, ChatGPT) и импортёру Unity,
+Эскиз сохраняется в «смысловой» `world.json`, понятный ИИ (Claude, ChatGPT) и импортёрам Unity и Godot,
 а весь блокаут экспортируется в glTF (`.glb`) для Blender, Godot, Unreal и других движков.
 
 [![CI](https://github.com/fionov-a-v/ProtoLevel/actions/workflows/ci.yml/badge.svg)](https://github.com/fionov-a-v/ProtoLevel/actions/workflows/ci.yml)
@@ -38,6 +38,9 @@ python3 serve.py
 - **Схемы:** `python3 tests/check_schemas.py` (нужен `pip install jsonschema`).
 - **В headless-браузере:** `python3 tests/browser_smoke.py` (нужны `pip install playwright` и
   `python -m playwright install chromium`): юнит-тесты в Chromium, редактор на обоих языках, шаблоны миров.
+- **Импортёр Godot:** `node --import ./tests/node-setup.mjs tests/godot/make_exports.mjs /tmp/exports`, затем
+  `godot --headless --path godot --import` и
+  `godot --headless --path godot --script res://tests/import_test.gd -- /tmp/exports` (Godot 4.3+).
 - **Перевод:** `python3 tests/check_i18n.py` — каждая русская строка в `js/` обёрнута в `t()` и есть в `js/locales/en.js`.
 
 Те же проверки запускает CI на каждый push и pull request. После правок `index.html` пересоберите
@@ -93,6 +96,15 @@ python3 serve.py
 `https://github.com/fionov-a-v/ProtoLevel.git?path=/unity/com.protolevel.importer`
 (или Add package from disk → `unity/com.protolevel.importer/package.json` из клона репозитория).
 Импорт: Tools → ProtoLevel → Import World… → выбрать `<имя>_export.zip` → **Import into the open scene**.
+
+## Импорт в Godot 4
+
+Аддон — [godot/addons/protolevel](godot/addons/protolevel/README.ru.md) (Godot 4.3+). Скопируйте папку в `addons/`
+своего проекта и включите **ProtoLevel Importer** в Project Settings → Plugins. Импорт: Project → Tools →
+**ProtoLevel: Import World…** → выбрать `<имя>_export.zip`. Сцена сохраняется в `res://protolevel/<мир>/` и
+открывается: рельеф с коллизией `HeightMapShape3D`, объекты (заглушки или ваши сцены через Scene Map), разброс
+`MultiMesh`, стены с коллизией, зоны `Area3D`, пути `Path3D`, полосы дорог и рек, заметки. Данные ProtoLevel — в
+метаданных `protolevel` каждого узла.
 
 ## glTF / GLB (Blender, Godot, Unreal)
 
@@ -151,6 +163,8 @@ tests/check_*.py     проверки схем, офлайн-кэша и пол�
 tests/ui-smoke.html  тот же редактор с заглушкой рендерера — для проверки 3D-ветки кода там, где нет WebGL
 tests/mk_smoke.sh    пересобирает ui-smoke.html из index.html (запускать после правок index.html)
 unity/com.protolevel.importer/  пакет Unity: импорт экспорта .zip в сцену
+godot/addons/protolevel/  аддон Godot 4: импорт экспорта .zip в сцену; godot/ — тестовый проект для него
+tests/godot/         экспорты для теста импортёра Godot (godot/tests/import_test.gd, запускается в CI)
 vendor/three/     three.js r170: только нужные редактору файлы (лицензия MIT)
 schemas/          JSON Schema для world.json и scatter.json
 manifest.webmanifest, sw.js, icons/  установка как приложение и работа без сети (PWA)

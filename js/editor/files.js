@@ -46,6 +46,12 @@ Window → Package Manager → + → Add package from disk → package.json), з
 Tools → ProtoLevel → Import World… и выберите этот .zip. Будут созданы террейн (с тайлами, слоями и дорогами),
 объекты-заглушки (или ваши префабы через Prefab Map), стены с коллайдерами, зоны-триггеры, пути с точками и заметки.
 
+## Импорт в Godot 4
+
+Скопируйте аддон godot/addons/protolevel из репозитория редактора в addons/ своего проекта и включите его
+(Project Settings → Plugins), затем Project → Tools → ProtoLevel: Import World… и выберите этот .zip.
+Будет создана сцена: рельеф с коллизией, объекты, разброс, стены, зоны Area3D, пути Path3D и заметки.
+
 ## Как использовать с ИИ (Claude / ChatGPT)
 
 Приложите brief.md, world.json и topdown.png и напишите, например:

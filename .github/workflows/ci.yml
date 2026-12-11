@@ -55,3 +55,32 @@ jobs:
       - run: python -m playwright install --with-deps chromium
       - name: Юнит-тесты в Chromium, загрузка редактора (ru/en), шаблоны миров, 3D-ветка без WebGL
         run: python tests/browser_smoke.py
+
+  godot:
+    name: Импортёр Godot 4 (headless)
+    runs-on: ubuntu-latest
+    env:
+      GODOT_VERSION: 4.3-stable
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - name: Экспорты шаблонов (.zip, папка, world.json, .glb)
+        run: node --import ./tests/node-setup.mjs tests/godot/make_exports.mjs "$RUNNER_TEMP/exports"
+      - name: Скачать Godot ${{ env.GODOT_VERSION }}
+        run: |
+          curl -fsSL -o "$RUNNER_TEMP/godot.zip" "https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}/Godot_v${GODOT_VERSION}_linux.x86_64.zip"
+          unzip -q "$RUNNER_TEMP/godot.zip" -d "$RUNNER_TEMP/godot"
+          echo "GODOT=$RUNNER_TEMP/godot/Godot_v${GODOT_VERSION}_linux.x86_64" >> "$GITHUB_ENV"
+      - name: Аддон загружается в редакторе без ошибок скриптов
+        run: |
+          "$GODOT" --headless --path godot --import 2>&1 | tee import.log
+          if grep -nE "SCRIPT ERROR|Parse Error|Compile Error|Failed to load script|Unable to load addon" import.log; then
+            echo "::error::Ошибки скриптов аддона при загрузке редактора"; exit 1
+          fi
+      - name: Импорт шаблонов, коллизия, сохранение сцены, загрузка .glb
+        run: |
+          "$GODOT" --headless --path godot --script res://tests/import_test.gd -- "$RUNNER_TEMP/exports" 2>&1 | tee test.log
+          grep -E "FAIL|SCRIPT ERROR|Parse Error" test.log | sed 's/^/::error::/' || true
+          grep -qx "ALL OK" test.log

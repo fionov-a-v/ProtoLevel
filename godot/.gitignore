@@ -1,0 +1,4 @@
+.godot/
+/.test_out/
+# сцены, которые создаёт импорт (res://protolevel)
+/protolevel/
