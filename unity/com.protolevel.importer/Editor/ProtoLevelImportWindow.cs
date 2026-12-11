@@ -33,7 +33,7 @@ namespace ProtoLevel.Importer
             var world = Selection.activeGameObject != null ? Selection.activeGameObject.GetComponentInParent<ProtoLevelWorld>() : null;
             if (world == null)
             {
-                EditorUtility.DisplayDialog("ProtoLevel", "Выделите в иерархии импортированный мир (объект «ProtoLevel · …»).", "OK");
+                EditorUtility.DisplayDialog("ProtoLevel", "Select an imported world in the Hierarchy (the “ProtoLevel · …” object).", "OK");
                 return;
             }
             var w = CreateInstance<ProtoLevelImportWindow>();
@@ -84,107 +84,107 @@ namespace ProtoLevel.Importer
                 var pkg = WorldPackage.Load(sourcePath);
                 var hf = HeightField.From(pkg);
                 var s = pkg.json.Obj("summary");
-                info = $"«{pkg.Name}»: {hf.SizeX}×{hf.SizeZ} м, X {hf.minX}…{hf.MaxX}, Z {hf.minZ}…{hf.MaxZ}\n" +
-                       $"Объектов {s.Num("objectCount")}, стен {s.Num("walls")}, зон {s.Num("zones")}, путей {s.Num("paths")}, заметок {s.Num("notes")}\n" +
-                       (hf.exact ? "Точный рельеф: terrain_height.raw" : "Нет terrain_height.raw — рельеф по грубой сетке") +
-                       (pkg.splatRaw != null ? ", слои: terrain_splat.raw" : "") +
-                       (pkg.scatter != null ? $"\nРазброс (scatter.json): {ScatterCount(pkg)} шт." : "");
+                info = $"“{pkg.Name}”: {hf.SizeX}×{hf.SizeZ} m, X {hf.minX}…{hf.MaxX}, Z {hf.minZ}…{hf.MaxZ}\n" +
+                       $"Objects {s.Num("objectCount")}, walls {s.Num("walls")}, zones {s.Num("zones")}, paths {s.Num("paths")}, notes {s.Num("notes")}\n" +
+                       (hf.exact ? "Exact terrain: terrain_height.raw" : "No terrain_height.raw: terrain from the coarse grid") +
+                       (pkg.splatRaw != null ? ", layers: terrain_splat.raw" : "") +
+                       (pkg.scatter != null ? $"\nScatter (scatter.json): {ScatterCount(pkg)} instances" : "");
             }
             catch (Exception e)
             {
-                info = "Ошибка: " + e.Message;
+                info = "Error: " + e.Message;
             }
         }
 
         void OnGUI()
         {
             scroll = EditorGUILayout.BeginScrollView(scroll);
-            EditorGUILayout.LabelField("Экспорт ProtoLevel", EditorStyles.boldLabel);
-            EditorGUILayout.HelpBox("Выберите .zip из кнопки «Экспорт .zip» редактора, распакованную папку или world.json.", MessageType.None);
+            EditorGUILayout.LabelField("ProtoLevel export", EditorStyles.boldLabel);
+            EditorGUILayout.HelpBox("Pick the .zip from the editor's “Export .zip” button, an unpacked folder, or a world.json.", MessageType.None);
             using (new EditorGUILayout.HorizontalScope())
             {
                 EditorGUI.BeginChangeCheck();
                 sourcePath = EditorGUILayout.TextField(sourcePath);
                 if (EditorGUI.EndChangeCheck()) RefreshInfo();
-                if (GUILayout.Button("Файл…", GUILayout.Width(60)))
+                if (GUILayout.Button("File…", GUILayout.Width(60)))
                 {
-                    var p = EditorUtility.OpenFilePanelWithFilters("Экспорт ProtoLevel", DirOf(sourcePath),
-                        new[] { "ProtoLevel (zip, json)", "zip,json", "Все файлы", "*" });
+                    var p = EditorUtility.OpenFilePanelWithFilters("ProtoLevel export", DirOf(sourcePath),
+                        new[] { "ProtoLevel (zip, json)", "zip,json", "All files", "*" });
                     if (!string.IsNullOrEmpty(p)) { sourcePath = p; RefreshInfo(); }
                 }
-                if (GUILayout.Button("Папка…", GUILayout.Width(60)))
+                if (GUILayout.Button("Folder…", GUILayout.Width(60)))
                 {
-                    var p = EditorUtility.OpenFolderPanel("Распакованный экспорт ProtoLevel", DirOf(sourcePath), "");
+                    var p = EditorUtility.OpenFolderPanel("Unpacked ProtoLevel export", DirOf(sourcePath), "");
                     if (!string.IsNullOrEmpty(p)) { sourcePath = p; RefreshInfo(); }
                 }
             }
             if (!string.IsNullOrEmpty(info))
-                EditorGUILayout.HelpBox(info, info.StartsWith("Ошибка") ? MessageType.Error : MessageType.Info);
+                EditorGUILayout.HelpBox(info, info.StartsWith("Error") ? MessageType.Error : MessageType.Info);
 
             EditorGUILayout.Space();
-            EditorGUILayout.LabelField("Что импортировать", EditorStyles.boldLabel);
-            opt.terrain = EditorGUILayout.ToggleLeft("Террейн (тайлы, слои поверхности)", opt.terrain);
+            EditorGUILayout.LabelField("What to import", EditorStyles.boldLabel);
+            opt.terrain = EditorGUILayout.ToggleLeft("Terrain (tiles, surface layers)", opt.terrain);
             using (new EditorGUI.DisabledScope(!opt.terrain))
             {
                 EditorGUI.indentLevel++;
-                opt.paintRoads = EditorGUILayout.ToggleLeft("Рисовать дороги и реки слоями террейна", opt.paintRoads);
-                opt.maxTileSize = EditorGUILayout.IntPopup("Макс. размер тайла", opt.maxTileSize,
-                    new[] { "128 м", "256 м", "512 м", "1024 м" }, new[] { 128, 256, 512, 1024 });
+                opt.paintRoads = EditorGUILayout.ToggleLeft("Paint roads and rivers with terrain layers", opt.paintRoads);
+                opt.maxTileSize = EditorGUILayout.IntPopup("Max tile size", opt.maxTileSize,
+                    new[] { "128 m", "256 m", "512 m", "1024 m" }, new[] { 128, 256, 512, 1024 });
                 EditorGUI.indentLevel--;
             }
-            opt.objects = EditorGUILayout.ToggleLeft("Объекты", opt.objects);
+            opt.objects = EditorGUILayout.ToggleLeft("Objects", opt.objects);
             using (new EditorGUI.DisabledScope(!opt.objects))
             {
                 EditorGUI.indentLevel++;
                 opt.prefabMap = (ProtoLevelPrefabMap)EditorGUILayout.ObjectField(
-                    new GUIContent("Prefab Map", "Какие префабы ставить вместо заглушек (Create → ProtoLevel → Prefab Map)"),
+                    new GUIContent("Prefab Map", "Which prefabs replace the placeholders (Create → ProtoLevel → Prefab Map)"),
                     opt.prefabMap, typeof(ProtoLevelPrefabMap), false);
-                opt.snapObjectsToTerrain = EditorGUILayout.ToggleLeft("Ставить на землю по высоте террейна", opt.snapObjectsToTerrain);
+                opt.snapObjectsToTerrain = EditorGUILayout.ToggleLeft("Snap to the terrain height", opt.snapObjectsToTerrain);
                 EditorGUI.indentLevel--;
             }
-            opt.scatter = EditorGUILayout.ToggleLeft("Разброс: лес, кусты, камни (деревьями террейна)", opt.scatter);
-            opt.walls = EditorGUILayout.ToggleLeft("Стены (меш + коллайдер)", opt.walls);
-            opt.zones = EditorGUILayout.ToggleLeft("Зоны", opt.zones);
+            opt.scatter = EditorGUILayout.ToggleLeft("Scatter: forest, bushes, rocks (as terrain trees)", opt.scatter);
+            opt.walls = EditorGUILayout.ToggleLeft("Walls (mesh + collider)", opt.walls);
+            opt.zones = EditorGUILayout.ToggleLeft("Zones", opt.zones);
             using (new EditorGUI.DisabledScope(!opt.zones))
             {
                 EditorGUI.indentLevel++;
-                opt.zoneTriggers = EditorGUILayout.ToggleLeft("Триггер-коллайдеры (кроме «area»)", opt.zoneTriggers);
+                opt.zoneTriggers = EditorGUILayout.ToggleLeft("Trigger colliders (except “area”)", opt.zoneTriggers);
                 EditorGUI.indentLevel--;
             }
-            opt.paths = EditorGUILayout.ToggleLeft("Пути (маршруты, патрули, дороги, реки)", opt.paths);
+            opt.paths = EditorGUILayout.ToggleLeft("Paths (routes, patrols, roads, rivers)", opt.paths);
             using (new EditorGUI.DisabledScope(!opt.paths))
             {
                 EditorGUI.indentLevel++;
-                opt.riverMeshes = EditorGUILayout.ToggleLeft("Меш-полоса воды для рек", opt.riverMeshes);
-                opt.roadMeshes = EditorGUILayout.ToggleLeft("Меш-полоса для дорог (поверх террейна)", opt.roadMeshes);
+                opt.riverMeshes = EditorGUILayout.ToggleLeft("Water strip mesh for rivers", opt.riverMeshes);
+                opt.roadMeshes = EditorGUILayout.ToggleLeft("Strip mesh for roads (over the terrain)", opt.roadMeshes);
                 EditorGUI.indentLevel--;
             }
-            opt.notes = EditorGUILayout.ToggleLeft("Заметки (только в редакторе)", opt.notes);
-            opt.markStatic = EditorGUILayout.ToggleLeft("Помечать постройки, скалы, стены как Static", opt.markStatic);
+            opt.notes = EditorGUILayout.ToggleLeft("Notes (editor only)", opt.notes);
+            opt.markStatic = EditorGUILayout.ToggleLeft("Mark buildings, rocks and walls as Static", opt.markStatic);
 
             EditorGUILayout.Space();
-            opt.outputFolder = EditorGUILayout.TextField(new GUIContent("Папка ассетов", "Сюда пишутся TerrainData, слои, материалы, меши"), opt.outputFolder);
+            opt.outputFolder = EditorGUILayout.TextField(new GUIContent("Asset folder", "TerrainData, layers, materials and meshes are written here"), opt.outputFolder);
             if (!opt.outputFolder.StartsWith("Assets"))
-                EditorGUILayout.HelpBox("Папка ассетов должна начинаться с Assets/", MessageType.Warning);
+                EditorGUILayout.HelpBox("The asset folder must start with Assets/", MessageType.Warning);
 
             EditorGUILayout.Space();
             using (new EditorGUI.DisabledScope(string.IsNullOrEmpty(sourcePath) || !opt.outputFolder.StartsWith("Assets")))
             {
-                if (GUILayout.Button("Импортировать в открытую сцену", GUILayout.Height(32)))
+                if (GUILayout.Button("Import into the open scene", GUILayout.Height(32)))
                 {
                     EditorApplication.delayCall += DoImport; // не посреди разметки OnGUI
                     GUIUtility.ExitGUI();
                 }
             }
-            EditorGUILayout.HelpBox("Повторный импорт того же мира заменяет прежний объект «ProtoLevel · …» и его папку ассетов. " +
-                                    "Свои правки делайте вне этого объекта или в префабах.", MessageType.None);
+            EditorGUILayout.HelpBox("Importing the same world again replaces the previous “ProtoLevel · …” object and its asset folder. " +
+                                    "Make your own changes outside that object or in prefabs.", MessageType.None);
             if (!string.IsNullOrEmpty(lastReport)) EditorGUILayout.HelpBox(lastReport, MessageType.Info);
 
             EditorGUILayout.Space();
-            EditorGUILayout.LabelField("Свои префабы в редакторе ProtoLevel", EditorStyles.boldLabel);
-            EditorGUILayout.HelpBox("Каталог префабов (имя, путь, габарит, превью) открывается в редакторе кнопкой «Каталог Unity…». " +
-                                    "Расставленные из него объекты импортируются сразу этими префабами.", MessageType.None);
-            if (GUILayout.Button("Экспорт каталога префабов…"))
+            EditorGUILayout.LabelField("Your prefabs in the ProtoLevel editor", EditorStyles.boldLabel);
+            EditorGUILayout.HelpBox("Open the prefab catalog (name, path, bounds, preview) in the editor with the “Unity catalog…” button. " +
+                                    "Objects placed from it are imported as those prefabs.", MessageType.None);
+            if (GUILayout.Button("Export prefab catalog…"))
             {
                 EditorApplication.delayCall += ProtoLevelCatalogExporter.ExportFromMenu;
                 GUIUtility.ExitGUI();
@@ -198,7 +198,7 @@ namespace ProtoLevel.Importer
             try
             {
                 var root = ProtoLevelImporter.Import(sourcePath, opt, out var report);
-                lastReport = $"Готово: {root.name}\n" + string.Join("\n", report);
+                lastReport = $"Done: {root.name}\n" + string.Join("\n", report);
                 Repaint();
                 Debug.Log("ProtoLevel: " + lastReport, root);
             }
@@ -206,7 +206,7 @@ namespace ProtoLevel.Importer
             {
                 lastReport = "";
                 Debug.LogException(e);
-                EditorUtility.DisplayDialog("ProtoLevel", "Импорт не удался: " + e.Message, "OK");
+                EditorUtility.DisplayDialog("ProtoLevel", "Import failed: " + e.Message, "OK");
             }
         }
 

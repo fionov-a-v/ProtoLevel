@@ -17,7 +17,7 @@ namespace ProtoLevel.Importer
             p.SkipWs();
             var v = p.Value();
             p.SkipWs();
-            if (!p.End) throw p.Error("лишние символы после JSON");
+            if (!p.End) throw p.Error("extra characters after JSON");
             return v;
         }
 
@@ -32,7 +32,7 @@ namespace ProtoLevel.Importer
             {
                 int line = 1;
                 for (int k = 0; k < i && k < s.Length; k++) if (s[k] == '\n') line++;
-                return new FormatException($"world.json, строка {line}: {msg}");
+                return new FormatException($"world.json, line {line}: {msg}");
             }
 
             public void SkipWs()
@@ -42,7 +42,7 @@ namespace ProtoLevel.Importer
 
             public object Value()
             {
-                if (End) throw Error("неожиданный конец");
+                if (End) throw Error("unexpected end of input");
                 char c = s[i];
                 switch (c)
                 {
@@ -54,13 +54,13 @@ namespace ProtoLevel.Importer
                     case 'n': Lit("null"); return null;
                     default:
                         if (c == '-' || (c >= '0' && c <= '9')) return Num();
-                        throw Error($"неожиданный символ '{c}'");
+                        throw Error($"unexpected character '{c}'");
                 }
             }
 
             void Lit(string w)
             {
-                if (string.CompareOrdinal(s, i, w, 0, w.Length) != 0) throw Error($"ожидалось {w}");
+                if (string.CompareOrdinal(s, i, w, 0, w.Length) != 0) throw Error($"expected {w}");
                 i += w.Length;
             }
 
@@ -76,15 +76,15 @@ namespace ProtoLevel.Importer
                     if (End || s[i] != '"') throw Error("ожидался ключ в кавычках");
                     string k = Str();
                     SkipWs();
-                    if (End || s[i] != ':') throw Error("ожидалось ':'");
+                    if (End || s[i] != ':') throw Error("expected ':'");
                     i++;
                     SkipWs();
                     d[k] = Value();
                     SkipWs();
-                    if (End) throw Error("объект не закрыт");
+                    if (End) throw Error("unterminated object");
                     if (s[i] == ',') { i++; continue; }
                     if (s[i] == '}') { i++; return d; }
-                    throw Error("ожидалось ',' или '}'");
+                    throw Error("expected ',' or '}'");
                 }
             }
 
@@ -99,10 +99,10 @@ namespace ProtoLevel.Importer
                     SkipWs();
                     l.Add(Value());
                     SkipWs();
-                    if (End) throw Error("массив не закрыт");
+                    if (End) throw Error("unterminated array");
                     if (s[i] == ',') { i++; continue; }
                     if (s[i] == ']') { i++; return l; }
-                    throw Error("ожидалось ',' или ']'");
+                    throw Error("expected ',' or ']'");
                 }
             }
 
@@ -112,11 +112,11 @@ namespace ProtoLevel.Importer
                 i++;
                 while (true)
                 {
-                    if (End) throw Error("строка не закрыта");
+                    if (End) throw Error("unterminated string");
                     char c = s[i++];
                     if (c == '"') return sb.ToString();
                     if (c != '\\') { sb.Append(c); continue; }
-                    if (End) throw Error("строка не закрыта");
+                    if (End) throw Error("unterminated string");
                     char e = s[i++];
                     switch (e)
                     {
@@ -129,11 +129,11 @@ namespace ProtoLevel.Importer
                         case 'r': sb.Append('\r'); break;
                         case 't': sb.Append('\t'); break;
                         case 'u':
-                            if (i + 4 > s.Length) throw Error("обрыв \\u");
+                            if (i + 4 > s.Length) throw Error("truncated \\u escape");
                             sb.Append((char)int.Parse(s.Substring(i, 4), NumberStyles.HexNumber, CultureInfo.InvariantCulture));
                             i += 4;
                             break;
-                        default: throw Error($"неизвестная escape-последовательность \\{e}");
+                        default: throw Error($"unknown escape sequence \\{e}");
                     }
                 }
             }
@@ -144,7 +144,7 @@ namespace ProtoLevel.Importer
                 if (s[i] == '-') i++;
                 while (i < s.Length && "0123456789.eE+-".IndexOf(s[i]) >= 0) i++;
                 string t = s.Substring(start, i - start);
-                if (!double.TryParse(t, NumberStyles.Float, CultureInfo.InvariantCulture, out var v)) throw Error($"плохое число '{t}'");
+                if (!double.TryParse(t, NumberStyles.Float, CultureInfo.InvariantCulture, out var v)) throw Error($"invalid number '{t}'");
                 return v;
             }
         }

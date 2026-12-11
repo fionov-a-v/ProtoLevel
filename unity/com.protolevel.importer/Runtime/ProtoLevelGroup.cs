@@ -9,9 +9,9 @@ namespace ProtoLevel
     [DisallowMultipleComponent]
     public class ProtoLevelGroup : MonoBehaviour
     {
-        [Tooltip("id группы из world.json (group_01…)")] public string id;
+        [Tooltip("Group id from world.json (group_01…)")] public string id;
         public string displayName;
-        [Tooltip("Группа была скрыта в редакторе ProtoLevel (в сцене она всё равно активна)")] public bool hiddenInEditor;
+        [Tooltip("The group was hidden in the ProtoLevel editor (it is still active in the scene)")] public bool hiddenInEditor;
 
         /// <summary>Все сущности группы (включая неактивные).</summary>
         public List<ProtoLevelEntity> Members()

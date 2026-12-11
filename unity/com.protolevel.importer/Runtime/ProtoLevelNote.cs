@@ -6,7 +6,7 @@ namespace ProtoLevel
     public class ProtoLevelNote : MonoBehaviour
     {
         [TextArea(3, 10)] public string text;
-        [Tooltip("id сущности, к которой относится заметка")] public string attachedTo;
+        [Tooltip("Id of the entity the note belongs to")] public string attachedTo;
         public ProtoLevelEntity target;
 
         void OnDrawGizmos()

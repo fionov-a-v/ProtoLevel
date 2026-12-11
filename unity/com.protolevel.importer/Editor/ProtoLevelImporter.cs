@@ -101,7 +101,7 @@ namespace ProtoLevel.Importer
 
         GameObject Run()
         {
-            Progress("Подготовка", 0);
+            Progress("Preparing", 0);
             RemovePrevious();
             if (AssetDatabase.IsValidFolder(assetDir)) AssetDatabase.DeleteAsset(assetDir);
             EnsureFolder(assetDir);
@@ -119,26 +119,26 @@ namespace ProtoLevel.Importer
             world.boundsMax = new Vector2(hf.MaxX, hf.MaxZ);
             world.maxHeight = hf.maxHeight;
 
-            if (opt.terrain) { Progress("Террейн", 0.1f); BuildTerrain(root.transform); }
-            if (opt.objects) { Progress("Объекты", 0.5f); BuildObjects(root.transform); }
-            if (opt.scatter && pkg.scatter != null) { Progress("Разброс: лес, кусты, камни", 0.6f); BuildScatter(root.transform); }
-            if (opt.walls) { Progress("Стены", 0.65f); BuildWalls(root.transform); }
-            if (opt.zones) { Progress("Зоны", 0.75f); BuildZones(root.transform); }
-            if (opt.paths) { Progress("Пути", 0.85f); BuildPaths(root.transform); }
-            if (opt.notes) { Progress("Заметки", 0.9f); BuildNotes(root.transform); }
+            if (opt.terrain) { Progress("Terrain", 0.1f); BuildTerrain(root.transform); }
+            if (opt.objects) { Progress("Objects", 0.5f); BuildObjects(root.transform); }
+            if (opt.scatter && pkg.scatter != null) { Progress("Scatter: forest, bushes, rocks", 0.6f); BuildScatter(root.transform); }
+            if (opt.walls) { Progress("Walls", 0.65f); BuildWalls(root.transform); }
+            if (opt.zones) { Progress("Zones", 0.75f); BuildZones(root.transform); }
+            if (opt.paths) { Progress("Paths", 0.85f); BuildPaths(root.transform); }
+            if (opt.notes) { Progress("Notes", 0.9f); BuildNotes(root.transform); }
             RemoveEmptyFolders(root.transform);
-            if (groupRoots.Count > 0) report.Add($"Групп: {groupRoots.Count} (родительские объекты в Groups).");
+            if (groupRoots.Count > 0) report.Add($"Groups: {groupRoots.Count} (parent objects under Groups).");
             if (missingPrefabs.Count > 0)
-                report.Add($"Не найдены префабы ({missingPrefabs.Count}), вместо них заглушки: {string.Join(", ", missingPrefabs)}. " +
-                           "Проверьте, что каталог выгружен из этого проекта и префабы не переименованы.");
+                report.Add($"Prefabs not found ({missingPrefabs.Count}), placeholders used instead: {string.Join(", ", missingPrefabs)}. " +
+                           "Check that the catalog was exported from this project and the prefabs were not renamed.");
 
-            Progress("Сохранение ассетов", 0.95f);
+            Progress("Saving assets", 0.95f);
             SaveMeshes();
             AssetDatabase.SaveAssets();
             Undo.RegisterCreatedObjectUndo(root, "Import ProtoLevel");
             EditorSceneManager.MarkSceneDirty(root.scene);
             Selection.activeGameObject = root;
-            if (!hf.exact) report.Add("Рельеф собран по грубой сетке (нет terrain_height.raw) — точность низкая.");
+            if (!hf.exact) report.Add("Terrain built from the coarse grid (no terrain_height.raw): low accuracy.");
             return root;
         }
 
@@ -151,7 +151,7 @@ namespace ProtoLevel.Importer
             foreach (var w in existing)
                 if (w != null && !EditorUtility.IsPersistent(w) && w.gameObject.scene.IsValid() && w.worldName == pkg.Name)
                 {
-                    report.Add($"Предыдущий импорт «{w.name}» заменён.");
+                    report.Add($"Previous import of “{w.name}” replaced.");
                     Undo.DestroyObjectImmediate(w.gameObject);
                 }
         }
@@ -192,7 +192,7 @@ namespace ProtoLevel.Importer
             for (int tz = 0; tz < nz; tz++)
             for (int tx = 0; tx < nx; tx++)
             {
-                Progress($"Террейн: тайл {tz * nx + tx + 1} из {nx * nz}", 0.1f + 0.4f * (tz * nx + tx) / (nx * nz));
+                Progress($"Terrain: tile {tz * nx + tx + 1} of {nx * nz}", 0.1f + 0.4f * (tz * nx + tx) / (nx * nz));
                 float ox = hf.minX + tx * tile, oz = hf.minZ + tz * tile;
                 float tw = TileW(tx), th = TileH(tz);
                 // сначала сохраняем TerrainData ассетом: иначе Unity не сохранит текстуры карты слоёв
@@ -234,8 +234,8 @@ namespace ProtoLevel.Importer
                     tx < nx - 1 ? tiles[tx + 1, tz] : null, tz > 0 ? tiles[tx, tz - 1] : null);
 
             report.Add(nx * nz == 1
-                ? $"Террейн {sizeX}×{sizeZ} м, heightmap {res}."
-                : $"Террейн {sizeX}×{sizeZ} м: {nx}×{nz} тайлов по {tile} м (крайние короче), heightmap {res}.");
+                ? $"Terrain {sizeX}×{sizeZ} m, heightmap {res}."
+                : $"Terrain {sizeX}×{sizeZ} m: {nx}×{nz} tiles of {tile} m (edge tiles shorter), heightmap {res}.");
         }
 
         /// <summary>Сторона тайла: maxTileSize, но не больше, чем нужно для карты (степень двойки).</summary>
@@ -409,7 +409,7 @@ namespace ProtoLevel.Importer
                 if (opt.markStatic && !gameplayMarker && kind != "prop") SetStaticRecursive(go);
                 n++;
             }
-            report.Add($"Объектов: {n}" + (prefabbed > 0 ? $" (из них префабов: {prefabbed})" : "") + ".");
+            report.Add($"Objects: {n}" + (prefabbed > 0 ? $" (prefabs: {prefabbed})" : "") + ".");
         }
 
         static string KindTitle(string kind)
@@ -537,7 +537,7 @@ namespace ProtoLevel.Importer
             if (inst == null)
             {
                 UnityEngine.Object.DestroyImmediate(holder.gameObject);
-                Debug.LogWarning($"ProtoLevel: не удалось создать экземпляр префаба {prefab.name}");
+                Debug.LogWarning($"ProtoLevel: could not instantiate prefab {prefab.name}");
                 return;
             }
             // собственные смещение и поворот корня префаба сохраняем (FBX из Blender часто повёрнут на -90° по X)
@@ -630,7 +630,7 @@ namespace ProtoLevel.Importer
                 if (opt.markStatic) go.isStatic = true;
                 n++;
             }
-            report.Add($"Стен: {n}.");
+            report.Add($"Walls: {n}.");
         }
 
         /// <summary>Лента стены: низ на 0.5 м ниже рельефа, верх = рельеф + height (как в редакторе).</summary>
@@ -720,7 +720,7 @@ namespace ProtoLevel.Importer
                 }
                 n++;
             }
-            report.Add($"Зон: {n}" + (triggers > 0 ? $" (триггер-призм: {triggers})" : "") + ".");
+            report.Add($"Zones: {n}" + (triggers > 0 ? $" (trigger prisms: {triggers})" : "") + ".");
         }
 
         Mesh PrismMesh(Vector2[] tri, float y0, float y1, string name)
@@ -834,7 +834,7 @@ namespace ProtoLevel.Importer
                 }
                 n++;
             }
-            report.Add($"Путей: {n}.");
+            report.Add($"Paths: {n}.");
         }
 
         /// <summary>Полоса шириной width по земле (дорога/река).</summary>
@@ -925,7 +925,7 @@ namespace ProtoLevel.Importer
                     (v.GetComponent<LODGroup>() != null || v.GetComponent<MeshRenderer>() != null) &&
                     Quaternion.Angle(v.transform.localRotation, Quaternion.identity) < 0.1f);
                 if (useTerrain && !treeOk)
-                    report.Add($"Разброс «{id}»: у префаба нет MeshRenderer/LODGroup на корне или корень повёрнут — ставлю обычными объектами, а не деревьями террейна.");
+                    report.Add($"Scatter “{id}”: the prefab has no MeshRenderer/LODGroup on its root, or the root is rotated; placing regular objects instead of terrain trees.");
                 int protoBase = protos.Count;
                 if (treeOk) foreach (var v in variants) protos.Add(new TreePrototype { prefab = v, bendFactor = 0 });
 
@@ -989,8 +989,8 @@ namespace ProtoLevel.Importer
                     EditorUtility.SetDirty(t.terrainData);
                 }
             }
-            report.Add($"Разброс: {asTrees + asObjects} шт." +
-                       (asTrees > 0 ? $" деревьями террейна: {asTrees}" : "") + (asObjects > 0 ? $" объектами: {asObjects}" : "") + ".");
+            report.Add($"Scatter: {asTrees + asObjects} instances" +
+                       (asTrees > 0 ? $", as terrain trees: {asTrees}" : "") + (asObjects > 0 ? $", as objects: {asObjects}" : "") + ".");
         }
 
         /// <summary>Множитель масштаба префаба под габарит пресета: (по ширине, по высоте).</summary>
@@ -1092,7 +1092,7 @@ namespace ProtoLevel.Importer
                 if (!string.IsNullOrEmpty(note.attachedTo) && byId.TryGetValue(note.attachedTo, out var target)) note.target = target;
                 n++;
             }
-            report.Add($"Заметок: {n}.");
+            report.Add($"Notes: {n}.");
         }
 
         // ======================= Общее =======================

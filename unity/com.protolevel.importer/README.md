@@ -1,0 +1,145 @@
+# ProtoLevel Importer for Unity
+
+**English** · [Русский](README.ru.md)
+
+Imports a ProtoLevel export (`<name>_export.zip`) into the open scene with one button.
+Works in Unity 2021.3 and later with the Built-in pipeline, URP and HDRP.
+
+## Installation
+
+Window → Package Manager → "+" → **Add package from git URL…** →
+`https://github.com/fionov-a-v/ProtoLevel.git?path=/unity/com.protolevel.importer`
+
+Or from a clone of the repository: "+" → **Add package from disk…** → pick `package.json` in this folder.
+
+You can also just copy the `com.protolevel.importer` folder into your project's `Packages/`.
+
+The first time the package is added, Unity creates `.meta` files in this folder. Keep them if you install the package
+from git: a read-only package does not work without them.
+
+## Importing
+
+1. In the ProtoLevel editor, click **Export .zip**.
+2. In Unity, open **Tools → ProtoLevel → Import World…**.
+3. Pick the `.zip`, an unpacked folder or a `world.json`. The window shows the world size and the number of objects.
+4. Click **Import into the open scene**.
+
+Importing the same world again replaces the previous object and its asset folder. There is also a quick command:
+**Tools → ProtoLevel → Reimport Selected World**.
+
+## What you get in the scene
+
+```
+ProtoLevel · <world name>    ProtoLevelWorld: name, source file, bounds, Find(id)
+├─ Terrain                   Unity Terrain tiles, connected to each other
+├─ Objects
+│  ├─ Buildings / Vegetation / Rocks / Props / Blockout / Gameplay
+│  │  └─ house_small_01 · Smithy   ProtoLevelEntity + a "Blockout" placeholder or your prefab
+├─ Groups
+│  └─ Village                ProtoLevelGroup: everything that was in the "Village" group in the editor
+├─ Scatter                   scatter as regular objects (only when the terrain is not imported)
+├─ Walls                     mesh + MeshCollider (boundary walls get only the collider)
+├─ Zones                     ProtoLevelZone: polygon, Contains(), onEnter/onExit events
+├─ Paths                     ProtoLevelPath: points, Evaluate(distance), a water strip for rivers
+└─ Notes                     ProtoLevelNote: text in the Scene view, not included in builds
+```
+
+Assets (TerrainData, layers, materials, meshes) are created in `Assets/ProtoLevel/<world name>/`.
+
+### Terrain
+
+- Heights come from `terrain_height.raw`, surface layers from `terrain_splat.raw`.
+- Without these files (for example, when an AI wrote the `world.json`), the terrain is built from the coarse `overview` grid.
+- A map of any size and shape is cut into tiles with sides up to **Max tile size** (512 m by default).
+  Edge tiles are shorter, so the terrain matches the sketch map exactly: 1024×896 m → 2×2 tiles.
+  Tiles are placed at the sketch's world coordinates, even when the map corner is negative.
+- ProtoLevel layers become TerrainLayers with a plain color texture. Replace the textures in
+  `Assets/ProtoLevel/<world>/Terrain/*.terrainlayer` with your own: layers are recreated only on reimport.
+- Roads are painted on the terrain with a separate layer per surface: `road_asphalt`, `road_gravel`,
+  `road_dirt`, `road_trail`. Rivers are painted with the `water` layer and also get a water strip mesh.
+  If a river was carved into the terrain in the editor, the water surface is flat and sits inside the riverbed.
+
+### Scatter: forest, bushes, rocks
+
+- Instances from `scatter.json` are placed as **terrain trees** (Terrain Trees). Thousands of trees render quickly this way,
+  and trees and rocks get colliders.
+- Without a Prefab Map, a placeholder prefab is created for each preset in `Assets/ProtoLevel/<world>/Prefabs/`.
+- A Prefab Map row for a preset (`tree`, `tree_pine`, `bush`, `rock`, `cliff`) replaces the placeholder with your models.
+  Several variants in a row alternate. For terrain trees the prefab needs a MeshRenderer or LODGroup on its root.
+  Without one, the instances are placed as regular objects under `Scatter`.
+- The row's `fit` sets how the prefab is fitted to the preset bounds: `FitHeight` by height, `FitBounds` by width too.
+- When the terrain is not imported, scatter is placed as regular objects as well.
+
+### Objects
+
+- `pos` is the base center, `rotY` is `eulerAngles.y`, the front faces +Z (as in Unity).
+- By default you get a placeholder of the same shape as in the editor, with colliders.
+- Gameplay markers (spawns, NPCs, objectives, checkpoints) are tagged `EditorOnly` and do not end up in builds.
+  Your scripts take their place in the game: find the markers with `ProtoLevelWorld.OfPreset("spawn_enemy")`.
+- Street lamps get a Point Light.
+
+### Your own prefabs right in the editor: the catalog
+
+1. **Tools → ProtoLevel → Export Prefab Catalog…** (or the button at the bottom of the import window). Pick the folder
+   with prefabs inside `Assets` and where to save `protolevel_catalog.json`.
+2. For each prefab the catalog stores the path, GUID, category (the first folder under the chosen one), renderer bounds
+   and a 96×96 preview. Previews take a few seconds while the progress bar runs.
+3. In the ProtoLevel editor, click **Unity catalog…** in the Objects section and pick this file. The prefabs appear
+   in the palette with previews and their real sizes.
+4. Objects placed from the catalog keep the prefab path (`prefab`). The importer places such a prefab by itself,
+   without a Prefab Map: bottom of the bounds at the object point, size as in the sketch. If the prefab was moved,
+   it is found by GUID. If the prefab is missing from the project, a placeholder is used and the import report lists
+   the missing paths.
+
+Asset labels also go into the catalog and help the editor guess the kind: the `tree` label → vegetation.
+
+### Groups
+
+Editor groups ("Village", "Northern forest") become objects under `Groups/<name>` with a `ProtoLevelGroup`
+component. They contain all the group's objects, walls, zones, paths and notes. To find a group from code:
+`world.Group("Village").Members()`. Groups hidden in the editor are imported as usual.
+
+### Your own prefabs: Prefab Map
+
+1. Assets → Create → **ProtoLevel → Prefab Map**.
+2. In the asset's ⋮ menu, choose **Add rows for all ProtoLevel presets**.
+3. Drag prefabs into the rows you need. Rows without prefabs are ignored.
+4. Set this asset in the import window.
+
+Row settings:
+
+- `prefabs`: several variants. The variant is picked by object id, so it does not change on reimport.
+- `tag`: apply the rule only to objects with this tag. For example, `house_small` with the `tavern` tag → a tavern prefab.
+- `fit`:
+  - `KeepPrefabScale`: the prefab as is;
+  - `FitHeight`: scale to the sketch's `size` height;
+  - `FitBounds`: stretch to the sketch's bounds.
+- `randomYaw`: a random rotation (by id), handy for trees and rocks.
+- `keepBlockoutCollider`: add a simple bounds collider if the prefab has none.
+
+### Zones
+
+- Zones other than `area` get a trigger: a set of convex prisms up to 30 m above the terrain and a shared
+  kinematic Rigidbody.
+- `ProtoLevelZone.onEnter` and `onExit` fire once per object with the `filterTag` tag (`Player` by default).
+- `Contains(point)` checks a point without physics.
+
+### Paths
+
+- `ProtoLevelPath.points` stores ground points in the direction of travel.
+- `GetPoint(i)`, `Length` and `Evaluate(distance)` are handy for NPC patrols. Who patrols is stored in `ProtoLevelEntity.refs`.
+
+## Example: put the player at the spawn
+
+```csharp
+var world = FindAnyObjectByType<ProtoLevel.ProtoLevelWorld>(); // or a reference in the Inspector
+var spawn = world.OfPreset("spawn_player")[0].transform;
+player.SetPositionAndRotation(spawn.position, spawn.rotation);
+```
+
+## Troubleshooting
+
+- **The terrain is pink in URP or HDRP:** check that a Render Pipeline Asset is set in Project Settings → Graphics.
+  The importer uses the `Universal Render Pipeline/Terrain/Lit` or `HDRP/TerrainLit` shader.
+- **Objects float or are sunk:** turn on **Snap to the terrain height**.
+- **world.json parse error:** the message gives the line number. Most often it is an extra comma after a manual or AI edit.

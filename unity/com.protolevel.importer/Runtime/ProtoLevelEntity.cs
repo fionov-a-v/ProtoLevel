@@ -12,14 +12,14 @@ namespace ProtoLevel
     [DisallowMultipleComponent]
     public class ProtoLevelEntity : MonoBehaviour
     {
-        [Tooltip("Уникальный id из world.json")] public string id;
+        [Tooltip("Unique id from world.json")] public string id;
         public ProtoLevelEntityType type;
-        [Tooltip("Вид: kind объекта/зоны/пути или type стены")] public string kind;
-        [Tooltip("Пресет объекта (house_small, tree, spawn_player…)")] public string preset;
+        [Tooltip("Kind: the kind of an object/zone/path or the type of a wall")] public string kind;
+        [Tooltip("Object preset (house_small, tree, spawn_player…)")] public string preset;
         public string displayName;
-        [Tooltip("id группы ProtoLevel (пусто — без группы)")] public string group;
+        [Tooltip("ProtoLevel group id (empty means no group)")] public string group;
         public string[] tags = Array.Empty<string>();
-        [Tooltip("id связанных сущностей (кто патрулирует, кто в зоне)")] public string[] refs = Array.Empty<string>();
+        [Tooltip("Ids of related entities (who patrols, who is in the zone)")] public string[] refs = Array.Empty<string>();
         [TextArea(2, 6)] public string note;
 
         public bool HasTag(string tag) => Array.IndexOf(tags, tag) >= 0;

@@ -9,10 +9,10 @@ namespace ProtoLevel
     public class ProtoLevelPath : MonoBehaviour
     {
         public string kind = "route";
-        [Tooltip("Покрытие дороги: asphalt, gravel, dirt, trail (только для road)")] public string surface;
-        [Tooltip("Ширина полосы, м (дороги и реки)")] public float width;
+        [Tooltip("Road surface: asphalt, gravel, dirt, trail (road only)")] public string surface;
+        [Tooltip("Strip width, m (roads and rivers)")] public float width;
         public bool closed;
-        [Tooltip("Точки в локальных координатах этого объекта")] public Vector3[] points = new Vector3[0];
+        [Tooltip("Points in this object's local coordinates")] public Vector3[] points = new Vector3[0];
 
         public int Count => points.Length;
 

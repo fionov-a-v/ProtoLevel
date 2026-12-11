@@ -13,20 +13,20 @@ namespace ProtoLevel.Importer
     {
         public enum Fit
         {
-            [Tooltip("Префаб как есть, опорная точка префаба — в pos объекта")] KeepPrefabScale,
-            [Tooltip("Равномерно масштабировать до высоты size[1] из эскиза, низ — на землю")] FitHeight,
-            [Tooltip("Растянуть до габарита size из эскиза, низ — на землю")] FitBounds,
+            [Tooltip("Prefab as is, prefab pivot at the object's pos")] KeepPrefabScale,
+            [Tooltip("Scale uniformly to the sketch height size[1], bottom on the ground")] FitHeight,
+            [Tooltip("Stretch to the sketch bounds size, bottom on the ground")] FitBounds,
         }
 
         [Serializable]
         public class Entry
         {
-            [Tooltip("id пресета ProtoLevel: house_small, tree, rock, spawn_player…")] public string preset;
-            [Tooltip("Необязательно: правило только для объектов с этим тегом")] public string tag;
-            [Tooltip("Один или несколько вариантов; выбирается стабильно по id объекта")] public GameObject[] prefabs = new GameObject[0];
+            [Tooltip("ProtoLevel preset id: house_small, tree, rock, spawn_player…")] public string preset;
+            [Tooltip("Optional: apply the rule only to objects with this tag")] public string tag;
+            [Tooltip("One or more variants; picked deterministically by object id")] public GameObject[] prefabs = new GameObject[0];
             public Fit fit = Fit.KeepPrefabScale;
-            [Tooltip("Случайный (по id) поворот вокруг Y — для деревьев и камней")] public bool randomYaw;
-            [Tooltip("Оставить заглушку-коллайдер ProtoLevel вместе с префабом")] public bool keepBlockoutCollider;
+            [Tooltip("Random (by id) rotation around Y, for trees and rocks")] public bool randomYaw;
+            [Tooltip("Keep the ProtoLevel placeholder collider together with the prefab")] public bool keepBlockoutCollider;
         }
 
         public List<Entry> entries = new List<Entry>();
@@ -43,7 +43,7 @@ namespace ProtoLevel.Importer
             return fallback;
         }
 
-        [ContextMenu("Добавить строки для всех пресетов ProtoLevel")]
+        [ContextMenu("Add rows for all ProtoLevel presets")]
         void AddAllPresets()
         {
             foreach (var id in Shapes.KnownPresetIds)

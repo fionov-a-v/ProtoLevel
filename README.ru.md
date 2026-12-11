@@ -84,11 +84,11 @@ python3 serve.py
 
 ## Импорт в Unity
 
-Пакет импортёра — [unity/com.protolevel.importer](unity/com.protolevel.importer/README.md) (Unity 2021.3+, Built-in/URP/HDRP).
+Пакет импортёра — [unity/com.protolevel.importer](unity/com.protolevel.importer/README.ru.md) (Unity 2021.3+, Built-in/URP/HDRP).
 Подключение: Window → Package Manager → «+» → **Add package from git URL…** →
 `https://github.com/fionov-a-v/ProtoLevel.git?path=/unity/com.protolevel.importer`
 (или Add package from disk → `unity/com.protolevel.importer/package.json` из клона репозитория).
-Импорт: Tools → ProtoLevel → Import World… → выбрать `<имя>_export.zip` → «Импортировать в открытую сцену».
+Импорт: Tools → ProtoLevel → Import World… → выбрать `<имя>_export.zip` → **Import into the open scene**.
 
 ## Структура
 
@@ -110,8 +110,10 @@ js/objects.js     блокаут-модели пресетов, трансфор
 js/io.js          проект, world.json, RAW
 js/history.js     undo/redo
 js/templates.js   шаблоны миров для диалога «Новый мир»
-js/main.js        приложение: сцена, камеры, ввод, инструменты, выбор, 2D-режим, старт
-js/editor/        части приложения: state.js (общее состояние), common.js, files.js (сохранение, экспорт, новый мир),
+js/main.js        точка входа: язык интерфейса, запуск, window.ws для отладки
+js/editor/        само приложение: state.js (общее состояние), scene.js (Three.js), world.js (история,
+                  автосохранение, сущности), selection.js, operations.js, tools.js, input.js, view.js,
+                  view2d-mode.js (режим без WebGL, миникарта), files.js (сохранение, экспорт, новый мир), панели:
                   left-panel.js, groups.js, underlay.js, prefabs.js, scene-list.js, inspector.js
 js/i18n.js        перевод интерфейса: t(), tn(), язык по браузеру, переключатель
 js/locales/en.js  английский словарь (ключ — русская фраза из кода)

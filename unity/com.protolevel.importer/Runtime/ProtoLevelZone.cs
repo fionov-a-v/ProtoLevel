@@ -12,9 +12,9 @@ namespace ProtoLevel
     public class ProtoLevelZone : MonoBehaviour
     {
         public string kind = "area";
-        [Tooltip("Вершины многоугольника (x, z) в локальных координатах этого объекта")]
+        [Tooltip("Polygon vertices (x, z) in this object's local coordinates")]
         public Vector2[] polygon = new Vector2[0];
-        [Tooltip("Реагировать только на объекты с этим тегом (пусто — на любые)")]
+        [Tooltip("React only to objects with this tag (empty means any)")]
         public string filterTag = "Player";
         public UnityEvent<Collider> onEnter = new UnityEvent<Collider>();
         public UnityEvent<Collider> onExit = new UnityEvent<Collider>();

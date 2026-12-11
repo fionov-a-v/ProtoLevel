@@ -8,10 +8,10 @@ namespace ProtoLevel
     public class ProtoLevelWorld : MonoBehaviour
     {
         public string worldName;
-        [Tooltip("Файл, из которого импортирован мир (для повторного импорта)")] public string sourceFile;
+        [Tooltip("File the world was imported from (for reimport)")] public string sourceFile;
         public string importedAt;
-        [Tooltip("Прямоугольник террейна: min (x, z)")] public Vector2 boundsMin;
-        [Tooltip("Прямоугольник террейна: max (x, z)")] public Vector2 boundsMax;
+        [Tooltip("Terrain rectangle: min (x, z)")] public Vector2 boundsMin;
+        [Tooltip("Terrain rectangle: max (x, z)")] public Vector2 boundsMax;
         public float maxHeight;
 
         Dictionary<string, ProtoLevelEntity> _byId;

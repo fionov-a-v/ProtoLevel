@@ -9,7 +9,7 @@ namespace ProtoLevel
         public float height = 3.5f;
         public float thickness = 0.5f;
         public bool closed;
-        [Tooltip("Точки по земле в локальных координатах этого объекта")] public Vector3[] points = new Vector3[0];
+        [Tooltip("Ground points in this object's local coordinates")] public Vector3[] points = new Vector3[0];
 
         void OnDrawGizmos()
         {

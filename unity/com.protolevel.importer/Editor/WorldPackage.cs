@@ -28,7 +28,7 @@ namespace ProtoLevel.Importer
 
         public static WorldPackage Load(string path)
         {
-            if (string.IsNullOrEmpty(path)) throw new ArgumentException("Не выбран файл экспорта");
+            if (string.IsNullOrEmpty(path)) throw new ArgumentException("No export file selected");
             var files = new Dictionary<string, byte[]>(StringComparer.OrdinalIgnoreCase);
             if (Directory.Exists(path))
             {
@@ -36,7 +36,7 @@ namespace ProtoLevel.Importer
             }
             else if (!File.Exists(path))
             {
-                throw new FileNotFoundException("Файл не найден: " + path);
+                throw new FileNotFoundException("File not found: " + path);
             }
             else if (path.EndsWith(".zip", StringComparison.OrdinalIgnoreCase))
             {
@@ -70,10 +70,10 @@ namespace ProtoLevel.Importer
             }
 
             if (!files.TryGetValue("world.json", out var jsonBytes))
-                throw new InvalidDataException("В экспорте нет world.json");
+                throw new InvalidDataException("The export has no world.json");
             var root = MiniJson.Parse(Encoding.UTF8.GetString(jsonBytes)) as Dictionary<string, object>;
             if (root == null || !IsFormat(root, "world"))
-                throw new InvalidDataException("Это не world.json ProtoLevel (нет \"format\": \"protolevel/world\")");
+                throw new InvalidDataException("Not a ProtoLevel world.json (no \"format\": \"protolevel/world\")");
 
             files.TryGetValue("terrain_height.raw", out var h);
             files.TryGetValue("terrain_splat.raw", out var sp);
@@ -88,7 +88,7 @@ namespace ProtoLevel.Importer
                 catch (Exception e)
                 {
                     scatter = null; // разброс необязателен — импортируем мир без него
-                    Debug.LogWarning("ProtoLevel: scatter.json не прочитан, разброс пропущен: " + e.Message);
+                    Debug.LogWarning("ProtoLevel: could not read scatter.json, scatter skipped: " + e.Message);
                 }
             }
             return new WorldPackage { sourcePath = path, json = root, heightRaw = h, splatRaw = sp, scatter = scatter };
@@ -149,7 +149,7 @@ namespace ProtoLevel.Importer
             }
 
             if (pkg.heightRaw != null)
-                Debug.LogWarning($"ProtoLevel: размер terrain_height.raw ({pkg.heightRaw.Length} байт) не совпадает с resolution {resX}×{resZ} — беру грубую сетку overview.");
+                Debug.LogWarning($"ProtoLevel: terrain_height.raw size ({pkg.heightRaw.Length} bytes) does not match resolution {resX}×{resZ}; using the coarse overview grid.");
             return FromOverview(f, t, sizeX, sizeZ);
         }
 
@@ -173,7 +173,7 @@ namespace ProtoLevel.Importer
                 f.h = new float[f.resX * f.resZ];
                 float mean = t.Obj("stats")?.Num("meanHeight", 0) ?? 0;
                 for (int i = 0; i < f.h.Length; i++) f.h[i] = mean;
-                Debug.LogWarning("ProtoLevel: нет ни terrain_height.raw, ни overview — рельеф плоский.");
+                Debug.LogWarning("ProtoLevel: neither terrain_height.raw nor overview; the terrain is flat.");
                 return f;
             }
             f.resX = xs.Count;
@@ -195,7 +195,7 @@ namespace ProtoLevel.Importer
                     for (int c = 0; c < f.resX && c < map.Length; c++)
                         f.layers[zi * f.resX + c] = chars.TryGetValue(map[c], out var li) ? li : (byte)0;
             }
-            Debug.LogWarning("ProtoLevel: terrain_height.raw не найден — рельеф собран по грубой сетке overview из world.json.");
+            Debug.LogWarning("ProtoLevel: terrain_height.raw not found; terrain built from the coarse overview grid in world.json.");
             return f;
         }
 

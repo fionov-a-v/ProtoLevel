@@ -23,16 +23,16 @@ namespace ProtoLevel.Importer
         [MenuItem("Tools/ProtoLevel/Export Prefab Catalog…", false, 20)]
         public static void ExportFromMenu()
         {
-            if (running) { EditorUtility.DisplayDialog("ProtoLevel", "Каталог уже собирается — дождитесь окончания.", "OK"); return; }
-            var abs = EditorUtility.OpenFolderPanel("Папка с префабами (внутри Assets)", Application.dataPath, "");
+            if (running) { EditorUtility.DisplayDialog("ProtoLevel", "The catalog is already being built, wait for it to finish.", "OK"); return; }
+            var abs = EditorUtility.OpenFolderPanel("Prefab folder (inside Assets)", Application.dataPath, "");
             if (string.IsNullOrEmpty(abs)) return;
             var folder = ToAssetPath(abs);
             if (folder == null)
             {
-                EditorUtility.DisplayDialog("ProtoLevel", "Выберите папку внутри Assets этого проекта.", "OK");
+                EditorUtility.DisplayDialog("ProtoLevel", "Pick a folder inside this project's Assets.", "OK");
                 return;
             }
-            var save = EditorUtility.SaveFilePanel("Сохранить каталог префабов", "", "protolevel_catalog.json", "json");
+            var save = EditorUtility.SaveFilePanel("Save prefab catalog", "", "protolevel_catalog.json", "json");
             if (string.IsNullOrEmpty(save)) return;
             Export(folder, save);
         }
@@ -60,7 +60,7 @@ namespace ProtoLevel.Importer
             var guids = AssetDatabase.FindAssets("t:Prefab", new[] { folder });
             if (guids.Length == 0)
             {
-                EditorUtility.DisplayDialog("ProtoLevel", $"В папке {folder} нет префабов.", "OK");
+                EditorUtility.DisplayDialog("ProtoLevel", $"No prefabs in {folder}.", "OK");
                 return;
             }
             AssetPreview.SetPreviewTextureCacheSize(Mathf.Max(256, guids.Length + 64));
@@ -72,7 +72,7 @@ namespace ProtoLevel.Importer
                 for (int i = 0; i < guids.Length; i++)
                 {
                     var path = AssetDatabase.GUIDToAssetPath(guids[i]);
-                    if (EditorUtility.DisplayCancelableProgressBar("ProtoLevel: каталог префабов", path, (float)i / guids.Length)) return;
+                    if (EditorUtility.DisplayCancelableProgressBar("ProtoLevel: prefab catalog", path, (float)i / guids.Length)) return;
                     var prefab = AssetDatabase.LoadAssetAtPath<GameObject>(path);
                     if (prefab == null) continue;
                     var it = new Item
@@ -119,8 +119,8 @@ namespace ProtoLevel.Importer
                     bool timeout = EditorApplication.timeSinceStartup - start > PreviewTimeout;
                     if (pending > 0 && !timeout && !cancelled)
                     {
-                        cancelled = EditorUtility.DisplayCancelableProgressBar("ProtoLevel: превью префабов",
-                            $"Осталось: {pending} (Отмена — записать каталог без них)", 1f - (float)pending / items.Count);
+                        cancelled = EditorUtility.DisplayCancelableProgressBar("ProtoLevel: prefab previews",
+                            $"Remaining: {pending} (Cancel writes the catalog without them)", 1f - (float)pending / items.Count);
                         return;
                     }
                 }
@@ -135,16 +135,16 @@ namespace ProtoLevel.Importer
                 {
                     System.IO.File.WriteAllText(outPath, ToJson(folder, items), new UTF8Encoding(false));
                     int withPreview = items.FindAll(x => !string.IsNullOrEmpty(x.preview)).Count;
-                    Debug.Log($"ProtoLevel: каталог префабов — {items.Count} шт. (с превью: {withPreview}) → {outPath}");
+                    Debug.Log($"ProtoLevel: prefab catalog, {items.Count} prefabs ({withPreview} with previews) → {outPath}");
                     EditorUtility.DisplayDialog("ProtoLevel",
-                        $"Каталог: {items.Count} префабов (с превью: {withPreview}).\n{outPath}\n\n" +
-                        "В редакторе ProtoLevel: «Каталог Unity…» в разделе «Объекты».", "OK");
+                        $"Catalog: {items.Count} prefabs ({withPreview} with previews).\n{outPath}\n\n" +
+                        "In the ProtoLevel editor: “Unity catalog…” in the Objects section.", "OK");
                     EditorUtility.RevealInFinder(outPath);
                 }
                 catch (Exception e)
                 {
-                    Debug.LogError("ProtoLevel: каталог не записан: " + e.Message);
-                    EditorUtility.DisplayDialog("ProtoLevel", "Каталог не записан: " + e.Message, "OK");
+                    Debug.LogError("ProtoLevel: catalog not written: " + e.Message);
+                    EditorUtility.DisplayDialog("ProtoLevel", "Catalog not written: " + e.Message, "OK");
                 }
             };
             EditorApplication.update += tick;
@@ -245,7 +245,7 @@ namespace ProtoLevel.Importer
             }
             catch (Exception e)
             {
-                Debug.LogWarning($"ProtoLevel: превью {it.path} не сохранено: {e.Message}");
+                Debug.LogWarning($"ProtoLevel: preview of {it.path} not saved: {e.Message}");
                 it.preview = "";
             }
             finally
@@ -264,8 +264,8 @@ namespace ProtoLevel.Importer
             sb.Append("  \"unity\": ").Append(Q(Application.unityVersion)).Append(",\n");
             sb.Append("  \"generatedAt\": ").Append(Q(DateTime.UtcNow.ToString("yyyy-MM-ddTHH:mm:ssZ", CultureInfo.InvariantCulture))).Append(",\n");
             sb.Append("  \"root\": ").Append(Q(root)).Append(",\n");
-            sb.Append("  \"note\": ").Append(Q("size — габарит [x, y, z] в метрах по рендерерам; offset — центр нижней грани габарита относительно опорной точки префаба. " +
-                                                 "Объект ProtoLevel с полем prefab импортёр ставит этим префабом: низ габарита — на pos, масштаб — size / габарит.")).Append(",\n");
+            sb.Append("  \"note\": ").Append(Q("size is the renderer bounds [x, y, z] in meters; offset is the center of the bottom face of the bounds relative to the prefab pivot. " +
+                                                 "The importer places a ProtoLevel object that has a prefab field as this prefab: bottom of the bounds at pos, scale = size / bounds.")).Append(",\n");
             sb.Append("  \"items\": [\n");
             for (int i = 0; i < items.Count; i++)
             {
