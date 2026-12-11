@@ -125,7 +125,8 @@ ProtoLevel · <имя мира>     extras: format, bounds, groups
 
 - **Оси:** glTF правый, +Y вверх: +X — восток, −Z — север (z эскиза = −z в glTF). Единицы — метры.
 - **Данные ProtoLevel** — в `extras` каждого узла: `id`, `kind`/`type`, `preset`, `tags`, `refs`, `group`, `note`,
-  точки стен, зон и путей, текст заметки. Blender показывает их как Custom Properties, Godot 4.3+ — как metadata узла.
+  точки стен, зон и путей, текст заметки. Blender показывает их как Custom Properties. Godot 4.3 `extras` не импортирует (проверено в CI): чтобы данные
+  были в Godot, используйте [импортёр Godot](godot/addons/protolevel/README.ru.md) — он кладёт их в metadata узлов.
 - **Рельеф:** до 513 вершин по стороне; большие карты прореживаются (карта 1024 м — с шагом 2 м).
   Точная карта высот — `terrain_height.raw` из экспорта .zip.
 

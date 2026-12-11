@@ -134,7 +134,8 @@ ProtoLevel · <world name>   extras: format, bounds, groups
 
 - **Axes:** glTF is right-handed, +Y up: +X is east and −Z is north (the sketch's z is −z in glTF). Units are meters.
 - **ProtoLevel data** is in each node's `extras`: `id`, `kind`/`type`, `preset`, `tags`, `refs`, `group`, `note`,
-  the points of walls, zones and paths, the note text. Blender shows it as Custom Properties, Godot 4.3+ as node metadata.
+  the points of walls, zones and paths, the note text. Blender shows it as Custom Properties. Godot 4.3 does not import `extras` (checked in CI): to get the data in
+  Godot, use the [Godot importer](godot/addons/protolevel/README.md), which puts it into node metadata.
 - **Terrain:** up to 513 vertices per side; larger maps are thinned out (a 1024 m map exports with a 2 m step).
   For the exact heightmap use `terrain_height.raw` from the .zip export.
 
