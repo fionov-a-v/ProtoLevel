@@ -9,7 +9,8 @@ import { scatterCount } from '../scatter.js';
 import { TEMPLATES, worldFromTemplate } from '../templates.js';
 import { t as tr } from '../i18n.js';
 import { app } from './state.js';
-import { history, markDirty, rebuildAll, select, setWorld } from '../main.js';
+import { history, markDirty, rebuildAll, setWorld } from './world.js';
+import { select } from './selection.js';
 import { $, esc, toast } from './common.js';
 
 // ======================= Undo / файлы / экспорт =======================

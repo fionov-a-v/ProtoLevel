@@ -3,11 +3,14 @@
 import { BRUSHES, KINDS, PRESETS, TERRAIN_LAYERS } from '../catalog.js';
 import { t as tr } from '../i18n.js';
 import { app, state } from './state.js';
-import {
-  DRAW_DEFS, applySnapSettings, cancelPlacement, extendMap, focusSelected, history, labelRenderer, markDirty,
-  minimap, rebuildAll, renderDrawPanel, renderScatterCounts, renderScatterPanel, scatterView, select, setBrush,
-  setRadius, setScatterRadius, setTool, setTopView, startPlacement, updateDraftPreview, updateModeHint,
-} from '../main.js';
+import { DRAW_DEFS, cancelPlacement, renderDrawPanel, renderScatterCounts, renderScatterPanel, setBrush, setRadius, setScatterRadius, setTool, startPlacement, updateDraftPreview, updateModeHint } from './tools.js';
+import { applySnapSettings } from './input.js';
+import { extendMap, history, markDirty, rebuildAll } from './world.js';
+import { focusSelected } from './operations.js';
+import { labelRenderer, scatterView } from './scene.js';
+import { minimap } from './view2d-mode.js';
+import { select } from './selection.js';
+import { setTopView } from './view.js';
 import { $, esc, toast } from './common.js';
 import { copyForAI, dlgNew, exportZip, redo, saveProject, showMap, undo } from './files.js';
 import { groupAction, groupFromSelection } from './groups.js';

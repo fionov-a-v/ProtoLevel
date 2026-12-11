@@ -120,8 +120,10 @@ js/objects.js     blockout models of presets, transforms
 js/io.js          project, world.json, RAW
 js/history.js     undo/redo
 js/templates.js   world templates for the New world dialog
-js/main.js        the app: scene, cameras, input, tools, selection, 2D mode, startup
-js/editor/        parts of the app: state.js (shared state), common.js, files.js (save/export/new world),
+js/main.js        entry point: interface language, startup, window.ws for debugging
+js/editor/        the app itself: state.js (shared state), scene.js (Three.js setup), world.js (history,
+                  autosave, entities), selection.js, operations.js, tools.js, input.js, view.js,
+                  view2d-mode.js (no-WebGL mode, minimap), files.js (save/export/new world), panels:
                   left-panel.js, groups.js, underlay.js, prefabs.js, scene-list.js, inspector.js
 js/i18n.js        interface translation: t(), tn(), browser language, switcher
 js/locales/en.js  English dictionary (the key is the Russian phrase from the code)

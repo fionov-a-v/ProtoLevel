@@ -2,10 +2,12 @@
 
 import { t as tr } from '../i18n.js';
 import { app, state } from './state.js';
-import {
-  boundsOf, duplicateEntities, findEnt, history, markDirty, minimap, repaintOverlay, selectMany, selectedEnts,
-  setTool, updateGizmo, updateHandles, vis,
-} from '../main.js';
+import { boundsOf, duplicateEntities } from './operations.js';
+import { findEnt, history, markDirty, repaintOverlay } from './world.js';
+import { minimap } from './view2d-mode.js';
+import { selectMany, selectedEnts, updateGizmo, updateHandles } from './selection.js';
+import { setTool } from './tools.js';
+import { vis } from './scene.js';
 import { $, LAYERS, esc, toast } from './common.js';
 import { renderSceneList } from './scene-list.js';
 import { renderInspector } from './inspector.js';

@@ -1,0 +1,164 @@
+// 2D-режим без WebGL (вид сверху на Canvas 2D) и миникарта.
+
+import * as THREE from 'three';
+import { PRESET_BY_ID, WALL_BY_ID, ZONE_BY_ID, pathColor } from '../catalog.js';
+import { drawEntities } from '../map2d.js';
+import { Minimap, drawScaleBar, drawViewGrid, terrainBase } from '../view2d.js';
+import { app, state } from './state.js';
+import { $, DEG, isClosed, ptsOf } from './common.js';
+import { hiddenIds } from './groups.js';
+import { underlayDrawable } from './underlay.js';
+import { brushRing, canvas, handlesGroup, orbit, persp, ruler, top, viewport } from './scene.js';
+import { selectedEnts } from './selection.js';
+import { snapXZ } from './tools.js';
+import { pointerInside } from './input.js';
+import { updateOrtho } from './view.js';
+
+// ======================= 2D-режим (без WebGL) =======================
+const view2dCtx = app.mode2d ? canvas.getContext('2d') : null;
+
+/** Мировая точка → пиксели canvas (CSS) для текущего вида сверху. */
+function view2dTransform() {
+  const w = canvas.clientWidth, h = canvas.clientHeight;
+  const kv = h / (2 * top.scale);
+  return { w, h, kv, X: (x) => w / 2 + (x - top.cx) * kv, Y: (z) => h / 2 - (z - top.cz) * kv };
+}
+
+export function draw2D() {
+  const ctx = view2dCtx;
+  const dpr = app.renderer.pixelRatio;
+  const { w, h, kv, X, Y } = view2dTransform();
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.fillStyle = '#1d2026';
+  ctx.fillRect(0, 0, w, h);
+  const T = app.world.terrain, b = T.bounds;
+  ctx.imageSmoothingEnabled = kv < 6;
+  ctx.drawImage(terrainBase(T).canvas, X(b.minX), Y(b.maxZ), T.sizeX * kv, T.sizeZ * kv);
+  const ul = underlayDrawable();
+  if (ul) {
+    const [x0, z0, x1, z1] = ul.rect;
+    ctx.globalAlpha = ul.opacity;
+    ctx.drawImage(ul.image, X(x0), Y(z1), (x1 - x0) * kv, (z1 - z0) * kv);
+    ctx.globalAlpha = 1;
+  }
+  if ($('#opt-grid').checked) {
+    drawViewGrid(ctx, {
+      X, Y, kv,
+      x0: Math.max(b.minX, top.cx - w / 2 / kv), x1: Math.min(b.maxX, top.cx + w / 2 / kv),
+      z0: Math.max(b.minZ, top.cz - h / 2 / kv), z1: Math.min(b.maxZ, top.cz + h / 2 / kv),
+    });
+  }
+  ctx.strokeStyle = 'rgba(201,206,216,0.8)'; ctx.lineWidth = 1.5;
+  ctx.strokeRect(X(b.minX), Y(b.maxZ), T.sizeX * kv, T.sizeZ * kv);
+  drawEntities(ctx, app.world, { X, Y, k: kv, labels: false, hidden: hiddenIds() });
+
+  // выделение
+  ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+  for (const f of selectedEnts()) {
+    ctx.strokeStyle = '#ffd84a'; ctx.lineWidth = 2;
+    const e = f.e;
+    if (f.type === 'object') {
+      ctx.save();
+      ctx.translate(X(e.pos[0]), Y(e.pos[2]));
+      ctx.rotate(e.rotY * DEG);
+      const ow = Math.max(6, e.size[0] * kv) + 6, od = Math.max(6, e.size[2] * kv) + 6;
+      ctx.setLineDash([5, 3]);
+      ctx.strokeRect(-ow / 2, -od / 2, ow, od);
+      ctx.restore();
+    } else if (f.type === 'note') {
+      ctx.beginPath(); ctx.arc(X(e.pos[0]), Y(e.pos[2]), 9, 0, Math.PI * 2); ctx.stroke();
+    } else {
+      const pts = ptsOf(f.type, e);
+      ctx.beginPath();
+      pts.forEach(([x, z], i) => (i ? ctx.lineTo(X(x), Y(z)) : ctx.moveTo(X(x), Y(z))));
+      if (isClosed(f.type, e)) ctx.closePath();
+      ctx.setLineDash([6, 4]);
+      ctx.lineWidth = Math.max(2, ((e.width || e.thickness || 0) * kv) + 4);
+      ctx.globalAlpha = 0.55;
+      ctx.stroke();
+      ctx.globalAlpha = 1;
+    }
+    ctx.setLineDash([]);
+  }
+
+  // черновик стены/зоны/пути
+  if (app.draft) {
+    const pts = app.draft.points.slice();
+    if (app.hit && pointerInside) { const { x, z } = snapXZ(app.hit.x, app.hit.z); pts.push([x, z]); }
+    const color = app.draft.type === 'wall' ? WALL_BY_ID[state.wallType].color : app.draft.type === 'zone' ? ZONE_BY_ID[state.zoneKind].color
+      : pathColor({ kind: state.pathKind, surface: state.roadSurface });
+    ctx.beginPath();
+    pts.forEach(([x, z], i) => (i ? ctx.lineTo(X(x), Y(z)) : ctx.moveTo(X(x), Y(z))));
+    if (app.draft.type === 'zone' && pts.length > 2) ctx.closePath();
+    ctx.strokeStyle = color; ctx.lineWidth = 3; ctx.setLineDash([6, 4]); ctx.stroke(); ctx.setLineDash([]);
+  }
+
+  // ручки вершин
+  for (const m of handlesGroup.children) {
+    const r = m.userData.mid ? 4 : 6;
+    ctx.beginPath(); ctx.arc(X(m.position.x), Y(-m.position.z), r, 0, Math.PI * 2);
+    ctx.fillStyle = '#' + m.material.color.getHexString();
+    ctx.fill();
+    ctx.strokeStyle = '#111'; ctx.lineWidth = 1.5; ctx.stroke();
+  }
+
+  // кисть, «призрак» расставляемого объекта, линейка
+  if (brushRing.visible && app.hit) {
+    const rad = state.tool === 'scatter' ? state.scatterRadius : state.radius;
+    ctx.beginPath(); ctx.arc(X(app.hit.x), Y(app.hit.z), rad * kv, 0, Math.PI * 2);
+    ctx.strokeStyle = state.tool === 'scatter' ? '#9be27a' : '#fff'; ctx.lineWidth = 1.5; ctx.stroke();
+  }
+  if (app.ghost?.visible) {
+    const p = PRESET_BY_ID[state.placePreset];
+    ctx.save();
+    ctx.translate(X(app.ghost.position.x), Y(-app.ghost.position.z));
+    ctx.rotate(state.ghostRot * DEG);
+    const gw = Math.max(5, p.size[0] * kv), gd = Math.max(5, p.size[2] * kv);
+    ctx.globalAlpha = 0.5; ctx.fillStyle = p.color; ctx.fillRect(-gw / 2, -gd / 2, gw, gd);
+    ctx.globalAlpha = 1; ctx.strokeStyle = '#fff'; ctx.lineWidth = 1; ctx.strokeRect(-gw / 2, -gd / 2, gw, gd);
+    ctx.beginPath(); ctx.moveTo(-gw / 4, -gd / 2); ctx.lineTo(gw / 4, -gd / 2); ctx.lineWidth = 3; ctx.stroke();
+    ctx.restore();
+  }
+  ruler.draw2D(ctx, X, Y);
+  drawScaleBar(ctx, kv, h);
+}
+
+// ======================= Миникарта =======================
+export const minimap = new Minimap(viewport, { onJump: jumpTo });
+
+/** Перенести камеру так, чтобы точка (x, z) оказалась в центре. */
+export function jumpTo(x, z) {
+  if (app.topView) { top.cx = x; top.cz = z; updateOrtho(); return; }
+  const t = new THREE.Vector3(x, app.world.terrain.heightAt(x, z), -z);
+  persp.position.add(t.clone().sub(orbit.target));
+  orbit.target.copy(t);
+}
+
+const _ray = new THREE.Raycaster();
+/** Область карты, которую видит камера: многоугольник [[x, z], ...]. */
+function viewFootprint() {
+  if (app.topView) {
+    const aspect = canvas.clientWidth / Math.max(1, canvas.clientHeight);
+    const hx = top.scale * aspect, hz = top.scale;
+    return [[top.cx - hx, top.cz - hz], [top.cx + hx, top.cz - hz], [top.cx + hx, top.cz + hz], [top.cx - hx, top.cz + hz]];
+  }
+  const y0 = orbit.target.y;
+  const far = persp.position.distanceTo(orbit.target) * 6;
+  const out = [];
+  for (const [nx, ny] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) {
+    _ray.setFromCamera(new THREE.Vector2(nx, ny), persp);
+    const { origin: o, direction: d } = _ray.ray;
+    let t = d.y < -1e-4 ? (y0 - o.y) / d.y : Infinity;
+    if (!(t > 0) || t > far) {
+      const hl = Math.hypot(d.x, d.z) || 1;
+      out.push([o.x + (d.x / hl) * far, -(o.z + (d.z / hl) * far)]);
+    } else out.push([o.x + d.x * t, -(o.z + d.z * t)]);
+  }
+  return out;
+}
+
+export function updateMinimap() {
+  if (!state.minimap) return;
+  const center = app.topView ? [top.cx, top.cz] : [orbit.target.x, -orbit.target.z];
+  minimap.draw(app.world, viewFootprint(), center, hiddenIds(), underlayDrawable());
+}

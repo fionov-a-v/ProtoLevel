@@ -37,6 +37,7 @@ export const app = {
   draft: null,          // { type, points } — рисуемая стена/зона/путь
   draftVis: null,       // её 3D-вид
   hit: null,            // точка рельефа под курсором { x, y, z } или null
+  ghost: null,          // полупрозрачный объект под курсором при установке пресета
   renderer: null,       // WebGLRenderer или View2DRenderer (2D-режим)
   mode2d: false,        // 2D-режим без WebGL
   mode2dReason: '',     // почему 2D-режим (для подсказок)

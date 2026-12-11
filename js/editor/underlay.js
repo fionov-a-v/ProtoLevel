@@ -4,7 +4,8 @@ import * as THREE from 'three';
 import { UNDERLAY } from '../terrain.js';
 import { t as tr } from '../i18n.js';
 import { app } from './state.js';
-import { markDirty, minimap } from '../main.js';
+import { markDirty } from './world.js';
+import { minimap } from './view2d-mode.js';
 import { $, toast } from './common.js';
 
 // ======================= Подложка (фоновая картинка) =======================

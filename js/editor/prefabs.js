@@ -4,7 +4,7 @@ import { KINDS, PRESET_BY_ID, clearPrefabPresets, ensurePrefabPreset, registerPr
 import * as io from '../io.js';
 import { t as tr } from '../i18n.js';
 import { app, state } from './state.js';
-import { markDirty, rebuildAll } from '../main.js';
+import { markDirty, rebuildAll } from './world.js';
 import { $, LEGACY_PREVIEWS_KEY, PREVIEWS_KEY, esc, toast } from './common.js';
 
 // ======================= Каталог префабов Unity =======================

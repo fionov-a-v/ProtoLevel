@@ -8,10 +8,9 @@ import { polygonArea, polylineLength, r1, r2 } from '../geom.js';
 import { carvePath, gradeLimit, maxGrade } from '../carve.js';
 import { tn, t as tr } from '../i18n.js';
 import { app } from './state.js';
-import {
-  allIds, deleteSelected, dropToGround, duplicateSelected, findEnt, focusSelected, history, isMulti, markDirty,
-  rebuildDraped, rebuildVis, renameEntity, select, selectedEnts, updateGizmo, updateHandles,
-} from '../main.js';
+import { allIds, findEnt, history, markDirty, rebuildDraped, rebuildVis } from './world.js';
+import { deleteSelected, dropToGround, duplicateSelected, focusSelected, renameEntity } from './operations.js';
+import { isMulti, select, selectedEnts, updateGizmo, updateHandles } from './selection.js';
 import { $, DRAW_TOOLS, esc, minPts, toast } from './common.js';
 import { applyGroupVisibility, createGroup, groupFromSelection, isLocked, renderGroups } from './groups.js';
 import { renderSceneList } from './scene-list.js';
