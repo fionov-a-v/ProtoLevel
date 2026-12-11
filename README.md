@@ -110,7 +110,7 @@ unity/com.protolevel.importer/  пакет Unity: импорт экспорта 
 vendor/three/     three.js r170: только нужные редактору файлы (лицензия MIT)
 schemas/          JSON Schema для world.json и scatter.json
 manifest.webmanifest, sw.js, icons/  установка как приложение и работа без сети (PWA)
-.github/workflows/  CI и публикация демо на GitHub Pages
+.github/workflows/  CI (демо на GitHub Pages публикуется прямо с ветки main)
 ```
 
 ## Лицензия
