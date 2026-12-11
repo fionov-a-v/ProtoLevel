@@ -1,0 +1,152 @@
+#!/usr/bin/env python3
+"""Проверка редактора в настоящем браузере (headless Chromium через Playwright) — для CI.
+
+1. tests/unit.html — юнит-тесты в браузере (те же, что `npm test`, но в Chromium).
+2. index.html?2d на русском и английском — редактор загружается без ошибок, по каждому шаблону создаётся мир,
+   на английском в интерфейсе не остаётся русского текста.
+3. tests/ui-smoke.html — та же проверка шаблонов в 3D-ветке кода (рендерер-заглушка вместо WebGL).
+
+Любая ошибка JS (pageerror, console.error, красное окно ошибки редактора) — провал.
+
+  pip install playwright && python -m playwright install --with-deps chromium
+  python3 tests/browser_smoke.py
+"""
+import socket
+import subprocess
+import sys
+import time
+import pathlib
+import urllib.request
+
+from playwright.sync_api import sync_playwright
+
+ROOT = pathlib.Path(__file__).resolve().parent.parent
+failures = []
+
+
+def check(cond, msg):
+    if not cond:
+        failures.append(msg)
+        print('  ✗', msg)
+    return cond
+
+
+def free_port():
+    with socket.socket() as s:
+        s.bind(('127.0.0.1', 0))
+        return s.getsockname()[1]
+
+
+def start_server():
+    port = free_port()
+    proc = subprocess.Popen([sys.executable, str(ROOT / 'serve.py'), str(port)], cwd=ROOT,
+                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    base = f'http://127.0.0.1:{port}'
+    for _ in range(100):
+        try:
+            urllib.request.urlopen(base + '/index.html', timeout=1)
+            return proc, base
+        except OSError:
+            time.sleep(0.1)
+    proc.kill()
+    raise SystemExit('serve.py не запустился')
+
+
+def open_page(browser, url, lang=None):
+    """Новая страница в чистом контексте (без автосохранения прошлых проверок); ошибки JS собираются в errors."""
+    ctx = browser.new_context(viewport={'width': 1366, 'height': 800}, locale='en-US')
+    if lang:
+        ctx.add_init_script(f"localStorage.setItem('protolevel.lang', '{lang}')")
+    page = ctx.new_page()
+    errors = []
+    page.on('pageerror', lambda e: errors.append(f'pageerror: {e}'))
+    page.on('console', lambda m: m.type == 'error' and errors.append(f'console.error: {m.text}'))
+    page.goto(url)
+    return page, errors
+
+
+# Создать мир по шаблону через диалог «Новый мир» и вернуть строку состояния и текст окна ошибки.
+MAKE_WORLD = """async (id) => {
+  const d = document.querySelector('#dlg-new');
+  d.showModal();
+  const sel = d.querySelector('#new-template');
+  sel.value = id;
+  sel.dispatchEvent(new Event('change'));
+  // обработчик редактора подписан раньше, поэтому к этому моменту мир уже построен
+  const closed = new Promise((r) => d.addEventListener('close', r, { once: true }));
+  d.close('ok');
+  await closed;
+  await new Promise((r) => setTimeout(r, 50));
+  return {
+    status: document.querySelector('#status-msg')?.textContent ?? '',
+    error: document.querySelector('#error-box')?.innerText ?? null,
+    objects: document.querySelectorAll('#scene-list .list-item').length,
+  };
+}"""
+
+# Русский текст в интерфейсе (кроме названия языка в переключателе и содержимого <script>).
+CYRILLIC_LEFT = """() => {
+  const out = [];
+  const w = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+  for (let n = w.nextNode(); n; n = w.nextNode()) {
+    const s = n.nodeValue.trim();
+    if (s && /[А-Яа-яЁё]/.test(s) && s !== 'Русский' && n.parentElement?.tagName !== 'SCRIPT') out.push(s.slice(0, 80));
+  }
+  for (const el of document.querySelectorAll('[title],[placeholder],[aria-label]')) {
+    for (const a of ['title', 'placeholder', 'aria-label']) {
+      const v = el.getAttribute(a);
+      if (v && /[А-Яа-яЁё]/.test(v)) out.push(`${a}: ${v.slice(0, 80)}`);
+    }
+  }
+  return out;
+}"""
+
+
+def editor_checks(browser, base, path, lang, templates):
+    print(f'· {path} ({lang})')
+    page, errors = open_page(browser, base + path, lang)
+    page.wait_for_function("document.querySelector('#mode-hint')?.textContent.length > 0", timeout=30000)
+    check(page.evaluate("document.querySelector('#error-box') === null"), f'{path} [{lang}]: окно ошибки при загрузке')
+    if lang == 'en':
+        left = page.evaluate(CYRILLIC_LEFT)
+        check(not left, f'{path} [en]: русский текст в интерфейсе: {left[:5]}')
+    for tpl in templates:
+        r = page.evaluate(MAKE_WORLD, tpl)
+        check(r['error'] is None, f'{path} [{lang}]: шаблон {tpl}: {(r["error"] or "")[:300]}')
+        check(tpl == 'empty' or r['objects'] >= 10, f'{path} [{lang}]: шаблон {tpl}: в списке сцены {r["objects"]} элементов')
+        print(f'    {tpl}: {r["status"]}')
+    check(not errors, f'{path} [{lang}]: ошибки JS: {errors[:5]}')
+    page.context.close()
+
+
+def main():
+    proc, base = start_server()
+    try:
+        with sync_playwright() as p:
+            browser = p.chromium.launch()
+            print('· tests/unit.html')
+            page, errors = open_page(browser, base + '/tests/unit.html')
+            page.wait_for_function('window.TEST_RESULTS', timeout=120000)
+            r = page.evaluate('({ passed: TEST_RESULTS.passed, failed: TEST_RESULTS.failed, '
+                              'fails: TEST_RESULTS.results.filter((t) => !t.ok).map((t) => t.name + ": " + t.error) })')
+            print(f'    пройдено {r["passed"]}, упало {r["failed"]}')
+            for f in r['fails']:
+                check(False, f'unit: {f[:500]}')
+            check(not errors, f'unit.html: ошибки JS: {errors[:5]}')
+            page.context.close()
+
+            for lang in ('ru', 'en'):
+                editor_checks(browser, base, '/index.html?2d', lang, ['village', 'arena', 'pass', 'empty'])
+            editor_checks(browser, base, '/tests/ui-smoke.html', 'ru', ['village', 'pass'])
+            browser.close()
+    finally:
+        proc.terminate()
+    if failures:
+        print(f'\n✗ провалов: {len(failures)}')
+        return 1
+    print('\n✓ редактор в браузере работает')
+    return 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())

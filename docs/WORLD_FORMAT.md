@@ -1,47 +1,55 @@
-# Формат ProtoLevel
+# ProtoLevel format
 
-ProtoLevel сохраняет два вида файлов.
+**English** · [Русский](WORLD_FORMAT.ru.md)
 
-| Файл | Для кого | Содержимое |
+ProtoLevel saves two kinds of files.
+
+| File | For | Contents |
 |---|---|---|
-| `<имя>.protolevel.json` | редактор | полный проект: рельеф (бинарно, base64), объекты и прочие слои |
-| `<имя>_export.zip` | ИИ (Claude/ChatGPT) и импортёр Unity | `brief.md`, `world.json`, `topdown.png`, `terrain_height.raw`, `terrain_splat.raw`, `scatter.json`, `README.md` |
+| `<name>.protolevel.json` | the editor | the full project: terrain (binary, base64), objects and other layers |
+| `<name>_export.zip` | AI (Claude/ChatGPT) and the Unity importer | `brief.md`, `world.json`, `topdown.png`, `terrain_height.raw`, `terrain_splat.raw`, `scatter.json`, `README.md` |
 
-Что внутри пакета экспорта:
+What's inside the export package:
 
-- **brief.md** — описание мира словами: рельеф по секторам 3×3, зоны и что в них, объекты с направлениями,
-  стены, пути (откуда → куда), заметки. Генерируется из данных, без ИИ. С него стоит начинать разговор с ИИ.
-- **world.json** — точные данные (без бинарных вставок, ~10–30 КБ): можно целиком вставить в чат.
-- **topdown.png** — карта сверху для vision-моделей и людей: отмывка рельефа, изолинии, сетка с подписями
-  `x…`/`z…` в метрах, подписи id, легенда, компас и масштаб. Север — вверху.
-- **terrain_height.raw** — точная карта высот.
-- **scatter.json** — лес, кусты и камни, расставленные кистью «Разброс» (только если они есть). Формат описан ниже.
-- **terrain_splat.raw** — карта слоёв поверхности: 8 бит на точку, тот же размер и порядок, что у карты высот; значение — `index` слоя из `terrain.layers`.
+- **brief.md**: a plain-language description of the world: terrain by 3×3 sectors, zones and what's in them,
+  objects and where they face, walls, paths (from → to), notes. Generated from the data, no AI involved.
+  Start your conversation with an AI from this file.
+- **world.json**: the exact data (no binary blobs, ~10–30 KB), small enough to paste into a chat whole.
+- **topdown.png**: a top-down map for vision models and people: hillshade, contour lines, a grid labeled
+  `x…`/`z…` in meters, id labels, a legend, a compass and a scale bar. North is up.
+- **terrain_height.raw**: the exact heightmap.
+- **scatter.json**: forest, bushes and rocks placed with the Scatter brush (only if there are any). Described below.
+- **terrain_splat.raw**: the surface layer map: 8 bits per point, same size and order as the heightmap; the value
+  is the layer `index` from `terrain.layers`.
 
-Кнопка «Копировать для ИИ» кладёт в буфер brief.md + world.json одним текстом.
+The **Copy for AI** button puts brief.md + world.json on the clipboard as one text.
 
-Файлы, сохранённые до переименования проекта, помечены `worldsketch/…` вместо `protolevel/…`. Редактор и импортёр Unity их тоже открывают.
+brief.md, the export README and the explanatory texts in world.json (`conventions`, `note` fields of summaries,
+dictionary descriptions) are written in the editor's interface language. Keys, ids and enum values do not depend on it.
 
-**Схема.** Машиночитаемое описание — [schemas/world.schema.json](../schemas/world.schema.json) и
-[schemas/scatter.schema.json](../schemas/scatter.schema.json) (JSON Schema 2020-12). Ею удобно проверять `world.json`,
-который написал ИИ, а CI проверяет ею каждый экспорт редактора. Обязательны только `format`, `version`, `name`
-и `terrain` (`bounds`, `size`, `heightRange`); слои `objects`, `walls`, `zones`, `paths`, `notes` можно опустить.
+Files saved before the project was renamed are marked `worldsketch/…` instead of `protolevel/…`. The editor and the
+Unity importer open them too.
 
-**Версия.** `version` — версия формата (сейчас 1). Файл без `version` считается версией 1. Файл более новой версии,
-чем знает редактор, не открывается: редактор попросит обновиться. Старые версии при открытии переводятся в текущую
-(`migrate` в `js/io.js`).
+**Schema.** The machine-readable description is [schemas/world.schema.json](../schemas/world.schema.json) and
+[schemas/scatter.schema.json](../schemas/scatter.schema.json) (JSON Schema 2020-12). Use it to validate a `world.json`
+written by an AI; CI validates every editor export against it. Only `format`, `version`, `name` and `terrain`
+(`bounds`, `size`, `heightRange`) are required; the `objects`, `walls`, `zones`, `paths`, `notes` layers may be omitted.
 
-## Система координат (как в Unity)
+**Version.** `version` is the format version (currently 1). A file without `version` is treated as version 1. A file
+with a newer version than the editor knows is not opened: the editor asks to be updated. Older versions are migrated
+to the current one on open (`migrate` in `js/io.js`).
 
-- Единицы — **метры**.
-- **+X = восток, +Y = вверх, +Z = север.** У новой карты начало (0,0,0) — юго-западный угол террейна на высоте 0.
-- Карту можно **расширять** в любую сторону. Координаты уже стоящих объектов при этом не меняются, поэтому после
-  расширения на запад или юг угол террейна уходит в отрицательные координаты. Где лежит террейн, всегда видно
-  по `terrain.bounds`.
-- `pos` — центр **нижней грани** объекта (объект «стоит» на этой точке).
-- `rotY` — поворот вокруг Y в градусах, равен `transform.eulerAngles.y` в Unity. 0 — лицом на север (+Z), 90 — на восток.
-- `size` — габарит `[X, Y, Z]` в метрах в локальных осях (до поворота).
-- **Лицевая сторона** объекта (вход в дом, взгляд спавна и NPC, подъём рампы и лестницы) — локальная **+Z**.
+## Coordinate system (same as Unity)
+
+- Units are **meters**.
+- **+X = east, +Y = up, +Z = north.** On a new map the origin (0,0,0) is the south-west corner of the terrain at height 0.
+- The map can be **extended** in any direction. Objects that are already placed keep their coordinates, so after
+  extending west or south the terrain corner moves into negative coordinates. Where the terrain lies is always given
+  by `terrain.bounds`.
+- `pos` is the center of the object's **bottom face** (the object "stands" on this point).
+- `rotY` is the rotation around Y in degrees, equal to `transform.eulerAngles.y` in Unity. 0 faces north (+Z), 90 faces east.
+- `size` is the bounding size `[X, Y, Z]` in meters in local axes (before rotation).
+- The object's **front side** (house entrance, spawn and NPC facing, ramp and stairs ascent) is local **+Z**.
 
 ## world.json
 
@@ -49,56 +57,56 @@ ProtoLevel сохраняет два вида файлов.
 {
   "format": "protolevel/world",
   "version": 1,
-  "name": "Деревня у реки",
-  "conventions": { ... },            // текстом повторяет правила выше
+  "name": "Riverside village",
+  "conventions": { ... },            // repeats the rules above as text
   "terrain": {
-    "bounds": { "minX": -64, "minZ": 0, "maxX": 256, "maxZ": 256 },  // прямоугольник террейна в мировых координатах
-    "size": [320, 256],              // метры по X и Z (карта может быть не квадратной)
-    "cell": 1,                       // шаг сетки высот, м
-    "heightRange": [0, 60],          // высота Terrain в Unity
-    "resolution": [321, 257],        // точек высот по X и Z
+    "bounds": { "minX": -64, "minZ": 0, "maxX": 256, "maxZ": 256 },  // terrain rectangle in world coordinates
+    "size": [320, 256],              // meters along X and Z (the map need not be square)
+    "cell": 1,                       // heightmap step, m
+    "heightRange": [0, 60],          // Unity Terrain height
+    "resolution": [321, 257],        // height samples along X and Z
     "heightmap": { "file": "terrain_height.raw", "format": "...", "unity": "..." },
     "stats": { "minHeight": 2.1, "maxHeight": 31.4, "meanHeight": 6.8 },
-    "layers": [ { "char": "G", "id": "grass", "label": "Трава" }, ... ],
+    "layers": [ { "char": "G", "id": "grass", "label": "Grass" }, ... ],
     "overview": {
       "step": 8,
       "xs": [-64, -56, ...],
-      "heights":  [ { "z": 256, "h": [5, 5.2, ...] }, ... ],   // с севера на юг
-      "layerMap": [ { "z": 256, "map": "GGGG==RR" }, ... ]       // символы из layers
+      "heights":  [ { "z": 256, "h": [5, 5.2, ...] }, ... ],   // north to south
+      "layerMap": [ { "z": 256, "map": "GGGG==RR" }, ... ]       // characters from layers
     }
   },
-  "kinds":   { "building": "Постройки; ...", ... },
-  "presets": { "house_small": { "kind": "building", "label": "Дом малый", "defaultSize": [8,5,6], "description": "..." } },
+  "kinds":   { "building": "Structures; ...", ... },
+  "presets": { "house_small": { "kind": "building", "label": "Small house", "defaultSize": [8,5,6], "description": "..." } },
   "summary": { "objectCount": 12, "byKind": { "building": 3, "vegetation": 9 } },
   "objects": [
     {
-      "id": "house_small_01",        // уникальный, стабильный, [a-z0-9_]
+      "id": "house_small_01",        // unique, stable, [a-z0-9_]
       "kind": "building",            // structure | building | vegetation | rock | prop | gameplay
-      "preset": "house_small",       // ключ из presets
-      "name": "Дом кузнеца",         // необязательно
+      "preset": "house_small",       // key from presets
+      "name": "Blacksmith's house",  // optional
       "pos": [102, 4.5, 88],
       "rotY": 90,
       "size": [8, 5, 6],
-      "group": "group_01",           // необязательно: id группы из groups
+      "group": "group_01",           // optional: group id from groups
       "tags": ["enterable", "shop"],
-      "note": "Вход с востока, рядом наковальня"
+      "note": "Entrance from the east, an anvil next to it"
     },
     {
-      "id": "barn_a_01", "kind": "building", "preset": "prefab:barn_a",   // префаб из каталога Unity
+      "id": "barn_a_01", "kind": "building", "preset": "prefab:barn_a",   // a prefab from the Unity catalog
       "pos": [140, 5, 96], "rotY": 0, "size": [10.2, 6.5, 8],
       "prefab": "Assets/Prefabs/Buildings/Barn_A.prefab", "prefabGuid": "3f2c…",
       "tags": [], "note": ""
     }
   ],
   "groups": [
-    { "id": "group_01", "name": "Деревня", "members": ["house_small_01", "npc_01", "village_wall"] }
+    { "id": "group_01", "name": "Village", "members": ["house_small_01", "npc_01", "village_wall"] }
   ],
   "walls": [
     { "id": "village_wall", "type": "wall", "name": "", "points": [[100, 104], [125, 99], [120, 124]],
       "closed": false, "height": 3.5, "thickness": 0.5, "tags": [], "note": "" }
   ],
   "zones": [
-    { "id": "zone_combat_01", "kind": "combat", "name": "Засада", "polygon": [[150, 40], [175, 40], [175, 65]],
+    { "id": "zone_combat_01", "kind": "combat", "name": "Ambush", "polygon": [[150, 40], [175, 40], [175, 65]],
       "refs": ["spawn_enemy_01"], "tags": [], "note": "" }
   ],
   "paths": [
@@ -106,96 +114,96 @@ ProtoLevel сохраняет два вида файлов.
       "closed": false, "width": 0, "refs": ["npc_01"], "tags": [], "note": "" }
   ],
   "notes": [
-    { "id": "note_01", "text": "Кузнец даёт первый квест", "pos": [110, 5, 130], "attachedTo": "house_small_01" }
+    { "id": "note_01", "text": "The blacksmith gives the first quest", "pos": [110, 5, 130], "attachedTo": "house_small_01" }
   ]
 }
 ```
 
-**ID уникальны во всём мире** (объекты, стены, зоны, пути, заметки): на любой элемент можно сослаться по id
-в `refs`, `attachedTo` и в разговоре с ИИ. При переименовании в редакторе ссылки обновляются автоматически.
+**Ids are unique across the whole world** (objects, walls, zones, paths, notes): any element can be referenced by id
+in `refs`, `attachedTo` and in a conversation with an AI. Renaming an id in the editor updates the references.
 
-### Стены, зоны, пути, заметки
+### Walls, zones, paths, notes
 
-- **Стена** (`walls`): ломаная `points` `[[x, z], ...]` по земле. Низ стены повторяет рельеф, верх = рельеф + `height`.
-  `closed: true` — последняя точка соединена с первой (ограда вокруг участка).
-- **Зона** (`zones`): полигон `polygon` `[[x, z], ...]` на земле, по высоте не ограничена. `refs` — связанные id
-  (например, спавны внутри зоны боя).
-- **Путь** (`paths`): ломаная `points` по земле, **направление = порядок точек**. `width > 0` — полоса
-  (дорога, река), `0` — линия. `closed: true` — петля (патруль по кругу). `refs` — кто ходит по пути.
-- **Заметка** (`notes`): текст `text` в точке `pos` `[x, y, z]`. `attachedTo` — id элемента, к которому заметка
-  относится (или `null`).
+- **Wall** (`walls`): a polyline `points` `[[x, z], ...]` on the ground. The bottom of the wall follows the terrain,
+  the top = terrain + `height`. `closed: true` connects the last point to the first (a fence around a plot).
+- **Zone** (`zones`): a polygon `polygon` `[[x, z], ...]` on the ground, unbounded vertically. `refs` are related ids
+  (for example, spawns inside a combat zone).
+- **Path** (`paths`): a polyline `points` on the ground, **direction = point order**. `width > 0` is a strip
+  (road, river), `0` is a line. `closed: true` is a loop (a circular patrol). `refs` are who walks the path.
+- **Note** (`notes`): text `text` at point `pos` `[x, y, z]`. `attachedTo` is the id of the element the note refers
+  to (or `null`).
 
-### Словари
+### Dictionaries
 
-**Слои поверхности** (`terrain.layers`): `grass` G, `forest` F, `dirt` D, `sand` S, `road` =, `rock` R, `water` ~, `snow` *.
+**Surface layers** (`terrain.layers`): `grass` G, `forest` F, `dirt` D, `sand` S, `road` =, `rock` R, `water` ~, `snow` *.
 
-**Пресеты**: см. `js/catalog.js` → `PRESETS`. ID пресетов стабильны: в Unity им сопоставляются префабы.
+**Presets**: see `js/catalog.js` → `PRESETS`. Preset ids are stable: Unity maps prefabs to them.
 
-**Типы стен** (`type`): `wall` стена 3.5 м, `half_wall` полстены-укрытие 1.1 м, `fence` забор 1.4 м,
-`cliff` обрыв 6 м, `boundary` невидимая граница.
+**Wall types** (`type`): `wall` 3.5 m wall, `half_wall` 1.1 m cover, `fence` 1.4 m fence,
+`cliff` 6 m cliff, `boundary` invisible boundary.
 
-**Типы зон** (`kind`): `area` именованная область, `combat` бой, `safe` безопасная, `trigger` триггер события,
-`spawn_area` спавн-зона, `quest` квест, `restricted` запретная.
+**Zone kinds** (`kind`): `area` named area, `combat` combat, `safe` safe zone, `trigger` event trigger,
+`spawn_area` spawn zone, `quest` quest area, `restricted` restricted area.
 
-**Типы путей** (`kind`): `route` маршрут игрока, `patrol` патруль, `arrow` стрелка-указатель,
-`road` дорога, `river` река (6 м, течёт по порядку точек).
+**Path kinds** (`kind`): `route` player route, `patrol` patrol, `arrow` designer pointer,
+`road` road, `river` river (6 m, flows in point order).
 
-**Покрытие дороги** (`surface`, есть только у путей `kind: "road"`). Ширина по умолчанию зависит от покрытия:
+**Road surface** (`surface`, only on paths with `kind: "road"`). The default width depends on the surface:
 
-| `surface` | Покрытие | Ширина по умолчанию |
+| `surface` | Surface | Default width |
 |---|---|---|
-| `asphalt` | асфальт | 7 м |
-| `gravel` | щебёнка | 5 м |
-| `dirt` | грунтовка | 4 м |
-| `trail` | тропа | 1.5 м |
+| `asphalt` | asphalt | 7 m |
+| `gravel` | gravel | 5 m |
+| `dirt` | dirt road | 4 m |
+| `trail` | trail | 1.5 m |
 
-Если `surface` не указано, дорога считается грунтовкой.
+Without `surface` the road is treated as a dirt road.
 
-Описания всех типов дублируются в самом world.json (`wallTypes`, `zoneKinds`, `pathKinds`, `roadSurfaces`).
+Descriptions of all types are repeated in world.json itself (`wallTypes`, `zoneKinds`, `pathKinds`, `roadSurfaces`).
 
-### Разброс (лес, кусты, камни)
+### Scatter (forest, bushes, rocks)
 
-Экземпляры разброса не имеют id: их тысячи, и по одному ими никто не управляет.
-В `world.json` попадает только сводка `scatter`:
+Scatter instances have no ids: there are thousands of them, and nobody manages them one by one.
+`world.json` only gets the `scatter` summary:
 
 ```jsonc
 "scatter": {
   "file": "scatter.json",
   "total": 1840,
   "counts": { "tree": 1200, "tree_pine": 400, "rock": 240 },
-  "map": [ { "z": 256, "map": "..TTTt..rr" }, ... ]   // сетка overview: T густой лес, t редкий, b кусты, r камни
+  "map": [ { "z": 256, "map": "..TTTt..rr" }, ... ]   // overview grid: T dense forest, t sparse, b bushes, r rocks
 }
 ```
 
-Полный список лежит в `scatter.json`:
+The full list is in `scatter.json`:
 
 ```jsonc
 {
   "format": "protolevel/scatter",
   "presets": { "tree": { "kind": "vegetation", "shape": "tree", "color": "#4f8a3a", "defaultSize": [4, 7, 4] } },
-  "items":   { "tree": [ [x, z, rotY, scale], ... ] }   // y — по рельефу; габарит = defaultSize × scale
+  "items":   { "tree": [ [x, z, rotY, scale], ... ] }   // y follows the terrain; size = defaultSize × scale
 }
 ```
 
-### Врезанные дороги и реки
+### Carved roads and rivers
 
-У пути `road` или `river` может стоять `carved: true`. Это значит, что рельеф под ним уже выровнен кнопкой
-«Врезать в рельеф», и `terrain_height.raw` это учитывает. Под дорогой при этом ровное полотно с ограниченным уклоном.
-Под рекой — русло глубиной `max(1, width / 4)` м. Если путь потом сдвинуть, флаг снимается.
+A `road` or `river` path may have `carved: true`. It means the terrain under it has already been leveled with the
+**Carve into terrain** button, and `terrain_height.raw` includes that. Under a road there is a flat roadbed with a
+limited grade; under a river, a riverbed `max(1, width / 4)` m deep. Moving the path afterwards clears the flag.
 
-### Группы
+### Groups
 
-`groups` — именованные части мира: `[{ "id": "group_01", "name": "Деревня", "members": [...] }]`.
-У каждой сущности группы (объекта, стены, зоны, пути, заметки) есть поле `group` с id группы; `members` дублирует
-состав для удобства чтения. `hiddenInEditor: true` — группа скрыта в редакторе (в Unity она всё равно создаётся).
-Импортёр Unity кладёт сущности группы под объект `Groups/<name>` с компонентом `ProtoLevelGroup`.
-В файле проекта у группы есть ещё `hidden` и `locked` — это настройки вида в редакторе.
-При правке руками достаточно чего-то одного: поля `group` у сущностей или списка `members` в группе.
-Группа, на которую ссылается `group`, но которой нет в `groups`, создаётся сама, а её название совпадает с id.
+`groups` are named parts of the world: `[{ "id": "group_01", "name": "Village", "members": [...] }]`.
+Every entity of a group (object, wall, zone, path, note) has a `group` field with the group id; `members` repeats
+the list for readability. `hiddenInEditor: true` means the group is hidden in the editor (Unity still creates it).
+The Unity importer puts the group's entities under a `Groups/<name>` object with a `ProtoLevelGroup` component.
+In the project file a group also has `hidden` and `locked`: these are editor view settings.
+When editing by hand, either of the two is enough: the `group` field on entities or the `members` list of the group.
+A group referenced by `group` but missing from `groups` is created automatically, with its id as the name.
 
-### Префабы Unity (каталог)
+### Unity prefabs (catalog)
 
-Каталог выгружается из Unity (Tools → ProtoLevel → Export Prefab Catalog) в `protolevel_catalog.json`:
+The catalog is exported from Unity (Tools → ProtoLevel → Export Prefab Catalog) to `protolevel_catalog.json`:
 
 ```jsonc
 {
@@ -208,35 +216,37 @@ ProtoLevel сохраняет два вида файлов.
 }
 ```
 
-- `size` — габарит по рендерерам в метрах, `offset` — центр нижней грани габарита относительно опорной точки префаба.
-- В редакторе префаб — пресет `prefab:<id>`. Вид (`kind`) угадывается по папке, имени и меткам (`labels`): Buildings → building,
-  Trees → vegetation, Rocks → rock и т. д.
-- Объект из каталога хранит `prefab` (путь ассета) и `prefabGuid`. Импортёр загружает префаб по пути, а если его
-  переместили — по GUID. Префаб ставится так, чтобы низ габарита был на `pos`, а габарит равнялся `size`
-  (масштаб = `size` / габарит префаба; отличие меньше 2 % считается за 1).
-- Каталог сохраняется в файле проекта вместе с превью. В `world.json` попадают только пути: `presets["prefab:…"].prefab`.
+- `size` is the renderer bounds in meters; `offset` is the center of the bottom face of the bounds relative to the
+  prefab pivot.
+- In the editor a prefab is the preset `prefab:<id>`. The kind (`kind`) is guessed from the folder, the name and the
+  labels (`labels`): Buildings → building, Trees → vegetation, Rocks → rock and so on.
+- An object from the catalog stores `prefab` (asset path) and `prefabGuid`. The importer loads the prefab by path,
+  or by GUID if it was moved. The prefab is placed so that the bottom of its bounds is at `pos` and its bounds equal
+  `size` (scale = `size` / prefab bounds; a difference under 2 % counts as 1).
+- The catalog is saved in the project file together with the previews. `world.json` only gets the paths:
+  `presets["prefab:…"].prefab`.
 
-### Обратный путь: ИИ → редактор
+### The way back: AI → editor
 
-ИИ может вернуть изменённый `world.json`. Кнопка «Открыть» с этим файлом **заменит объекты, стены, зоны,
-пути, заметки и группы**. Рельеф и разброс останутся текущими. Правила для ИИ: сохранять существующие `id`, новые `id` делать уникальными,
-`preset` брать только из словаря.
+An AI can return an edited `world.json`. Opening that file with the **Open** button **replaces objects, walls, zones,
+paths, notes and groups**. The terrain and the scatter stay as they are. Rules for the AI: keep existing `id`s, make new
+`id`s unique, take `preset` values only from the dictionary.
 
 ## terrain_height.raw
 
-- 16-bit unsigned, little-endian, `resolution[0] × resolution[1]` значений (по X × по Z).
-- Высота в метрах = `значение / 65535 × heightRange[1]`.
-- Первая строка — южный край (z = `bounds.minZ`), внутри строки x растёт на восток от `bounds.minX`.
+- 16-bit unsigned, little-endian, `resolution[0] × resolution[1]` values (along X × along Z).
+- Height in meters = `value / 65535 × heightRange[1]`.
+- The first row is the south edge (z = `bounds.minZ`); within a row x grows eastward from `bounds.minX`.
 
-Импорт вручную (только квадратная карта): Unity → Terrain → Settings → Import Raw: Depth 16 bit, Byte Order Windows,
-Resolution = `resolution[0]`, Terrain Size = (`size[0]`, `heightRange[1]`, `size[1]`), позиция Terrain =
-(`bounds.minX`, 0, `bounds.minZ`). Если рельеф получился
-отражённым по Z, включите Flip Vertically. Не квадратную карту один Unity Terrain не примет — импортёр ProtoLevel
-([unity/com.protolevel.importer](../unity/com.protolevel.importer/README.md)) сам режет её на тайлы и ставит их на свои места.
+Manual import (square maps only): Unity → Terrain → Settings → Import Raw: Depth 16 bit, Byte Order Windows,
+Resolution = `resolution[0]`, Terrain Size = (`size[0]`, `heightRange[1]`, `size[1]`), Terrain position =
+(`bounds.minX`, 0, `bounds.minZ`). If the terrain comes out mirrored along Z, enable Flip Vertically. A single Unity
+Terrain does not accept a non-square map: the ProtoLevel importer
+([unity/com.protolevel.importer](../unity/com.protolevel.importer/README.md)) cuts it into tiles and places them.
 
-## Файл проекта (.protolevel.json)
+## Project file (.protolevel.json)
 
-Полное сохранение редактора: всё из `world.json` плюс точные высоты и слои (base64), разброс, группы с настройками
-вида (`hidden`, `locked`), каталог префабов (`catalog`, с превью) и подложка
+The editor's full save: everything from `world.json` plus exact heights and layers (base64), the scatter, groups with
+view settings (`hidden`, `locked`), the prefab catalog (`catalog`, with previews) and the underlay
 (`underlay`: `{ src: "data:image/…", name, opacity, visible, rect: [minX, minZ, maxX, maxZ] }`).
-Подложка — картинка для удобства рисования, в экспорт для ИИ и Unity она не попадает.
+The underlay is an image to draw over; it is not included in the export for AI and Unity.

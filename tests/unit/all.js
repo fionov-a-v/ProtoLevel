@@ -8,6 +8,7 @@ import './io.test.js';
 import './misc.test.js';
 import './schema.test.js';
 import './i18n.test.js';
+import './templates.test.js';
 
 export { run } from './harness.js';
 export { sampleWorld } from './fixtures.js';

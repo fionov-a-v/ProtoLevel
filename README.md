@@ -1,21 +1,18 @@
 # ProtoLevel
 
-Лёгкий браузерный редактор для быстрого эскиза игровых миров: рельеф, объекты, заметки.
-Эскиз сохраняется в «смысловой» `world.json`, понятный ИИ (Claude, ChatGPT) и импортёру Unity.
+**English** · [Русский](README.ru.md)
+
+A lightweight in-browser editor for quickly sketching game worlds: terrain, objects, walls, zones, paths and notes.
+The sketch is saved as a meaningful `world.json` that AI assistants (Claude, ChatGPT) and the Unity importer understand.
 
 [![CI](https://github.com/fionov-a-v/ProtoLevel/actions/workflows/ci.yml/badge.svg)](https://github.com/fionov-a-v/ProtoLevel/actions/workflows/ci.yml)
 
-> **English.** ProtoLevel is a lightweight in-browser editor for sketching game levels: terrain, objects, walls, zones,
-> paths and notes. It exports a meaningful `world.json` plus `brief.md` that AI assistants understand, and a Unity package
-> imports the export in one click. The interface is available in English and Russian (switcher in the top bar;
-> by default it follows the browser language). Try it: https://fionov-a-v.github.io/ProtoLevel/
+**Try it without installing:** https://fionov-a-v.github.io/ProtoLevel/. The editor can be installed as an app
+(the install icon in the address bar); after the first visit it works offline.
 
-**Попробовать без установки:** https://fionov-a-v.github.io/ProtoLevel/ — редактор можно установить как приложение
-(значок установки в адресной строке), после первого открытия он работает без интернета.
+## Run it locally
 
-## Запуск у себя
-
-Сборка и интернет не нужны: Three.js лежит в проекте (`vendor/three`).
+No build and no internet needed: Three.js is included in the project (`vendor/three`).
 
 ```bash
 git clone https://github.com/fionov-a-v/ProtoLevel.git
@@ -23,106 +20,123 @@ cd ProtoLevel
 python3 serve.py
 ```
 
-Затем откройте http://127.0.0.1:5173
+Then open http://127.0.0.1:5173
 
-`serve.py` запрещает браузеру кэшировать файлы. С обычным `python3 -m http.server` после обновления
-редактора браузер может смешать старые и новые модули, и вьюпорт останется чёрным.
-Если это случилось — обновите страницу с очисткой кэша (Ctrl+Shift+R).
+`serve.py` tells the browser not to cache files. With a plain `python3 -m http.server` the browser may mix old and new
+modules after an update, and the viewport stays black. If that happens, reload with cache clearing (Ctrl+Shift+R).
 
-Если что-то пошло не так, ошибка показывается красным окном в правом нижнем углу вьюпорта.
+If something goes wrong, the error is shown in a red box in the bottom-right corner of the viewport.
 
-## Тесты
+## Tests
 
-- **В браузере:** запустите `python3 serve.py` и откройте http://127.0.0.1:5173/tests/unit.html.
-- **В Node 22+:** `npm test` (зависимостей нет, `npm install` не нужен).
-- **Схемы:** `python3 tests/check_schemas.py` (нужен `pip install jsonschema`).
-- **Перевод:** `python3 tests/check_i18n.py` — каждая русская строка в `js/` обёрнута в `t()` и есть в `js/locales/en.js`.
+- **In the browser:** run `python3 serve.py` and open http://127.0.0.1:5173/tests/unit.html.
+- **In Node 22+:** `npm test` (no dependencies, no `npm install` needed).
+- **Schemas:** `python3 tests/check_schemas.py` (needs `pip install jsonschema`).
+- **In a headless browser:** `python3 tests/browser_smoke.py` (needs `pip install playwright` and
+  `python -m playwright install chromium`): unit tests in Chromium, the editor in both languages, world templates.
+- **Translation:** `python3 tests/check_i18n.py`: every Russian string in `js/` is wrapped in `t()` and present in `js/locales/en.js`.
 
-Те же проверки запускает CI на каждый push и pull request. После правок `index.html` пересоберите
-тестовую страницу без WebGL: `bash tests/mk_smoke.sh`.
+CI runs the same checks on every push and pull request. After editing `index.html`, rebuild the test page without
+WebGL: `bash tests/mk_smoke.sh`.
 
-## Что умеет
+## Features
 
-- **Рельеф:** кисти «Поднять», «Опустить», «Сгладить», «Выровнять», «Шум», «Покраска» (8 слоёв поверхности).
-- **Объекты:** 22 пресета (блокаут, здания, растительность, скалы, пропсы, геймплей), гизмо G/R/S, привязка к сетке и к земле.
-- **Стены (W):** стена, полстены, забор, обрыв, невидимая граница; рисуются ломаной и ложатся на рельеф.
-- **Зоны (Z):** область, бой, безопасная, триггер, спавн-зона, квест, запретная; подсветка прямо на земле.
-- **Пути (P):** маршрут игрока, патруль, стрелка, дорога, река; направление показано стрелками.
-- **Разброс (L):** кисть сажает лес, кусты и камни тысячами. Можно задать плотность, разброс размера, не сажать на дорогах, воде и кручах. Shift — стирать.
-- **Врезка в рельеф:** кнопка «Врезать в рельеф» у дороги выравнивает полотно и ограничивает уклон по покрытию (асфальт 8 %, щебёнка 12 %, грунтовка 15 %, тропа 30 %), откосы получаются плавными. У реки кнопка роет русло, по течению вода не поднимается. Инспектор показывает текущий уклон дороги.
-- **Покрытие дорог:** асфальт, щебёнка, грунтовка, тропа. Выбирается при рисовании и в свойствах, задаёт цвет и ширину.
-- **Расширение карты:** начни с маленькой (64 м). Подведи камеру к краю, и там появится кнопка «＋128 м». Ещё есть кнопки С/Ю/З/В в разделе «Размер карты». Рельеф края продолжается, объекты остаются на своих координатах, расширение можно отменить. Предел — 1024 м по стороне.
-- **Заметки (N):** стикеры в мире; клик по объекту привязывает заметку к нему.
-- **Правка фигур:** точки тянутся мышью, серая точка-середина добавляет вершину, Del удаляет; фигура перетаскивается целиком; точки можно править текстом в инспекторе.
-- **Свойства объекта:** ID, название, группа, теги, заметка для ИИ.
-- **Выбор нескольких:** Shift+перетаскивание — рамка, Shift/Ctrl+клик — добавить или убрать, Ctrl+A — всё видимое.
-  Выделение тянется мышью целиком; дублируется (Ctrl+D), удаляется, поворачивается (Q/E) и ставится на землю (End) разом.
-- **Группы:** именованные части мира («Деревня», «Лес на севере»). Группу можно скрыть, заблокировать (её не выбрать
-  и не сдвинуть во вьюпорте), переименовать (двойной клик), скопировать рядом со всеми элементами, расформировать.
-  Группы сохраняются в проекте и в `world.json` (поле `group`), попадают в `brief.md`, в Unity становятся родительскими объектами.
-- **Префабы Unity в палитре:** в Unity выполните Tools → ProtoLevel → Export Prefab Catalog и загрузите файл кнопкой «Каталог Unity…».
-  Префабы появятся в разделе «Объекты» с превью и настоящими габаритами. Объект хранит путь префаба (`prefab`),
-  и импортёр ставит его напрямую, без Prefab Map.
-- **Линейка (M):** клики ставят точки. Для каждого отрезка показываются длина, азимут, перепад высот и уклон, в вершинах — углы.
-  В строке состояния — общая длина по прямой и по земле.
-- **Миникарта:** в правом нижнем углу вьюпорта, рамка показывает, что видит камера; клик или перетаскивание переносит камеру.
-- **Подложка:** PNG/JPG (план, скетч, скриншот) ложится на рельеф и в вид сверху. Задаётся непрозрачность и границы
-  (по умолчанию растягивается на всю карту). Хранится в проекте, в экспорт не попадает.
-- **2D-режим без WebGL:** если браузер не даёт WebGL (или в адресе `?2d`), редактор работает в виде сверху на Canvas 2D.
-  Выбор, перетаскивание, рисование стен, зон и путей, кисти, разброс, линейка и экспорт работают как обычно.
-- **Камера:** 3D-вид и вид сверху (T), подписи ID, сетка 1 м и 10 м, компас.
-- **Сохранение и история:** undo/redo, автосохранение в браузер, проект в файл.
-- **Экспорт .zip:** `brief.md` (мир словами), `world.json` (точные данные), `topdown.png` (карта сверху с координатами и id), `terrain_height.raw`.
-- **Копировать для ИИ:** brief.md + world.json в буфер, чтобы вставить в чат.
-- **Карта 2D:** просмотр topdown.png прямо в редакторе.
-- **Импорт `world.json` обратно:** ИИ может изменить мир, а вы откроете результат в редакторе.
-- **Русский и английский интерфейс:** переключатель в верхней панели; brief.md, README экспорта и пояснения в world.json
-  пишутся на языке интерфейса (ключи и id в данных от языка не зависят).
+- **World templates:** the New world dialog can start from a ready example: Riverside village (open world),
+  Arena (team-versus-team combat), Mountain pass (linear level), or from an empty map.
+- **Terrain:** Raise, Lower, Smooth, Flatten, Noise and Paint brushes (8 surface layers).
+- **Objects:** 22 presets (blockout, buildings, vegetation, rocks, props, gameplay), G/R/S gizmo, snapping to the grid and to the ground.
+- **Walls (W):** wall, half wall, fence, cliff, invisible boundary; drawn as polylines that follow the terrain.
+- **Zones (Z):** area, combat, safe, trigger, spawn zone, quest, restricted; highlighted right on the ground.
+- **Paths (P):** player route, patrol, arrow, road, river; the direction is shown with arrows.
+- **Scatter (L):** a brush that plants forests, bushes and rocks by the thousand. Set the density and size variation,
+  and keep plants off roads, water and steep slopes. Shift erases.
+- **Carving into the terrain:** the **Carve into terrain** button on a road levels the roadbed and limits the grade by
+  surface (asphalt 8 %, gravel 12 %, dirt 15 %, trail 30 %), with smooth slopes on the sides. On a river it digs a
+  riverbed where the water never flows uphill. The inspector shows the road's current grade.
+- **Road surfaces:** asphalt, gravel, dirt, trail. Chosen while drawing or in the properties; sets the color and width.
+- **Extending the map:** start small (64 m). Move the camera to the edge, and a “＋128 m” button appears there. There
+  are also N/S/W/E buttons in the Map size section. The edge terrain continues, objects keep their coordinates, and the
+  extension can be undone. The limit is 1024 m per side.
+- **Notes (N):** sticky notes in the world; clicking an object attaches the note to it.
+- **Shape editing:** drag points with the mouse, a gray midpoint adds a vertex, Del removes one; drag the whole shape;
+  points can also be edited as text in the inspector.
+- **Object properties:** ID, name, group, tags, a note for the AI.
+- **Multi-selection:** Shift+drag draws a selection box, Shift/Ctrl+click adds or removes, Ctrl+A selects everything
+  visible. The selection can be dragged, duplicated (Ctrl+D), deleted, rotated (Q/E) and dropped to the ground (End) at once.
+- **Groups:** named parts of the world (“Village”, “North forest”). A group can be hidden, locked (it can't be
+  selected or moved in the viewport), renamed (double-click), copied next to itself with all its items, or ungrouped.
+  Groups are saved in the project and in `world.json` (the `group` field), appear in `brief.md`, and become parent
+  objects in Unity.
+- **Unity prefabs in the palette:** in Unity run Tools → ProtoLevel → Export Prefab Catalog and load the file with the
+  **Unity catalog…** button. The prefabs appear in the Objects section with previews and their real sizes. An object
+  stores the prefab path (`prefab`), and the importer places it directly, no Prefab Map needed.
+- **Ruler (M):** clicks add points. Each segment shows its length, bearing, height difference and grade; vertices show
+  angles. The status bar shows the total length in a straight line and along the ground.
+- **Minimap:** in the bottom-right corner of the viewport; the frame shows what the camera sees; click or drag to move the camera.
+- **Underlay:** a PNG/JPG (a plan, a sketch, a screenshot) draped over the terrain and the top view. Opacity and bounds
+  are adjustable (by default it stretches over the whole map). Stored in the project, not exported.
+- **2D mode without WebGL:** if the browser provides no WebGL (or the URL has `?2d`), the editor works in a top view on
+  Canvas 2D. Selection, dragging, drawing walls, zones and paths, brushes, scatter, the ruler and export all work as usual.
+- **Camera:** 3D view and top view (T), id labels, a 1 m and 10 m grid, a compass.
+- **Saving and history:** undo/redo, autosave in the browser, project to a file.
+- **Export .zip:** `brief.md` (the world in words), `world.json` (exact data), `topdown.png` (top-down map with
+  coordinates and ids), `terrain_height.raw`.
+- **Copy for AI:** brief.md + world.json to the clipboard, ready to paste into a chat.
+- **2D map:** view topdown.png right in the editor.
+- **Importing `world.json` back:** an AI can change the world, and you open the result in the editor.
+- **English and Russian interface:** a switcher in the top bar (by default it follows the browser language);
+  brief.md, the export README and the explanations in world.json are written in the interface language (keys and ids
+  in the data don't depend on it).
 
-Формат описан в [docs/WORLD_FORMAT.md](docs/WORLD_FORMAT.md), машиночитаемая схема — [schemas/world.schema.json](schemas/world.schema.json).
+The format is described in [docs/WORLD_FORMAT.md](docs/WORLD_FORMAT.md); the machine-readable schema is
+[schemas/world.schema.json](schemas/world.schema.json).
 
-## Импорт в Unity
+## Importing into Unity
 
-Пакет импортёра — [unity/com.protolevel.importer](unity/com.protolevel.importer/README.md) (Unity 2021.3+, Built-in/URP/HDRP).
-Подключение: Window → Package Manager → «+» → **Add package from git URL…** →
+The importer package is [unity/com.protolevel.importer](unity/com.protolevel.importer/README.md) (Unity 2021.3+,
+Built-in/URP/HDRP). To add it: Window → Package Manager → “+” → **Add package from git URL…** →
 `https://github.com/fionov-a-v/ProtoLevel.git?path=/unity/com.protolevel.importer`
-(или Add package from disk → `unity/com.protolevel.importer/package.json` из клона репозитория).
-Импорт: Tools → ProtoLevel → Import World… → выбрать `<имя>_export.zip` → «Импортировать в открытую сцену».
+(or Add package from disk → `unity/com.protolevel.importer/package.json` from a clone of the repository).
+To import: Tools → ProtoLevel → Import World… → pick `<name>_export.zip` → import into the open scene.
+Menu items are in English; the importer's dialogs, messages and its README are currently in Russian.
 
-## Структура
+## Project layout
 
 ```
-index.html        разметка и importmap
-css/app.css       стили
-js/catalog.js     словари: пресеты, слои, кисти, типы стен/зон/путей (общий язык с ИИ и Unity)
-js/geom.js        геометрия на плоскости: длины, полигоны, секторы, направления
-js/annotations.js 3D-вид стен, зон, путей, заметок; подложка зон и дорог на рельефе
-js/map2d.js       карта сверху (topdown.png), Canvas 2D; общие функции рисования для 2D-режима
-js/view2d.js      2D-режим без WebGL: рендерер-заглушка, кэш рельефа, сетка, миникарта
-js/ruler.js       линейка: расстояния, азимуты, уклоны, углы
-js/brief.js       генератор brief.md
-js/zip.js         минимальный ZIP-архиватор
-js/terrain.js     карта высот, кисти, рейкаст
-js/scatter.js     разброс: данные, кисть, инстансинг
-js/carve.js       врезка дорог и рек в рельеф, уклоны
-js/objects.js     блокаут-модели пресетов, трансформы
-js/io.js          проект, world.json, RAW
+index.html        markup and importmap
+css/app.css       styles
+js/catalog.js     dictionaries: presets, layers, brushes, wall/zone/path types (the shared language with AI and Unity)
+js/geom.js        2D geometry: lengths, polygons, sectors, directions
+js/annotations.js 3D view of walls, zones, paths, notes; zone and road overlay on the terrain
+js/map2d.js       top-down map (topdown.png), Canvas 2D; shared drawing for the 2D mode
+js/view2d.js      2D mode without WebGL: stub renderer, terrain cache, grid, minimap
+js/ruler.js       ruler: distances, bearings, grades, angles
+js/brief.js       brief.md generator
+js/zip.js         minimal ZIP writer
+js/terrain.js     heightmap, brushes, raycast
+js/scatter.js     scatter: data, brush, instancing
+js/carve.js       carving roads and rivers into the terrain, grades
+js/objects.js     blockout models of presets, transforms
+js/io.js          project, world.json, RAW
 js/history.js     undo/redo
-js/main.js        приложение: ввод, камеры, панели
-js/i18n.js        перевод интерфейса: t(), tn(), язык по браузеру, переключатель
-js/locales/en.js  английский словарь (ключ — русская фраза из кода)
-tests/unit/        юнит-тесты (geom, рельеф и врезка, io, brief, zip, история, схема); tests/unit.html — запуск в браузере
-tests/run-node.mjs   запуск юнит-тестов в Node (npm test)
-tests/check_*.py     проверки схем, офлайн-кэша и полноты перевода для CI
-tests/ui-smoke.html  тот же редактор с заглушкой рендерера — для проверки 3D-ветки кода там, где нет WebGL
-tests/mk_smoke.sh    пересобирает ui-smoke.html из index.html (запускать после правок index.html)
-unity/com.protolevel.importer/  пакет Unity: импорт экспорта .zip в сцену
-vendor/three/     three.js r170: только нужные редактору файлы (лицензия MIT)
-schemas/          JSON Schema для world.json и scatter.json
-manifest.webmanifest, sw.js, icons/  установка как приложение и работа без сети (PWA)
-.github/workflows/  CI (демо на GitHub Pages публикуется прямо с ветки main)
+js/templates.js   world templates for the New world dialog
+js/main.js        the app: input, cameras, panels
+js/i18n.js        interface translation: t(), tn(), browser language, switcher
+js/locales/en.js  English dictionary (the key is the Russian phrase from the code)
+tests/unit/        unit tests (geom, terrain and carving, io, brief, zip, history, schema, translation, templates); tests/unit.html runs them in a browser
+tests/run-node.mjs   runs the unit tests in Node (npm test)
+tests/check_*.py     schema, offline cache and translation completeness checks for CI
+tests/ui-smoke.html  the same editor with a stub renderer, to exercise the 3D code path where there is no WebGL
+tests/mk_smoke.sh    rebuilds ui-smoke.html from index.html (run after editing index.html)
+unity/com.protolevel.importer/  Unity package: imports the .zip export into a scene
+vendor/three/     three.js r170: only the files the editor needs (MIT license)
+schemas/          JSON Schema for world.json and scatter.json
+manifest.webmanifest, sw.js, icons/  install as an app and offline use (PWA)
+.github/workflows/  CI (the GitHub Pages demo is published straight from the main branch)
 ```
 
-## Лицензия
+The source code comments are in Russian.
 
-MIT — см. [LICENSE](LICENSE). Three.js в `vendor/three` распространяется под своей лицензией MIT.
+## License
+
+MIT, see [LICENSE](LICENSE). Three.js in `vendor/three` is distributed under its own MIT license.

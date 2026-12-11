@@ -195,6 +195,9 @@
   <form method="dialog">
     <h2>Новый мир</h2>
     <label>Название <input name="name" value="Новый мир" required></label>
+    <label>Начать с <select name="template" id="new-template"></select></label>
+    <p class="hint" id="new-template-desc"></p>
+    <fieldset id="new-empty-opts">
     <label>Размер
       <select name="size">
         <option value="64">64 × 64 м (маленький старт, расширяй по ходу)</option>
@@ -205,6 +208,7 @@
     </label>
     <label>Базовая высота, м <input name="base" type="number" value="5" step="0.5" min="0"></label>
     <label>Макс. высота рельефа, м <input name="max" type="number" value="60" step="1" min="5"></label>
+    </fieldset>
     <p class="hint">Текущий мир будет заменён (сохраните его, если нужно).</p>
     <menu><button value="cancel" formnovalidate>Отмена</button><button value="ok" class="accent">Создать</button></menu>
   </form>

@@ -35,7 +35,7 @@ function valueNoise(x, z) {
   const a = hash2(xi, zi), b = hash2(xi + 1, zi), c = hash2(xi, zi + 1), d = hash2(xi + 1, zi + 1);
   return (a + (b - a) * u) * (1 - v) + (c + (d - c) * u) * v;
 }
-function fbm(x, z) {
+export function fbm(x, z) {
   return valueNoise(x, z) * 0.6 + valueNoise(x * 2.1 + 17, z * 2.1 + 5) * 0.3 + valueNoise(x * 4.3 + 3, z * 4.3 + 11) * 0.1;
 }
 

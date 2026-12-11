@@ -38,3 +38,16 @@ jobs:
         run: |
           bash tests/mk_smoke.sh
           git diff --exit-code tests/ui-smoke.html || { echo "::error::Запустите bash tests/mk_smoke.sh и закоммитьте tests/ui-smoke.html"; exit 1; }
+
+  browser:
+    name: Редактор в headless-браузере
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+      - run: pip install playwright==1.66.0
+      - run: python -m playwright install --with-deps chromium
+      - name: Юнит-тесты в Chromium, загрузка редактора (ru/en), шаблоны миров, 3D-ветка без WebGL
+        run: python tests/browser_smoke.py

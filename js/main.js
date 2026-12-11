@@ -21,6 +21,7 @@ import { SCATTER_PRESETS, ScatterView, scatterDab, eraseDab, scatterCount } from
 import { View2DRenderer, webglAvailable, terrainBase, drawViewGrid, drawScaleBar, Minimap } from './view2d.js';
 import { drawEntities } from './map2d.js';
 import { Ruler, summaryText } from './ruler.js';
+import { TEMPLATES, worldFromTemplate } from './templates.js';
 import { t as tr, tn, getLang, setLang, LANGS, translateDom } from './i18n.js';
 
 const $ = (s, r = document) => r.querySelector(s);
@@ -1611,18 +1612,36 @@ $('#file-open').addEventListener('change', async (e) => {
 });
 
 const dlgNew = $('#dlg-new');
+{
+  // Шаблоны: пустой мир с настройками размера или готовый пример (размер задан шаблоном).
+  const sel = $('#new-template'), nameInput = dlgNew.querySelector('[name=name]');
+  sel.innerHTML = TEMPLATES.map((x) => `<option value="${x.id}">${esc(x.label)}</option>`).join('');
+  const defaults = new Set([tr('Новый мир'), ...TEMPLATES.map((x) => x.label)]);
+  nameInput.value = tr('Новый мир');
+  const sync = () => {
+    const tpl = TEMPLATES.find((x) => x.id === sel.value);
+    $('#new-template-desc').textContent = tpl.description;
+    $('#new-empty-opts').disabled = tpl.id !== 'empty';
+    $('#new-empty-opts').hidden = tpl.id !== 'empty';
+    // имя по умолчанию следует за шаблоном, введённое вручную — не трогаем
+    if (defaults.has(nameInput.value.trim())) nameInput.value = tpl.id === 'empty' ? tr('Новый мир') : tpl.label;
+  };
+  sel.addEventListener('change', sync);
+  sync();
+}
 dlgNew.addEventListener('close', () => {
   if (dlgNew.returnValue !== 'ok') return;
   const fd = new FormData(dlgNew.querySelector('form'));
+  const tpl = String(fd.get('template') || 'empty');
   const maxHeight = Math.max(5, +fd.get('max') || 60);
-  setWorld(io.emptyWorld({
-    name: String(fd.get('name') || tr('Новый мир')),
+  setWorld(worldFromTemplate(tpl, {
+    name: String(fd.get('name') || '').trim() || tr('Новый мир'),
     size: +fd.get('size') || 256,
     baseHeight: Math.min(maxHeight, Math.max(0, +fd.get('base') || 0)),
     maxHeight,
   }));
   markDirty();
-  toast(tr('Создан новый мир'), false, true);
+  toast(tpl === 'empty' ? tr('Создан новый мир') : tr('Создан мир по шаблону «{name}»', { name: TEMPLATES.find((x) => x.id === tpl).label }), false, true);
 });
 
 // ======================= Левая панель =======================
