@@ -21,8 +21,26 @@ import { SCATTER_PRESETS, ScatterView, scatterDab, eraseDab, scatterCount } from
 import { View2DRenderer, webglAvailable, terrainBase, drawViewGrid, drawScaleBar, Minimap } from './view2d.js';
 import { drawEntities } from './map2d.js';
 import { Ruler, summaryText } from './ruler.js';
+import { t as tr, tn, getLang, setLang, LANGS, translateDom } from './i18n.js';
 
 const $ = (s, r = document) => r.querySelector(s);
+
+// Язык интерфейса: статичную разметку переводим сразу, остальное переводится при отрисовке (tr()).
+// Смена языка — через перезагрузку: проект в автосохранении, так проще и надёжнее, чем перерисовывать всё.
+document.documentElement.lang = getLang();
+document.title = tr(document.title.trim()); // i18n-ok: заголовок из index.html, ключ есть в словаре
+translateDom(document.body);
+{
+  const sel = $('#lang-select');
+  sel.innerHTML = LANGS.map((l) => `<option value="${l.id}">${l.label}</option>`).join('');
+  sel.value = getLang();
+  sel.addEventListener('change', () => {
+    // перезагрузка: сначала дописать автосохранение, иначе последние правки (до 0,7 с) пропадут
+    if (saveTimer && !autosaveNow()) { sel.value = getLang(); return; }
+    setLang(sel.value);
+    location.reload();
+  });
+}
 const DEG = Math.PI / 180;
 const AUTOSAVE_KEY = 'protolevel.autosave.v1';
 const PREVIEWS_KEY = 'protolevel.catalog-previews.v1'; // превью каталога префабов — отдельно, автосейв без них
@@ -82,7 +100,7 @@ function showError(msg) {
   if (!box) {
     box = document.createElement('div');
     box.id = 'error-box';
-    box.innerHTML = '<b>Ошибка — пришлите этот текст разработчику</b><button title="Скрыть">×</button><pre></pre>';
+    box.innerHTML = `<b>${tr('Ошибка — пришлите этот текст разработчику')}</b><button title="${tr('Скрыть')}">×</button><pre></pre>`;
     box.querySelector('button').onclick = () => box.remove();
     $('#viewport').appendChild(box);
   }
@@ -98,14 +116,14 @@ const viewport = $('#viewport');
 // Сцена Three всё равно строится — по ней считаются выбор, перетаскивание и подписи.
 let renderer;
 let mode2d = new URLSearchParams(location.search).has('2d');
-let mode2dReason = mode2d ? 'выбран в адресе (?2d)' : '';
+let mode2dReason = mode2d ? tr('выбран в адресе (?2d)') : '';
 if (!mode2d) {
   try {
-    if (!webglAvailable() && !window.PL_FAKE_WEBGL) throw new Error('браузер не дал WebGL-контекст');
+    if (!webglAvailable() && !window.PL_FAKE_WEBGL) throw new Error(tr('браузер не дал WebGL-контекст'));
     renderer = new THREE.WebGLRenderer({ antialias: true });
   } catch (e) {
     mode2d = true;
-    mode2dReason = `WebGL недоступен: ${e.message}`;
+    mode2dReason = tr('WebGL недоступен: {msg}', { msg: e.message });
     console.warn(mode2dReason);
   }
 }
@@ -114,7 +132,7 @@ renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
 if (renderer.debug) {
   renderer.debug.onShaderError = (gl, program, vs, fs) => {
     const log = (sh) => (gl.getShaderInfoLog(sh) || '').trim();
-    showError(`Ошибка шейдера:\n${gl.getProgramInfoLog(program) || ''}\nVS: ${log(vs)}\nFS: ${log(fs)}`);
+    showError(`${tr('Ошибка шейдера:')}\n${gl.getProgramInfoLog(program) || ''}\nVS: ${log(vs)}\nFS: ${log(fs)}`);
   };
 }
 viewport.appendChild(renderer.domElement);
@@ -230,14 +248,21 @@ let saveTimer = null;
 function markDirty() {
   minimap.invalidate();
   clearTimeout(saveTimer);
-  saveTimer = setTimeout(() => {
-    try {
-      const proj = io.serializeProject(world);
-      if (proj.catalog) proj.catalog = { ...proj.catalog, items: proj.catalog.items.map(({ preview, ...rest }) => rest) };
-      localStorage.setItem(AUTOSAVE_KEY, JSON.stringify(proj));
-    }
-    catch (e) { console.warn('autosave failed', e); toast('Автосохранение не удалось (мало места в браузере) — сохраните проект в файл', true); }
-  }, 700);
+  saveTimer = setTimeout(autosaveNow, 700);
+}
+function autosaveNow() {
+  clearTimeout(saveTimer);
+  saveTimer = null;
+  try {
+    const proj = io.serializeProject(world);
+    if (proj.catalog) proj.catalog = { ...proj.catalog, items: proj.catalog.items.map(({ preview, ...rest }) => rest) };
+    localStorage.setItem(AUTOSAVE_KEY, JSON.stringify(proj));
+    return true;
+  } catch (e) {
+    console.warn('autosave failed', e);
+    toast(tr('Автосохранение не удалось (мало места в браузере) — сохраните проект в файл'), true);
+    return false;
+  }
 }
 
 // ======================= Мир и сущности =======================
@@ -291,16 +316,16 @@ function swapTerrain(t) {
 
 function updateMapSizeInfo() {
   const t = world.terrain, b = t.bounds;
-  $('#map-size-info').textContent = `${t.sizeX} × ${t.sizeZ} м · X ${b.minX}…${b.maxX}, Z ${b.minZ}…${b.maxZ}`;
+  $('#map-size-info').textContent = tr('{sx} × {sz} м · X {x0}…{x1}, Z {z0}…{z1}', { sx: t.sizeX, sz: t.sizeZ, x0: b.minX, x1: b.maxX, z0: b.minZ, z1: b.maxZ });
 }
 
-const DIR_LABEL = { north: 'север', south: 'юг', east: 'восток', west: 'запад' };
+const DIR_LABEL = { north: 'север', south: 'юг', east: 'восток', west: 'запад' }; // i18n-key
 function extendMap(dir) {
   const T = world.terrain;
   const amount = state.extendStep;
   const along = dir === 'north' || dir === 'south' ? T.sizeZ : T.sizeX;
   if (along + amount > MAX_TERRAIN_SIDE) {
-    toast(`Сторона карты не может превышать ${MAX_TERRAIN_SIDE} м (сейчас ${along} м). Большие миры — с разбивкой на чанки, позже.`, true);
+    toast(tr('Сторона карты не может превышать {max} м (сейчас {n} м). Большие миры — с разбивкой на чанки, позже.', { max: MAX_TERRAIN_SIDE, n: along }), true);
     return;
   }
   history.record();
@@ -309,7 +334,7 @@ function extendMap(dir) {
   repaintOverlay();
   markDirty();
   const t = world.terrain;
-  toast(`Карта расширена на ${amount} м на ${DIR_LABEL[dir]}: теперь ${t.sizeX}×${t.sizeZ} м`, false, true);
+  toast(tr('Карта расширена на {n} м на {dir}: теперь {sx}×{sz} м', { n: amount, dir: tr(DIR_LABEL[dir]), sx: t.sizeX, sz: t.sizeZ }), false, true);
 }
 
 function findEnt(id) {
@@ -601,7 +626,7 @@ function placeObject() {
   buildVis('object', o);
   select(o.id);
   markDirty();
-  toast(`Поставлен ${o.id}`);
+  toast(tr('Поставлен {id}', { id: o.id }));
 }
 
 function placeNote() {
@@ -627,7 +652,7 @@ function deleteSelected() {
   if (!f) return;
   if (!isMulti() && activeVertex && activeVertex.id === selectedId && DRAW_TOOLS.includes(f.type)) {
     const pts = ptsOf(f.type, f.e);
-    if (pts.length <= minPts(f.type)) { toast(`Минимум ${minPts(f.type)} точки — удалите объект целиком кнопкой «Удалить»`, true); return; }
+    if (pts.length <= minPts(f.type)) { toast(tr('Минимум {n} точки — удалите объект целиком кнопкой «Удалить»', { n: minPts(f.type) }), true); return; }
     history.record();
     pts.splice(activeVertex.index, 1);
     activeVertex = null;
@@ -638,12 +663,12 @@ function deleteSelected() {
     return;
   }
   const ids = [...selection].filter((id) => !isLocked(id));
-  if (!ids.length) { toast('Выбранное заблокировано (замок у группы) — разблокируйте, чтобы удалить', true); return; }
+  if (!ids.length) { toast(tr('Выбранное заблокировано (замок у группы) — разблокируйте, чтобы удалить'), true); return; }
   history.record();
   deleteEntities(ids);
   select(null);
   markDirty();
-  toast(ids.length === 1 ? `Удалён ${ids[0]}` : `Удалено элементов: ${ids.length}`);
+  toast(ids.length === 1 ? tr('Удалён {id}', { id: ids[0] }) : tr('Удалено элементов: {n}', { n: ids.length }));
 }
 
 function deleteEntities(ids) {
@@ -730,14 +755,14 @@ function duplicateSelected() {
   const ids = duplicateEntities([...selection], { dx: Math.ceil(Math.min(60, b.maxX - b.minX)) + 5 });
   selectMany(ids);
   markDirty();
-  toast(`Скопировано элементов: ${ids.length} (сдвиг на восток)`, false, true);
+  toast(tr('Скопировано элементов: {n} (сдвиг на восток)', { n: ids.length }), false, true);
 }
 
 function renameEntity(f, raw, input) {
   const id = raw.trim().toLowerCase().replace(/[^a-z0-9_]+/g, '_').replace(/^_+|_+$/g, '');
-  if (!id) { toast('ID: только латиница, цифры и _', true); input.value = f.e.id; return; }
+  if (!id) { toast(tr('ID: только латиница, цифры и _'), true); input.value = f.e.id; return; }
   if (id === f.e.id) { input.value = id; return; }
-  if (findEnt(id)) { toast(`ID «${id}» уже занят`, true); input.value = f.e.id; return; }
+  if (findEnt(id)) { toast(tr('ID «{id}» уже занят', { id }), true); input.value = f.e.id; return; }
   history.record();
   const old = f.e.id;
   removeVis(old);
@@ -842,7 +867,7 @@ function updateDraftPreview() {
 function finishDraft() {
   if (!draft) return;
   const type = draft.type;
-  if (draft.points.length < minPts(type)) { toast(`Нужно минимум ${minPts(type)} точки`, true); return; }
+  if (draft.points.length < minPts(type)) { toast(tr('Нужно минимум {n} точки', { n: minPts(type) }), true); return; }
   history.record();
   let e;
   if (type === 'wall') e = io.normalizeWall({ id: nextId(state.wallType), type: state.wallType, points: draft.points });
@@ -854,7 +879,7 @@ function finishDraft() {
   repaintOverlay();
   select(e.id);
   markDirty();
-  toast(`Создан ${e.id}`, false, true);
+  toast(tr('Создан {id}', { id: e.id }), false, true);
 }
 
 function cancelDraft() {
@@ -925,9 +950,9 @@ function snapXZ(x, z) {
 }
 
 const DRAW_DEFS = {
-  wall: { title: 'Тип стены', list: WALL_TYPES, key: 'wallType' },
-  zone: { title: 'Тип зоны', list: ZONE_KINDS, key: 'zoneKind' },
-  path: { title: 'Тип пути', list: PATH_KINDS, key: 'pathKind' },
+  wall: { title: 'Тип стены', list: WALL_TYPES, key: 'wallType' }, // i18n-key
+  zone: { title: 'Тип зоны', list: ZONE_KINDS, key: 'zoneKind' }, // i18n-key
+  path: { title: 'Тип пути', list: PATH_KINDS, key: 'pathKind' }, // i18n-key
 };
 function renderDrawPanel() {
   const panel = $('#draw-panel');
@@ -935,40 +960,40 @@ function renderDrawPanel() {
   if (!def && state.tool !== 'note') { panel.style.display = 'none'; return; }
   panel.style.display = '';
   if (state.tool === 'note') {
-    $('#draw-title').textContent = 'Заметка';
+    $('#draw-title').textContent = tr('Заметка');
     $('#draw-options').innerHTML = '';
-    $('#draw-hint').textContent = 'Клик по земле — заметка в точке. Клик по объекту или стене — заметка привяжется к нему.';
+    $('#draw-hint').textContent = tr('Клик по земле — заметка в точке. Клик по объекту или стене — заметка привяжется к нему.');
     return;
   }
-  $('#draw-title').textContent = def.title;
+  $('#draw-title').textContent = tr(def.title);
   $('#draw-options').innerHTML = def.list.map((t) =>
     `<button class="preset-btn${state[def.key] === t.id ? ' active' : ''}" data-draw="${t.id}" title="${esc(t.description)}">` +
     `<span class="swatch" style="background:${t.color}"></span>${t.label}</button>`).join('');
   if (state.tool === 'path' && state.pathKind === 'road') {
-    $('#draw-options').innerHTML += '<div class="kind-title sub-title">Покрытие</div>' + ROAD_SURFACES.map((t) =>
-      `<button class="preset-btn${state.roadSurface === t.id ? ' active' : ''}" data-surface="${t.id}" title="${esc(t.description)}, ${t.width} м">` +
+    $('#draw-options').innerHTML += `<div class="kind-title sub-title">${tr('Покрытие')}</div>` + ROAD_SURFACES.map((t) =>
+      `<button class="preset-btn${state.roadSurface === t.id ? ' active' : ''}" data-surface="${t.id}" title="${esc(tr('{description}, {width} м', t))}">` +
       `<span class="swatch" style="background:${t.color}"></span>${t.label}</button>`).join('');
   }
-  $('#draw-hint').textContent = 'ЛКМ — точка. Двойной клик или Enter — завершить, Backspace — убрать точку, Esc — отмена.' +
-    (state.tool === 'zone' ? ' Клик по первой (зелёной) точке — замкнуть.' : '');
+  $('#draw-hint').textContent = tr('ЛКМ — точка. Двойной клик или Enter — завершить, Backspace — убрать точку, Esc — отмена.') +
+    (state.tool === 'zone' ? tr(' Клик по первой (зелёной) точке — замкнуть.') : '');
 }
 
 function updateModeHint() {
   let t;
   const tool = state.tool;
-  if (tool === 'terrain') t = `Кисть «${BRUSHES.find((b) => b.id === state.brush).label}»: ЛКМ — рисовать, Shift — инверсия, [ ] — радиус`;
-  else if (tool === 'place') t = `Расстановка «${PRESET_BY_ID[state.placePreset]?.label}»: ЛКМ — поставить, Q/E — поворот (${state.ghostRot}°), Esc — закончить`;
-  else if (tool === 'wall') t = `Стена «${WALL_BY_ID[state.wallType].label}»: ЛКМ — точки, двойной клик/Enter — готово, Esc — отмена`;
-  else if (tool === 'zone') t = `Зона «${ZONE_BY_ID[state.zoneKind].label}»: ЛКМ — вершины, клик по первой/Enter — замкнуть, Esc — отмена`;
-  else if (tool === 'path') t = `Путь «${PATH_BY_ID[state.pathKind].label}${state.pathKind === 'road' ? ', ' + SURFACE_BY_ID[state.roadSurface].label.toLowerCase() : ''}»: ЛКМ — точки по направлению движения, Enter — готово`;
-  else if (tool === 'note') t = 'Заметка: клик по земле или по объекту';
-  else if (tool === 'ruler') t = 'Линейка: клик — точка, двойной клик/Enter — закончить, Backspace — убрать точку, Esc — сбросить';
+  if (tool === 'terrain') t = tr('Кисть «{name}»: ЛКМ — рисовать, Shift — инверсия, [ ] — радиус', { name: BRUSHES.find((b) => b.id === state.brush).label });
+  else if (tool === 'place') t = tr('Расстановка «{name}»: ЛКМ — поставить, Q/E — поворот ({rot}°), Esc — закончить', { name: PRESET_BY_ID[state.placePreset]?.label, rot: state.ghostRot });
+  else if (tool === 'wall') t = tr('Стена «{name}»: ЛКМ — точки, двойной клик/Enter — готово, Esc — отмена', { name: WALL_BY_ID[state.wallType].label });
+  else if (tool === 'zone') t = tr('Зона «{name}»: ЛКМ — вершины, клик по первой/Enter — замкнуть, Esc — отмена', { name: ZONE_BY_ID[state.zoneKind].label });
+  else if (tool === 'path') t = tr('Путь «{name}»: ЛКМ — точки по направлению движения, Enter — готово', { name: PATH_BY_ID[state.pathKind].label + (state.pathKind === 'road' ? ', ' + SURFACE_BY_ID[state.roadSurface].label.toLowerCase() : '') });
+  else if (tool === 'note') t = tr('Заметка: клик по земле или по объекту');
+  else if (tool === 'ruler') t = tr('Линейка: клик — точка, двойной клик/Enter — закончить, Backspace — убрать точку, Esc — сбросить');
   else if (tool === 'scatter') t = state.scatterPresets.length
-    ? `Разброс (${state.scatterPresets.map((id) => PRESET_BY_ID[id].label.toLowerCase()).join(', ')}): ЛКМ — сажать, Shift — стирать, [ ] — радиус`
-    : 'Разброс: выберите слева, что сажать (деревья, кусты, камни)';
-  else t = 'Выбор: ЛКМ — выбрать, выбранное тяни мышью; Shift+рамка или Shift/Ctrl+клик — несколько; серая точка — новая вершина';
-  t += topView ? ' · Вид сверху: ПКМ/СКМ — сдвиг, колесо — зум' : ' · ПКМ — вращать, СКМ — сдвиг, колесо — зум';
-  if (mode2d) t = '2D-режим · ' + t;
+    ? tr('Разброс ({list}): ЛКМ — сажать, Shift — стирать, [ ] — радиус', { list: state.scatterPresets.map((id) => PRESET_BY_ID[id].label.toLowerCase()).join(', ') })
+    : tr('Разброс: выберите слева, что сажать (деревья, кусты, камни)');
+  else t = tr('Выбор: ЛКМ — выбрать, выбранное тяни мышью; Shift+рамка или Shift/Ctrl+клик — несколько; серая точка — новая вершина');
+  t += topView ? tr(' · Вид сверху: ПКМ/СКМ — сдвиг, колесо — зум') : tr(' · ПКМ — вращать, СКМ — сдвиг, колесо — зум');
+  if (mode2d) t = tr('2D-режим · ') + t;
   $('#mode-hint').textContent = t;
 }
 
@@ -1006,8 +1031,8 @@ function renderScatterCounts() {
   const sc = world.scatter ?? {};
   const rows = Object.entries(sc).filter(([, l]) => l.length).map(([id, l]) =>
     `<div class="scatter-row"><span class="swatch" style="background:${PRESET_BY_ID[id]?.color}"></span>${esc(PRESET_BY_ID[id]?.label ?? id)}` +
-    `<b>${l.length}</b><button data-scatter-clear="${id}" title="Удалить все">×</button></div>`);
-  el.innerHTML = rows.length ? rows.join('') + `<div class="muted">Всего: ${scatterCount(sc)}</div>` : '<div class="muted">Пока ничего не посажено</div>';
+    `<b>${l.length}</b><button data-scatter-clear="${id}" title="${tr('Удалить все')}">×</button></div>`);
+  el.innerHTML = rows.length ? rows.join('') + `<div class="muted">${tr('Всего: {n}', { n: scatterCount(sc) })}</div>` : `<div class="muted">${tr('Пока ничего не посажено')}</div>`;
 }
 
 // ======================= Линейка =======================
@@ -1071,7 +1096,7 @@ function updateHover() {
   raycaster.setFromCamera(pointer, camera);
   hit = pointerInside ? world.terrain.raycast(raycaster.ray) : null;
   $('#status-pos').textContent = hit
-    ? `X ${hit.x.toFixed(1)}   Z ${hit.z.toFixed(1)}   высота ${hit.y.toFixed(2)} м   ${TERRAIN_LAYERS[world.terrain.layerAt(hit.x, hit.z)]?.label ?? ''}`
+    ? `X ${hit.x.toFixed(1)}   Z ${hit.z.toFixed(1)}   ${tr('высота {h} м', { h: hit.y.toFixed(2) })}   ${TERRAIN_LAYERS[world.terrain.layerAt(hit.x, hit.z)]?.label ?? ''}`
     : '—';
 
   brushRing.visible = (state.tool === 'terrain' || state.tool === 'scatter') && !!hit;
@@ -1203,7 +1228,7 @@ canvas.addEventListener('pointerdown', (e) => {
         state.flattenFixed = true;
         $('#flatten-height').value = state.flattenHeight;
         $('#flatten-fixed').checked = true;
-        toast(`Высота выравнивания: ${state.flattenHeight} м`);
+        toast(tr('Высота выравнивания: {h} м', { h: state.flattenHeight }));
         return;
       }
       history.record();
@@ -1283,7 +1308,7 @@ window.addEventListener('pointerup', () => {
     } else {
       const ids = idsInBox(bx);
       selectMany(ids, true);
-      if (ids.length) toast(`В рамке: ${ids.length} · выбрано всего ${selection.size}`);
+      if (ids.length) toast(tr('В рамке: {n} · выбрано всего {total}', { n: ids.length, total: selection.size }));
     }
   }
   panDrag = null;
@@ -1409,7 +1434,7 @@ function applySnapSettings() {
 // ======================= Вид =======================
 function setTopView(on) {
   if (on === topView) return;
-  if (!on && mode2d) { toast(`3D-вид недоступен: ${mode2dReason}. Работает 2D-режим (вид сверху).`, true); return; }
+  if (!on && mode2d) { toast(tr('3D-вид недоступен: {reason}. Работает 2D-режим (вид сверху).', { reason: mode2dReason }), true); return; }
   topView = on;
   if (on) {
     top.cx = orbit.target.x; top.cz = -orbit.target.z;
@@ -1425,7 +1450,7 @@ function setTopView(on) {
     orbit.enabled = true;
   }
   tc.camera = camera;
-  $('#btn-view').textContent = on ? 'Вид: сверху' : 'Вид: 3D';
+  $('#btn-view').textContent = on ? tr('Вид: сверху') : tr('Вид: 3D');
   updateModeHint();
   updateHover();
 }
@@ -1463,8 +1488,8 @@ function updateCompass() {
 }
 
 // ======================= Undo / файлы / экспорт =======================
-function undo() { if (history.undo()) { markDirty(); toast('Отменено'); } }
-function redo() { if (history.redo()) { markDirty(); toast('Повторено'); } }
+function undo() { if (history.undo()) { markDirty(); toast(tr('Отменено')); } }
+function redo() { if (history.redo()) { markDirty(); toast(tr('Повторено')); } }
 
 /** JSON с отступами, но короткие массивы чисел — в одну строку. */
 function prettyJson(obj) {
@@ -1473,10 +1498,11 @@ function prettyJson(obj) {
 
 function saveProject() {
   io.download(`${io.fileSlug(world.name)}.protolevel.json`, JSON.stringify(io.serializeProject(world)));
-  toast('Проект сохранён в файл', false, true);
+  toast(tr('Проект сохранён в файл'), false, true);
 }
 
-const EXPORT_README = `# Пакет ProtoLevel
+// README.md в zip-экспорте — на языке интерфейса.
+const exportReadme = () => tr(`# Пакет ProtoLevel
 
 - brief.md — описание мира словами (начните с него).
 - world.json — точные данные: объекты, стены, зоны, пути, заметки, грубая сетка рельефа.
@@ -1501,7 +1527,7 @@ Tools → ProtoLevel → Import World… и выберите этот .zip. Бу
 зоны — триггер-коллайдерами. Сохраняй id как имена объектов.»
 
 Чтобы ИИ изменил мир, попросите вернуть изменённый world.json и откройте его в ProtoLevel кнопкой «Открыть».
-`;
+`);
 
 async function exportZip() {
   try {
@@ -1514,13 +1540,13 @@ async function exportZip() {
       { name: 'terrain_height.raw', data: io.heightsToU16LE(world.terrain) },
       { name: 'terrain_splat.raw', data: world.terrain.splat.slice() },
       ...(scatterCount(world.scatter) ? [{ name: 'scatter.json', data: JSON.stringify(io.buildScatterJson(world)) }] : []),
-      { name: 'README.md', data: EXPORT_README },
+      { name: 'README.md', data: exportReadme() },
     ];
     io.download(`${io.fileSlug(world.name)}_export.zip`, makeZip(files));
-    toast('Экспорт: brief.md, world.json, topdown.png, terrain_height.raw, terrain_splat.raw', false, true);
+    toast(tr('Экспорт: brief.md, world.json, topdown.png, terrain_height.raw, terrain_splat.raw'), false, true);
   } catch (err) {
     console.error(err);
-    toast(`Экспорт не удался: ${err.message}`, true);
+    toast(tr('Экспорт не удался: {msg}', { msg: err.message }), true);
   }
 }
 
@@ -1530,9 +1556,9 @@ function aiText() {
 async function copyForAI() {
   try {
     await navigator.clipboard.writeText(aiText());
-    toast('brief.md + world.json скопированы — вставьте в чат с ИИ (карту topdown.png приложите из экспорта)', false, true);
+    toast(tr('brief.md + world.json скопированы — вставьте в чат с ИИ (карту topdown.png приложите из экспорта)'), false, true);
   } catch (err) {
-    toast(`Не удалось скопировать: ${err.message}`, true);
+    toast(tr('Не удалось скопировать: {msg}', { msg: err.message }), true);
   }
 }
 
@@ -1558,11 +1584,11 @@ $('#file-open').addEventListener('change', async (e) => {
     if (io.isFormat(json, 'project')) {
       setWorld(io.deserializeProject(json));
       markDirty();
-      toast(`Открыт проект «${world.name}»`, false, true);
+      toast(tr('Открыт проект «{name}»', { name: world.name }), false, true);
     } else if (io.isFormat(json, 'world')) {
       const layers = io.layersFromWorldJson(json);
       const total = io.LAYER_KEYS.reduce((s, k) => s + layers[k].length, 0);
-      if (!confirm(`Заменить объекты, стены, зоны, пути и заметки на ${total} элементов из ${f.name}? Рельеф останется текущим.`)) return;
+      if (!confirm(tr('Заменить объекты, стены, зоны, пути и заметки на {n} элементов из {file}? Рельеф останется текущим.', { n: total, file: f.name }))) return;
       history.record();
       Object.assign(world, layers);
       for (const [pid, p] of Object.entries(json.presets ?? {})) {
@@ -1574,13 +1600,13 @@ $('#file-open').addEventListener('change', async (e) => {
       rebuildAll();
       select(null);
       markDirty();
-      toast(`Импортировано элементов: ${total}`, false, true);
+      toast(tr('Импортировано элементов: {n}', { n: total }), false, true);
     } else {
-      throw new Error('неизвестный формат файла');
+      throw new Error(tr('неизвестный формат файла'));
     }
   } catch (err) {
     console.error(err);
-    toast(`Не удалось открыть: ${err.message}`, true);
+    toast(tr('Не удалось открыть: {msg}', { msg: err.message }), true);
   }
 });
 
@@ -1590,13 +1616,13 @@ dlgNew.addEventListener('close', () => {
   const fd = new FormData(dlgNew.querySelector('form'));
   const maxHeight = Math.max(5, +fd.get('max') || 60);
   setWorld(io.emptyWorld({
-    name: String(fd.get('name') || 'Новый мир'),
+    name: String(fd.get('name') || tr('Новый мир')),
     size: +fd.get('size') || 256,
     baseHeight: Math.min(maxHeight, Math.max(0, +fd.get('base') || 0)),
     maxHeight,
   }));
   markDirty();
-  toast('Создан новый мир', false, true);
+  toast(tr('Создан новый мир'), false, true);
 });
 
 // ======================= Левая панель =======================
@@ -1669,7 +1695,7 @@ function buildLeftPanel() {
   $('#scatter-slope').addEventListener('change', (e) => { state.scatterSlope = e.target.checked; });
   for (const b of document.querySelectorAll('[data-extend]')) b.addEventListener('click', () => extendMap(b.dataset.extend));
   $('#opt-labels').addEventListener('change', (e) => labelRenderer.domElement.classList.toggle('hide-labels', !e.target.checked));
-  $('#world-name').addEventListener('change', (e) => { world.name = e.target.value.trim() || 'Мир'; markDirty(); });
+  $('#world-name').addEventListener('change', (e) => { world.name = e.target.value.trim() || tr('Мир'); markDirty(); });
 
   document.querySelectorAll('[data-cmd]').forEach((b) => b.addEventListener('click', () => {
     switch (b.dataset.cmd) {
@@ -1692,10 +1718,10 @@ function buildLeftPanel() {
     const f = e.target.files[0];
     e.target.value = '';
     if (!f) return;
-    try { loadCatalog(JSON.parse(await f.text()), f.name); } catch (err) { toast(`Каталог не загружен: ${err.message}`, true); }
+    try { loadCatalog(JSON.parse(await f.text()), f.name); } catch (err) { toast(tr('Каталог не загружен: {msg}', { msg: err.message }), true); }
   });
   $('#catalog-clear').addEventListener('click', () => {
-    if (!confirm('Убрать каталог префабов? Объекты-префабы останутся (серыми коробками с путём префаба).')) return;
+    if (!confirm(tr('Убрать каталог префабов? Объекты-префабы останутся (серыми коробками с путём префаба).'))) return;
     world.catalog = null;
     registerCatalog();
     rebuildAll();
@@ -1733,7 +1759,7 @@ function buildLeftPanel() {
     applyUnderlay(); renderUnderlayPanel(); markDirty();
   });
   $('#underlay-remove').addEventListener('click', () => {
-    if (!confirm('Убрать подложку из проекта?')) return;
+    if (!confirm(tr('Убрать подложку из проекта?'))) return;
     world.underlay = null;
     applyUnderlay(); renderUnderlayPanel(); markDirty();
   });
@@ -1741,7 +1767,7 @@ function buildLeftPanel() {
     const v = parseFloat(el.value);
     const r = [...world.underlay.rect];
     if (Number.isFinite(v)) r[+el.dataset.urect] = v;
-    if (r[2] - r[0] < 1 || r[3] - r[1] < 1) { toast('Правый край должен быть восточнее левого, верхний — севернее нижнего', true); renderUnderlayPanel(); return; }
+    if (r[2] - r[0] < 1 || r[3] - r[1] < 1) { toast(tr('Правый край должен быть восточнее левого, верхний — севернее нижнего'), true); renderUnderlayPanel(); return; }
     world.underlay.rect = r;
     applyUnderlay(); markDirty();
   }));
@@ -1786,7 +1812,7 @@ function nextGroupId() {
   return `group_${String(n + 1).padStart(2, '0')}`;
 }
 function createGroup(name, ids = []) {
-  const g = { id: nextGroupId(), name: name.trim() || 'Группа', hidden: false, locked: false };
+  const g = { id: nextGroupId(), name: name.trim() || tr('Группа'), hidden: false, locked: false };
   world.groups.push(g);
   for (const id of ids) { const f = findEnt(id); if (f) f.e.group = g.id; }
   return g;
@@ -1802,8 +1828,8 @@ function applyGroupVisibility() {
 }
 
 function groupFromSelection() {
-  if (!selection.size) { toast('Сначала выберите объекты (Shift+рамка или Shift+клик)', true); return; }
-  const name = prompt(`Название группы для ${selection.size} элементов:`, 'Новая группа');
+  if (!selection.size) { toast(tr('Сначала выберите объекты (Shift+рамка или Shift+клик)'), true); return; }
+  const name = prompt(tr('Название группы для {n} элементов:', { n: selection.size }), tr('Новая группа'));
   if (name == null) return;
   history.record();
   const g = createGroup(name, [...selection]);
@@ -1811,7 +1837,7 @@ function groupFromSelection() {
   renderSceneList();
   renderInspector();
   markDirty();
-  toast(`Группа «${g.name}»: ${selection.size} элементов`, false, true);
+  toast(tr('Группа «{name}»: {n} элементов', { name: g.name, n: selection.size }), false, true);
 }
 
 function groupAction(act, gid) {
@@ -1831,31 +1857,31 @@ function groupAction(act, gid) {
       else { updateGizmo(); updateHandles(); }
       break;
     case 'select':
-      if (g.hidden || g.locked) { toast('Группа скрыта или заблокирована', true); return; }
+      if (g.hidden || g.locked) { toast(tr('Группа скрыта или заблокирована'), true); return; }
       if (state.tool !== 'select') setTool('select');
       selectMany(members.map((m) => m.e.id));
       return;
     case 'rename': {
-      const name = prompt('Новое название группы:', g.name);
+      const name = prompt(tr('Новое название группы:'), g.name);
       if (name == null || !name.trim()) return;
       history.record();
       g.name = name.trim();
       break;
     }
     case 'copy': {
-      if (!members.length) { toast('В группе нет элементов', true); return; }
+      if (!members.length) { toast(tr('В группе нет элементов'), true); return; }
       history.record();
       const ids = members.map((m) => m.e.id);
       const b = boundsOf(ids);
-      const ng = createGroup(`${g.name} (копия)`);
+      const ng = createGroup(tr('{name} (копия)', { name: g.name }));
       const made = duplicateEntities(ids, { dx: Math.ceil(b.maxX - b.minX) + 5, group: ng.id });
       if (state.tool !== 'select') setTool('select');
       selectMany(made);
-      toast(`Скопирована группа «${g.name}»: ${made.length} элементов, сдвиг на ${Math.ceil(b.maxX - b.minX) + 5} м на восток`, false, true);
+      toast(tr('Скопирована группа «{name}»: {n} элементов, сдвиг на {dx} м на восток', { name: g.name, n: made.length, dx: Math.ceil(b.maxX - b.minX) + 5 }), false, true);
       break;
     }
     case 'ungroup':
-      if (!confirm(`Расформировать группу «${g.name}»? Элементы (${members.length}) останутся на месте.`)) return;
+      if (!confirm(tr('Расформировать группу «{name}»? Элементы ({n}) останутся на месте.', { name: g.name, n: members.length }))) return;
       history.record();
       for (const m of members) delete m.e.group;
       world.groups = world.groups.filter((x) => x !== g);
@@ -1863,7 +1889,7 @@ function groupAction(act, gid) {
       updateGizmo(); updateHandles();
       break;
     case 'add':
-      if (!selection.size) { toast('Сначала выберите, что добавить в группу', true); return; }
+      if (!selection.size) { toast(tr('Сначала выберите, что добавить в группу'), true); return; }
       history.record();
       for (const f of selectedEnts()) f.e.group = gid;
       applyGroupVisibility();
@@ -1881,15 +1907,15 @@ function renderGroups() {
   const rows = world.groups.map((g) => {
     const n = membersOf(g.id).length;
     return `<div class="group-row${g.hidden ? ' is-hidden' : ''}" data-gid="${esc(g.id)}">` +
-      `<button class="ico${g.hidden ? '' : ' on'}" data-gact="hide" title="${g.hidden ? 'Показать' : 'Скрыть'}">${g.hidden ? '◌' : '◉'}</button>` +
-      `<button class="ico${g.locked ? ' on' : ''}" data-gact="lock" title="${g.locked ? 'Разблокировать' : 'Заблокировать: нельзя выбрать и сдвинуть во вьюпорте'}">${g.locked ? '🔒' : '🔓'}</button>` +
-      `<span class="gname" data-gact="select" title="Клик — выбрать все элементы группы, двойной клик — переименовать">${esc(g.name)}</span>` +
+      `<button class="ico${g.hidden ? '' : ' on'}" data-gact="hide" title="${g.hidden ? tr('Показать') : tr('Скрыть')}">${g.hidden ? '◌' : '◉'}</button>` +
+      `<button class="ico${g.locked ? ' on' : ''}" data-gact="lock" title="${g.locked ? tr('Разблокировать') : tr('Заблокировать: нельзя выбрать и сдвинуть во вьюпорте')}">${g.locked ? '🔒' : '🔓'}</button>` +
+      `<span class="gname" data-gact="select" title="${tr('Клик — выбрать все элементы группы, двойной клик — переименовать')}">${esc(g.name)}</span>` +
       `<span class="muted">${n}</span>` +
-      `<button class="ico" data-gact="add" title="Добавить выбранное в эту группу">＋</button>` +
-      `<button class="ico" data-gact="copy" title="Копия группы рядом (со всеми элементами)">⧉</button>` +
-      `<button class="ico" data-gact="ungroup" title="Расформировать группу (элементы останутся)">×</button></div>`;
+      `<button class="ico" data-gact="add" title="${tr('Добавить выбранное в эту группу')}">＋</button>` +
+      `<button class="ico" data-gact="copy" title="${tr('Копия группы рядом (со всеми элементами)')}">⧉</button>` +
+      `<button class="ico" data-gact="ungroup" title="${tr('Расформировать группу (элементы останутся)')}">×</button></div>`;
   });
-  el.innerHTML = rows.join('') || '<div class="hint">Групп нет. Выберите элементы и нажмите «＋ Из выбранного».</div>';
+  el.innerHTML = rows.join('') || `<div class="hint">${tr('Групп нет. Выберите элементы и нажмите «＋ Из выбранного».')}</div>`;
 }
 
 // ======================= Подложка (фоновая картинка) =======================
@@ -1936,7 +1962,7 @@ function underlayDrawable() {
 async function loadUnderlayFile(file) {
   const url = URL.createObjectURL(file);
   try {
-    const img = await new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = () => rej(new Error('картинка не читается')); i.src = url; });
+    const img = await new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = () => rej(new Error(tr('картинка не читается'))); i.src = url; });
     // уменьшить до 2048 px по большей стороне, чтобы проект и автосохранение не раздувались
     const k = Math.min(1, 2048 / Math.max(img.naturalWidth, img.naturalHeight));
     const cv = document.createElement('canvas');
@@ -1950,9 +1976,9 @@ async function loadUnderlayFile(file) {
     applyUnderlay();
     renderUnderlayPanel();
     markDirty();
-    toast(`Подложка «${file.name}» (${cv.width}×${cv.height}) растянута по границам карты`, false, true);
+    toast(tr('Подложка «{name}» ({w}×{h}) растянута по границам карты', { name: file.name, w: cv.width, h: cv.height }), false, true);
   } catch (err) {
-    toast(`Не удалось загрузить подложку: ${err.message}`, true);
+    toast(tr('Не удалось загрузить подложку: {msg}', { msg: err.message }), true);
   } finally {
     URL.revokeObjectURL(url);
   }
@@ -1961,7 +1987,7 @@ async function loadUnderlayFile(file) {
 function renderUnderlayPanel() {
   const u = world?.underlay;
   $('#underlay-opts').style.display = u ? '' : 'none';
-  $('#underlay-name').textContent = u ? u.name || 'картинка' : 'Нет подложки';
+  $('#underlay-name').textContent = u ? u.name || tr('картинка') : tr('Нет подложки');
   if (!u) return;
   $('#underlay-visible').checked = u.visible;
   $('#underlay-opacity').value = u.opacity;
@@ -1986,7 +2012,7 @@ function registerCatalog() {
 
 function loadCatalog(json, fileName) {
   if (!io.isFormat(json, 'prefab-catalog') || !Array.isArray(json.items)) {
-    throw new Error('это не каталог префабов ProtoLevel (нужен "format": "protolevel/prefab-catalog")');
+    throw new Error(tr('это не каталог префабов ProtoLevel (нужен "format": "protolevel/prefab-catalog")'));
   }
   const seen = new Set();
   const items = json.items
@@ -2000,14 +2026,14 @@ function loadCatalog(json, fileName) {
   try {
     localStorage.setItem(PREVIEWS_KEY, JSON.stringify(Object.fromEntries(items.filter((it) => it.preview).map((it) => [it.id, it.preview]))));
   } catch {
-    toast('Превью каталога не поместились в хранилище браузера — после перезагрузки сохраните/откройте проект файлом', true);
+    toast(tr('Превью каталога не поместились в хранилище браузера — после перезагрузки сохраните/откройте проект файлом'), true);
   }
   registerCatalog();
   rebuildAll();
   renderPrefabPanel();
   markDirty();
   const missing = world.objects.filter((o) => PRESET_BY_ID[o.preset]?.missing).length;
-  toast(`Каталог «${json.project || fileName}»: ${items.length} префабов` + (missing ? `; объектов с префабом не из каталога: ${missing}` : ''), !!missing, !missing);
+  toast(tr('Каталог «{name}»: {n} префабов', { name: json.project || fileName, n: items.length }) + (missing ? tr('; объектов с префабом не из каталога: {n}', { n: missing }) : ''), !!missing, !missing);
 }
 
 function renderPrefabPanel() {
@@ -2025,12 +2051,12 @@ function renderPrefabPanel() {
       const p = PRESET_BY_ID[`prefab:${it.id}`];
       const img = it.preview ? `<img src="${esc(it.preview)}" alt="" loading="lazy">` : `<span class="noprev" style="background:${p?.color}"></span>`;
       return `<button class="prefab-btn${state.placePreset === p?.id ? ' active' : ''}" data-preset="${esc(p?.id ?? '')}" ` +
-        `title="${esc(`${it.name}\n${it.path}\n${(p?.size ?? []).join(' × ')} м · ${KINDS[p?.kind]?.label ?? p?.kind}`)}">${img}<span class="nm">${esc(it.name)}</span></button>`;
+        `title="${esc(`${it.name}\n${it.path}\n${tr('{size} м · {kind}', { size: (p?.size ?? []).join(' × '), kind: KINDS[p?.kind]?.label ?? p?.kind })}`)}">${img}<span class="nm">${esc(it.name)}</span></button>`;
     }).join('') + '</div>';
   }
-  if (list.length > 400) html += `<div class="hint">Показаны первые 400 из ${list.length} — уточните поиск.</div>`;
-  $('#prefab-grid').innerHTML = html || (items.length ? '<div class="hint">Ничего не найдено</div>'
-    : '<div class="hint">Свои модели: в Unity выполните Tools → ProtoLevel → Export Prefab Catalog и загрузите полученный файл. Объекты будут ссылаться на префабы, импортёр поставит их сам.</div>');
+  if (list.length > 400) html += `<div class="hint">${tr('Показаны первые 400 из {n} — уточните поиск.', { n: list.length })}</div>`;
+  $('#prefab-grid').innerHTML = html || `<div class="hint">${items.length ? tr('Ничего не найдено')
+    : tr('Свои модели: в Unity выполните Tools → ProtoLevel → Export Prefab Catalog и загрузите полученный файл. Объекты будут ссылаться на префабы, импортёр поставит их сам.')}</div>`;
 }
 
 // ======================= Список сцены =======================
@@ -2052,7 +2078,7 @@ function renderSceneList() {
   for (const k of Object.keys(KINDS).concat(Object.keys(byKind).filter((k) => !KINDS[k]))) {
     if (byKind[k]?.length) groups.push([KINDS[k]?.label ?? k, 'object', byKind[k]]);
   }
-  for (const [title, type] of [['Стены', 'wall'], ['Зоны', 'zone'], ['Пути', 'path'], ['Заметки', 'note']]) {
+  for (const [title, type] of [[tr('Стены'), 'wall'], [tr('Зоны'), 'zone'], [tr('Пути'), 'path'], [tr('Заметки'), 'note']]) {
     const list = world[LAYERS[type]].filter(match);
     if (list.length) groups.push([title, type, list]);
   }
@@ -2067,7 +2093,7 @@ function renderSceneList() {
         `<span class="id">${esc(e.id)}</span>${g ? `<span class="gtag">${esc(g.name)}${g.locked ? ' 🔒' : ''}</span>` : ''}<span class="desc">${esc(desc)}</span></div>`;
     }
   }
-  $('#scene-list').innerHTML = html || '<div class="hint">Пусто. Выберите предмет или инструмент слева и кликните по земле.</div>';
+  $('#scene-list').innerHTML = html || `<div class="hint">${tr('Пусто. Выберите предмет или инструмент слева и кликните по земле.')}</div>`;
   const total = io.LAYER_KEYS.reduce((s, k) => s + world[k].length, 0);
   $('#obj-count').textContent = total ? `· ${total}` : '';
   $('#scene-list .selected')?.scrollIntoView({ block: 'nearest' });
@@ -2075,56 +2101,57 @@ function renderSceneList() {
 
 // ======================= Инспектор =======================
 const F = {
-  id: { f: 'id', t: 'id', l: 'ID (латиница, цифры, _)' },
-  name: { f: 'name', t: 'str', l: 'Название', ph: 'Например: Дом кузнеца' },
-  tags: { f: 'tags', t: 'list', l: 'Теги (через запятую)', ph: 'cover, quest_main' },
-  refs: { f: 'refs', t: 'list', l: 'Связанные ID (через запятую)', ph: 'npc_01, spawn_enemy_02' },
-  note: { f: 'note', t: 'text', l: 'Заметка для ИИ / дизайнера', ph: 'Что здесь происходит, как это должно выглядеть в игре' },
-  group: { f: 'group', t: 'group', l: 'Группа' },
+  id: { f: 'id', t: 'id', l: 'ID (латиница, цифры, _)' }, // i18n-key
+  name: { f: 'name', t: 'str', l: 'Название', ph: 'Например: Дом кузнеца' }, // i18n-key
+  tags: { f: 'tags', t: 'list', l: 'Теги (через запятую)', ph: 'cover, quest_main' }, // i18n-key
+  refs: { f: 'refs', t: 'list', l: 'Связанные ID (через запятую)', ph: 'npc_01, spawn_enemy_02' }, // i18n-key
+  note: { f: 'note', t: 'text', l: 'Заметка для ИИ / дизайнера', ph: 'Что здесь происходит, как это должно выглядеть в игре' }, // i18n-key
+  group: { f: 'group', t: 'group', l: 'Группа' }, // i18n-key
 };
-const lenInfo = (e) => `${e.points.length} точек · длина ${r1(polylineLength(e.points, e.closed))} м`;
+const lenInfo = (e) => tr('{pts} · длина {len} м', { pts: tn(e.points.length, 'точка', 'точки', 'точек'), len: r1(polylineLength(e.points, e.closed)) });
 const SPECS = {
   object: [F.id, F.name, F.group,
-    { row: [['pos.0', 'X (восток)', 0.5], ['pos.1', 'Y (высота)', 0.5], ['pos.2', 'Z (север)', 0.5]] },
-    { row: [['size.0', 'Ширина X', 0.25], ['size.1', 'Высота Y', 0.25], ['size.2', 'Глубина Z', 0.25]] },
-    { row: [['rotY', 'Поворот Y°', 15]] },
-    { t: 'info', get: (e) => `Префаб Unity: ${e.prefab}` + (PRESET_BY_ID[e.preset]?.missing ? ' — нет в загруженном каталоге' : ''), when: (e) => !!e.prefab },
+    { row: [['pos.0', 'X (восток)', 0.5], ['pos.1', 'Y (высота)', 0.5], ['pos.2', 'Z (север)', 0.5]] }, // i18n-key
+    { row: [['size.0', 'Ширина X', 0.25], ['size.1', 'Высота Y', 0.25], ['size.2', 'Глубина Z', 0.25]] }, // i18n-key
+    { row: [['rotY', 'Поворот Y°', 15]] }, // i18n-key
+    { t: 'info', get: (e) => tr('Префаб Unity: {path}', { path: e.prefab }) + (PRESET_BY_ID[e.preset]?.missing ? tr(' — нет в загруженном каталоге') : ''), when: (e) => !!e.prefab },
     F.tags, F.note],
-  wall: [F.id, F.name, F.group, { f: 'type', t: 'select', l: 'Тип', options: WALL_TYPES },
-    { row: [['height', 'Высота, м', 0.1], ['thickness', 'Толщина, м', 0.05]] },
-    { f: 'closed', t: 'bool', l: 'Замкнутый контур' }, { t: 'info', get: lenInfo },
-    { f: 'points', t: 'points', l: 'Точки: x, z (по строке)' }, F.tags, F.note],
-  zone: [F.id, F.name, F.group, { f: 'kind', t: 'select', l: 'Тип зоны', options: ZONE_KINDS },
-    { t: 'info', get: (e) => `${e.polygon.length} точек · площадь ${Math.round(polygonArea(e.polygon))} м²` },
-    { f: 'polygon', t: 'points', l: 'Полигон: x, z (по строке)' }, F.refs, F.tags, F.note],
-  path: [F.id, F.name, F.group, { f: 'kind', t: 'select', l: 'Тип пути', options: PATH_KINDS },
-    { f: 'surface', t: 'select', l: 'Покрытие дороги', options: ROAD_SURFACES, when: (e) => e.kind === 'road' },
+  wall: [F.id, F.name, F.group, { f: 'type', t: 'select', l: 'Тип', options: WALL_TYPES }, // i18n-key
+    { row: [['height', 'Высота, м', 0.1], ['thickness', 'Толщина, м', 0.05]] }, // i18n-key
+    { f: 'closed', t: 'bool', l: 'Замкнутый контур' }, { t: 'info', get: lenInfo }, // i18n-key
+    { f: 'points', t: 'points', l: 'Точки: x, z (по строке)' }, F.tags, F.note], // i18n-key
+  zone: [F.id, F.name, F.group, { f: 'kind', t: 'select', l: 'Тип зоны', options: ZONE_KINDS }, // i18n-key
+    { t: 'info', get: (e) => tr('{pts} · площадь {area} м²', { pts: tn(e.polygon.length, 'точка', 'точки', 'точек'), area: Math.round(polygonArea(e.polygon)) }) },
+    { f: 'polygon', t: 'points', l: 'Полигон: x, z (по строке)' }, F.refs, F.tags, F.note], // i18n-key
+  path: [F.id, F.name, F.group, { f: 'kind', t: 'select', l: 'Тип пути', options: PATH_KINDS }, // i18n-key
+    { f: 'surface', t: 'select', l: 'Покрытие дороги', options: ROAD_SURFACES, when: (e) => e.kind === 'road' }, // i18n-key
     { t: 'info', get: gradeInfo, when: (e) => e.kind === 'road' || e.kind === 'river' },
-    { row: [['width', 'Ширина, м', 0.5]] }, { f: 'closed', t: 'bool', l: 'Замкнутый (петля)' }, { t: 'info', get: lenInfo },
-    { f: 'points', t: 'points', l: 'Точки: x, z (по строке, по направлению)' }, F.refs, F.tags, F.note],
-  note: [F.id, { f: 'text', t: 'text', l: 'Текст заметки', rows: 6, ph: 'Что здесь должно быть / происходить' },
-    { f: 'attachedTo', t: 'attach', l: 'Относится к' }, F.group,
-    { t: 'info', get: (e) => `Точка: ${e.pos.join(', ')}` }],
+    { row: [['width', 'Ширина, м', 0.5]] }, { f: 'closed', t: 'bool', l: 'Замкнутый (петля)' }, { t: 'info', get: lenInfo }, // i18n-key
+    { f: 'points', t: 'points', l: 'Точки: x, z (по строке, по направлению)' }, F.refs, F.tags, F.note], // i18n-key
+  note: [F.id, { f: 'text', t: 'text', l: 'Текст заметки', rows: 6, ph: 'Что здесь должно быть / происходить' }, // i18n-key
+    { f: 'attachedTo', t: 'attach', l: 'Относится к' }, F.group, // i18n-key
+    { t: 'info', get: (e) => tr('Точка: {p}', { p: e.pos.join(', ') }) }],
 };
-const TYPE_LABEL = { object: 'Объект', wall: 'Стена', zone: 'Зона', path: 'Путь', note: 'Заметка' };
+const TYPE_LABEL = { object: 'Объект', wall: 'Стена', zone: 'Зона', path: 'Путь', note: 'Заметка' }; // i18n-key
 
 function headOf({ type, e }) {
   if (type === 'object') { const p = PRESET_BY_ID[e.preset]; return [p?.color, p?.label ?? e.preset, KINDS[e.kind]?.label ?? e.kind, p?.description]; }
-  if (type === 'wall') { const t = WALL_BY_ID[e.type]; return [t.color, t.label, 'стена', t.description]; }
-  if (type === 'zone') { const t = ZONE_BY_ID[e.kind]; return [t.color, t.label, 'зона', t.description]; }
+  if (type === 'wall') { const t = WALL_BY_ID[e.type]; return [t.color, t.label, tr('стена'), t.description]; }
+  if (type === 'zone') { const t = ZONE_BY_ID[e.kind]; return [t.color, t.label, tr('зона'), t.description]; }
   if (type === 'path') {
     const t = PATH_BY_ID[e.kind], sf = e.kind === 'road' ? SURFACE_BY_ID[e.surface] : null;
-    return [pathColor(e), sf ? `${t.label}: ${sf.label.toLowerCase()}` : t.label, 'путь', sf ? sf.description : t.description];
+    return [pathColor(e), sf ? `${t.label}: ${sf.label.toLowerCase()}` : t.label, tr('путь'), sf ? sf.description : t.description];
   }
-  return ['#ffd84a', 'Заметка', '', 'Свободный текст для ИИ и команды'];
+  return ['#ffd84a', tr('Заметка'), '', tr('Свободный текст для ИИ и команды')];
 }
 
 function fieldHtml(s, i, e) {
   if (s.when && !s.when(e)) return '';
   if (s.row) return `<div class="row3">${s.row.map(([f, l, step]) =>
-    `<label>${l}<input type="number" step="${step}" data-f="${f}" data-t="num"></label>`).join('')}</div>`;
-  const ph = s.ph ? ` placeholder="${esc(s.ph)}"` : '';
+    `<label>${tr(l)}<input type="number" step="${step}" data-f="${f}" data-t="num"></label>`).join('')}</div>`;
+  const ph = s.ph ? ` placeholder="${esc(tr(s.ph))}"` : '';
   const attrs = `data-f="${s.f}" data-t="${s.t}"`;
+  s = { ...s, l: tr(s.l ?? '') };
   switch (s.t) {
     case 'info': return `<div class="info" data-info="${i}"></div>`;
     case 'text': return `<label>${s.l}<textarea ${attrs} rows="${s.rows ?? 4}"${ph}></textarea></label>`;
@@ -2134,16 +2161,16 @@ function fieldHtml(s, i, e) {
     case 'group': return `<label>${s.l}<select ${attrs}>${groupOptions()}</select></label>`;
     case 'attach': {
       const opts = [...allIds()].filter((id) => id !== selectedId && findEnt(id).type !== 'note').sort();
-      return `<label>${s.l}<select ${attrs}><option value="">— ни к чему —</option>${opts.map((id) => `<option value="${esc(id)}">${esc(id)}</option>`).join('')}</select></label>`;
+      return `<label>${s.l}<select ${attrs}><option value="">${tr('— ни к чему —')}</option>${opts.map((id) => `<option value="${esc(id)}">${esc(id)}</option>`).join('')}</select></label>`;
     }
     default: return `<label>${s.l}<input ${attrs}${ph} spellcheck="false"></label>`;
   }
 }
 
 function groupOptions(withKeep = false) {
-  return (withKeep ? '<option value="__keep">— не менять —</option>' : '') + '<option value="">— без группы —</option>' +
+  return (withKeep ? `<option value="__keep">${tr('— не менять —')}</option>` : '') + `<option value="">${tr('— без группы —')}</option>` +
     world.groups.map((g) => `<option value="${esc(g.id)}">${esc(g.name)}</option>`).join('') +
-    '<option value="__new">＋ Новая группа…</option>';
+    `<option value="__new">${tr('＋ Новая группа…')}</option>`;
 }
 
 /** Инспектор для нескольких выбранных: состав и групповые операции. */
@@ -2151,22 +2178,22 @@ function renderMultiInspector(body) {
   const ents = selectedEnts();
   const byType = {};
   for (const f of ents) byType[f.type] = (byType[f.type] ?? 0) + 1;
-  const parts = Object.entries(byType).map(([t, n]) => `${TYPE_LABEL[t].toLowerCase()}: ${n}`).join(', ');
+  const parts = Object.entries(byType).map(([t, n]) => `${tr(TYPE_LABEL[t]).toLowerCase()}: ${n}`).join(', ');
   const locked = ents.filter((f) => isLocked(f.e.id)).length;
   const gids = new Set(ents.map((f) => f.e.group ?? ''));
   body.className = '';
   body.dataset.id = '__multi';
   body.innerHTML = `
-    <div class="insp-head"><span class="swatch" style="background:#ffd84a"></span>Выбрано: ${ents.length}</div>
-    <div class="hint insp-desc">${esc(parts)}${locked ? ` · заблокировано: ${locked}` : ''}</div>
-    <label>Группа<select id="multi-group">${groupOptions(gids.size > 1)}</select></label>
-    <div class="hint">Тяни любой выбранный элемент — сдвинется всё выделение. Q/E — поворот объектов, End — на землю.</div>
+    <div class="insp-head"><span class="swatch" style="background:#ffd84a"></span>${tr('Выбрано: {n}', { n: ents.length })}</div>
+    <div class="hint insp-desc">${esc(parts)}${locked ? tr(' · заблокировано: {n}', { n: locked }) : ''}</div>
+    <label>${tr('Группа')}<select id="multi-group">${groupOptions(gids.size > 1)}</select></label>
+    <div class="hint">${tr('Тяни любой выбранный элемент — сдвинется всё выделение. Q/E — поворот объектов, End — на землю.')}</div>
     <div class="btns">
-      <button data-act="focus" title="F">Показать</button>
-      <button data-act="group-new" title="Создать группу из выбранного">В новую группу</button>
-      <button data-act="ground" title="End">На землю</button>
-      <button data-act="dup" title="Ctrl+D">Дублировать</button>
-      <button data-act="del" class="danger" title="Del">Удалить</button>
+      <button data-act="focus" title="F">${tr('Показать')}</button>
+      <button data-act="group-new" title="${tr('Создать группу из выбранного')}">${tr('В новую группу')}</button>
+      <button data-act="ground" title="End">${tr('На землю')}</button>
+      <button data-act="dup" title="Ctrl+D">${tr('Дублировать')}</button>
+      <button data-act="del" class="danger" title="Del">${tr('Удалить')}</button>
     </div>
     <div class="multi-list">${ents.map((f) => `<span class="chip" data-id="${esc(f.e.id)}">${esc(f.e.id)}</span>`).join('')}</div>`;
   const sel = $('#multi-group');
@@ -2176,7 +2203,7 @@ function renderMultiInspector(body) {
     if (gid === '__keep') return;
     history.record();
     if (gid === '__new') {
-      const name = prompt('Название новой группы:', 'Новая группа');
+      const name = prompt(tr('Название новой группы:'), tr('Новая группа'));
       if (name == null) { history.discard(); renderInspector(); return; }
       gid = createGroup(name).id;
     }
@@ -2191,24 +2218,24 @@ function renderInspector() {
   const body = $('#inspector-body');
   if (isMulti()) { renderMultiInspector(body); return; }
   const f = findEnt(selectedId);
-  if (!f) { body.className = 'empty'; body.textContent = 'Ничего не выбрано'; delete body.dataset.id; return; }
+  if (!f) { body.className = 'empty'; body.textContent = tr('Ничего не выбрано'); delete body.dataset.id; return; }
   const [color, label, sub, desc] = headOf(f);
   const btns = [
-    f.type === 'object' || f.type === 'note' ? '<button data-act="ground" title="End">На землю</button>' : '',
-    '<button data-act="focus" title="F">Показать</button>',
+    f.type === 'object' || f.type === 'note' ? `<button data-act="ground" title="End">${tr('На землю')}</button>` : '',
+    `<button data-act="focus" title="F">${tr('Показать')}</button>`,
     f.type === 'path' && ['road', 'river'].includes(f.e.kind)
-      ? `<button data-act="carve" title="${f.e.kind === 'river' ? 'Вырыть русло: уровень воды не растёт по течению, плавные берега' : 'Выровнять рельеф под дорогой: ровное полотно, уклон не круче нормы покрытия, плавные откосы'}">Врезать в рельеф</button>` : '',
-    f.type !== 'note' ? '<button data-act="dup" title="Ctrl+D">Дублировать</button>' : '',
-    '<button data-act="del" class="danger" title="Del">Удалить</button>',
+      ? `<button data-act="carve" title="${f.e.kind === 'river' ? tr('Вырыть русло: уровень воды не растёт по течению, плавные берега') : tr('Выровнять рельеф под дорогой: ровное полотно, уклон не круче нормы покрытия, плавные откосы')}">${tr('Врезать в рельеф')}</button>` : '',
+    f.type !== 'note' ? `<button data-act="dup" title="Ctrl+D">${tr('Дублировать')}</button>` : '',
+    `<button data-act="del" class="danger" title="Del">${tr('Удалить')}</button>`,
   ].join('');
   body.className = '';
   body.dataset.id = f.e.id;
   body.innerHTML = `
     <div class="insp-head"><span class="swatch" style="background:${color}"></span>${esc(label)}
-      <span class="muted">· ${esc(sub || TYPE_LABEL[f.type])}</span></div>
+      <span class="muted">· ${esc(sub || tr(TYPE_LABEL[f.type]))}</span></div>
     ${desc ? `<div class="hint insp-desc">${esc(desc)}</div>` : ''}
     ${SPECS[f.type].map((s, i) => fieldHtml(s, i, f.e)).join('')}
-    ${DRAW_TOOLS.includes(f.type) ? '<div class="hint">Тяни линию/зону — двигается целиком; тяни белые точки — вершины; серая точка-середина добавляет вершину; Del удаляет выбранную вершину.</div>' : ''}
+    ${DRAW_TOOLS.includes(f.type) ? `<div class="hint">${tr('Тяни линию/зону — двигается целиком; тяни белые точки — вершины; серая точка-середина добавляет вершину; Del удаляет выбранную вершину.')}</div>` : ''}
     <div class="btns">${btns}</div>`;
   refreshInspectorValues();
 }
@@ -2248,7 +2275,7 @@ $('#inspector-body').addEventListener('change', (ev) => {
     let gid = el.value;
     history.record();
     if (gid === '__new') {
-      const name = prompt('Название новой группы:', 'Новая группа');
+      const name = prompt(tr('Название новой группы:'), tr('Новая группа'));
       if (name == null) { history.discard(); refreshInspectorValues(); return; }
       gid = createGroup(name).id;
     }
@@ -2263,7 +2290,7 @@ $('#inspector-body').addEventListener('change', (ev) => {
   if (t === 'points') {
     pts = el.value.split('\n').map((l) => l.trim()).filter(Boolean).map((l) => l.split(/[\s,;]+/).map(Number))
       .filter((p) => p.length >= 2 && Number.isFinite(p[0]) && Number.isFinite(p[1])).map((p) => [r2(p[0]), r2(p[1])]);
-    if (pts.length < minPts(type)) { toast(`Нужно минимум ${minPts(type)} точки в формате «x, z»`, true); refreshInspectorValues(); return; }
+    if (pts.length < minPts(type)) { toast(tr('Нужно минимум {n} точки в формате «x, z»', { n: minPts(type) }), true); refreshInspectorValues(); return; }
   }
   let num = null;
   if (t === 'num') {
@@ -2319,25 +2346,25 @@ function carveSelected() {
   if (f?.type !== 'path' || !['road', 'river'].includes(f.e.kind) || f.e.points.length < 2) return;
   history.record();
   const r = carvePath(world.terrain, f.e);
-  if (!r.changed) { history.discard(); toast('Рельеф под путём уже ровный — менять нечего'); return; }
+  if (!r.changed) { history.discard(); toast(tr('Рельеф под путём уже ровный — менять нечего')); return; }
   f.e.carved = true;
   world.terrain.refreshAll();
   rebuildDraped();
   renderInspector();
   markDirty();
   toast(f.e.kind === 'river'
-    ? `Русло реки врезано (${r.changed} точек рельефа). Ctrl+Z — отменить.`
-    : `Дорога врезана в рельеф (${r.changed} точек), макс. уклон теперь ${Math.round(r.grade * 100)}%. Ctrl+Z — отменить.`, false, true);
+    ? tr('Русло реки врезано ({n} точек рельефа). Ctrl+Z — отменить.', { n: r.changed })
+    : tr('Дорога врезана в рельеф ({n} точек), макс. уклон теперь {g}%. Ctrl+Z — отменить.', { n: r.changed, g: Math.round(r.grade * 100) }), false, true);
 }
 
 /** Уклон дороги по текущему рельефу — для инспектора. */
 function gradeInfo(e) {
   if (e.points.length < 2) return '';
-  if (e.kind === 'river') return e.carved ? 'Русло врезано в рельеф' : 'Русло не врезано — кнопка «Врезать в рельеф» ниже';
+  if (e.kind === 'river') return e.carved ? tr('Русло врезано в рельеф') : tr('Русло не врезано — кнопка «Врезать в рельеф» ниже');
   const g = maxGrade(world.terrain, e.points, e.closed), lim = gradeLimit(e);
   const pct = Math.round(g * 100), limPct = Math.round(lim * 100);
-  return `Макс. уклон по рельефу ${pct}%` + (g > lim + 0.005 ? ` — круче нормы ${limPct}% для этого покрытия` : ` (норма до ${limPct}%)`) +
-    (e.carved ? ' · врезана' : '');
+  return tr('Макс. уклон по рельефу {g}%', { g: pct }) + (g > lim + 0.005 ? tr(' — круче нормы {lim}% для этого покрытия', { lim: limPct }) : tr(' (норма до {lim}%)', { lim: limPct })) +
+    (e.carved ? tr(' · врезана') : '');
 }
 
 let toastTimer = null;
@@ -2391,10 +2418,10 @@ function updateEdgeButtons() {
     o.visible = !stroke && !draft && can && d < 1;
     if (!o.visible) continue;
     o.position.set(x, T.heightAt(x, z) + 2, -z);
-    const label = `＋${state.extendStep} м ${EDGE_ARROW[dir]}`;
+    const label = `＋${tr('{n} м', { n: state.extendStep })} ${EDGE_ARROW[dir]}`;
     if (o.element.textContent !== label) {
       o.element.textContent = label;
-      o.element.title = `Продлить карту на ${state.extendStep} м на ${DIR_LABEL[dir]} (рельеф края продолжится, объекты не сдвинутся)`;
+      o.element.title = tr('Продлить карту на {n} м на {dir} (рельеф края продолжится, объекты не сдвинутся)', { n: state.extendStep, dir: tr(DIR_LABEL[dir]) });
     }
   }
 }
@@ -2602,7 +2629,7 @@ function boot() {
     setWorld(w ?? io.emptyWorld());
   } catch (e) {
     // Не оставляем пустой экран: показываем ошибку и стартуем с чистым миром.
-    showError(`Не удалось загрузить мир${w ? ' из автосохранения' : ''}: ${e.stack ?? e}`);
+    showError(`${w ? tr('Не удалось загрузить мир из автосохранения:') : tr('Не удалось загрузить мир:')} ${e.stack ?? e}`);
     if (world) { scene.remove(world.terrain.mesh); world = null; }
     setWorld(io.emptyWorld());
   }
@@ -2612,10 +2639,10 @@ function boot() {
     setTopView(true);
     frameWorld();
     $('#btn-view').disabled = true;
-    $('#btn-view').title = `3D недоступен: ${mode2dReason}`;
+    $('#btn-view').title = tr('3D недоступен: {reason}', { reason: mode2dReason });
     document.body.classList.add('mode-2d');
-    toast(`2D-режим: ${mode2dReason}. Вид сверху, все инструменты работают.`, false, true);
-  } else if (w) toast(`Восстановлен автосейв «${w.name}»`);
+    toast(tr('2D-режим: {reason}. Вид сверху, все инструменты работают.', { reason: mode2dReason }), false, true);
+  } else if (w) toast(tr('Восстановлен автосейв «{name}»', { name: w.name }));
   loop();
 }
 

@@ -32,6 +32,8 @@ jobs:
         run: python tests/check_schemas.py
       - name: Офлайн-кэш (sw.js) знает все файлы редактора
         run: python tests/check_pwa.py
+      - name: Перевод интерфейса полный (js/locales/en.js)
+        run: python tests/check_i18n.py
       - name: tests/ui-smoke.html пересобран после правок index.html
         run: |
           bash tests/mk_smoke.sh

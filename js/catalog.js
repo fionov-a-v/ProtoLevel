@@ -1,5 +1,7 @@
 // Словари ProtoLevel. Это «язык», на котором редактор, ИИ и импортёр Unity
 // договариваются о смысле объектов. ID пресетов и слоёв — стабильные, не переименовывать.
+// Подписи (label, description, hint) — русские исходники; перевод отдаёт localize() из i18n.js.
+import { localize, t } from './i18n.js';
 
 export const SCHEMA_VERSION = 1;
 
@@ -94,7 +96,7 @@ export function registerPrefabPreset(item) {
     id, kind: KINDS[item.kind] ? item.kind : guessKind(item.category, `${item.name} ${(item.labels ?? []).join(' ')}`),
     label: item.name || item.id, shape: 'box', size,
     color: /^#[0-9a-f]{6}$/i.test(item.color ?? '') ? item.color : hashColor(item.id),
-    description: `Префаб Unity: ${item.path}`,
+    description: t('Префаб Unity: {path}', { path: item.path }),
     prefab: item.path, guid: item.guid || undefined, category: item.category || 'Prefabs',
     preview: item.preview || null, fromCatalog: true,
   };
@@ -113,7 +115,7 @@ export function ensurePrefabPreset(obj) {
   const name = String(obj.prefab ?? obj.preset).split('/').pop().replace(/\.prefab$/i, '');
   PRESET_BY_ID[obj.preset] = {
     id: obj.preset, kind: obj.kind ?? 'prop', label: name, shape: 'box', size: [...obj.size], color: '#a0a6ae',
-    description: `Префаб Unity: ${obj.prefab ?? '?'} (нет в загруженном каталоге)`, prefab: obj.prefab, fromCatalog: true, missing: true,
+    description: t('Префаб Unity: {path} (нет в загруженном каталоге)', { path: obj.prefab ?? '?' }), prefab: obj.prefab, fromCatalog: true, missing: true,
   };
 }
 
@@ -164,3 +166,6 @@ export function pathColor(p) {
   if (p.kind === 'road') return (SURFACE_BY_ID[p.surface] ?? SURFACE_BY_ID.dirt).color;
   return PATH_BY_ID[p.kind]?.color ?? '#ffffff';
 }
+
+// Подписи словарей — на языке интерфейса.
+for (const list of [TERRAIN_LAYERS, Object.values(KINDS), BRUSHES, PRESETS, WALL_TYPES, ZONE_KINDS, PATH_KINDS, ROAD_SURFACES]) localize(list);

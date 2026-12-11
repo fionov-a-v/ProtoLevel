@@ -5,6 +5,7 @@ import { LineGeometry } from 'three/addons/lines/LineGeometry.js';
 import { CSS2DObject } from 'three/addons/renderers/CSS2DRenderer.js';
 import { WALL_BY_ID, ZONE_BY_ID, PATH_BY_ID, pathColor } from './catalog.js';
 import { sampleAlong, segmentsOf, labelPoint } from './geom.js';
+import { t } from './i18n.js';
 
 // Визуализация стен, зон, путей и заметок. Точки — мировые [x, z]; в Three: (x, y, -z).
 
@@ -173,7 +174,7 @@ export function buildNote(n, anchor) {
   el.dataset.id = n.id;
   el.innerHTML = `<b></b><span></span>`;
   el.querySelector('b').textContent = n.id;
-  el.querySelector('span').textContent = n.text || '(пустая заметка)';
+  el.querySelector('span').textContent = n.text || t('(пустая заметка)');
   const card = new CSS2DObject(el);
   card.center.set(0.5, 1);
   card.position.set(0, 3, 0);

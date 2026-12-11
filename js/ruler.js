@@ -1,10 +1,11 @@
 import * as THREE from 'three';
 import { CSS2DObject } from 'three/addons/renderers/CSS2DRenderer.js';
+import { t as tr, tn } from './i18n.js';
 
 // Линейка (инструмент M): ломаная по земле. На каждом отрезке — длина, азимут, перепад высот и уклон;
 // в вершинах — угол между отрезками. Ничего не сохраняет в мир.
 
-const SHORT_DIRS = ['С', 'СВ', 'В', 'ЮВ', 'Ю', 'ЮЗ', 'З', 'СЗ'];
+const SHORT_DIRS = ['С', 'СВ', 'В', 'ЮВ', 'Ю', 'ЮЗ', 'З', 'СЗ']; // i18n-key
 const DEG = 180 / Math.PI;
 const r1 = (v) => Math.round(v * 10) / 10;
 
@@ -34,7 +35,7 @@ export function measure(terrain, pts) {
     const len = Math.hypot(dx, dz);
     const dh = terrain.heightAt(b[0], b[1]) - terrain.heightAt(a[0], a[1]);
     const az = azimuth(dx, dz);
-    segs.push({ a, b, len, surf: surfaceLength(terrain, a, b), dh, grade: len > 0.01 ? dh / len : 0, az, dir: SHORT_DIRS[Math.round(az / 45) % 8] });
+    segs.push({ a, b, len, surf: surfaceLength(terrain, a, b), dh, grade: len > 0.01 ? dh / len : 0, az, dir: tr(SHORT_DIRS[Math.round(az / 45) % 8]) });
   }
   const angles = [];
   for (let i = 1; i + 1 < pts.length; i++) {
@@ -52,24 +53,23 @@ export function measure(terrain, pts) {
 }
 
 export function segText(g) {
-  let t = `${r1(g.len)} м · ${g.dir} ${Math.round(g.az)}°`;
-  if (Math.abs(g.dh) >= 0.1) t += ` · Δh ${g.dh > 0 ? '+' : ''}${r1(g.dh)} м (${Math.round(g.grade * 100)}%)`;
-  return t;
+  let s = tr('{len} м · {dir} {az}°', { len: r1(g.len), dir: g.dir, az: Math.round(g.az) });
+  if (Math.abs(g.dh) >= 0.1) s += tr(' · Δh {dh} м ({grade}%)', { dh: (g.dh > 0 ? '+' : '') + r1(g.dh), grade: Math.round(g.grade * 100) });
+  return s;
 }
 
 export function summaryText(m) {
   if (!m.segs.length) return '';
-  const parts = [`Линейка: ${r1(m.total)} м`];
-  if (m.totalSurf - m.total > 0.05) parts.push(`по земле ${r1(m.totalSurf)} м`);
+  const parts = [tr('Линейка: {len} м', { len: r1(m.total) })];
+  if (m.totalSurf - m.total > 0.05) parts.push(tr('по земле {len} м', { len: r1(m.totalSurf) }));
   if (m.segs.length === 1) {
     const g = m.segs[0];
-    parts.push(`азимут ${Math.round(g.az)}° (${g.dir})`);
-    if (Math.abs(g.dh) >= 0.05) parts.push(`перепад ${g.dh > 0 ? '+' : ''}${r1(g.dh)} м, уклон ${Math.round(g.grade * 100)}% (${r1(Math.atan(Math.abs(g.grade)) * DEG)}°)`);
+    parts.push(tr('азимут {az}° ({dir})', { az: Math.round(g.az), dir: g.dir }));
+    if (Math.abs(g.dh) >= 0.05) parts.push(tr('перепад {dh} м, уклон {grade}% ({deg}°)', { dh: (g.dh > 0 ? '+' : '') + r1(g.dh), grade: Math.round(g.grade * 100), deg: r1(Math.atan(Math.abs(g.grade)) * DEG) }));
   } else {
-    const n = m.segs.length, m10 = n % 10, m100 = n % 100;
-    parts.push(`${n} ${m10 === 1 && m100 !== 11 ? 'отрезок' : m10 >= 2 && m10 <= 4 && (m100 < 12 || m100 > 14) ? 'отрезка' : 'отрезков'}`);
+    parts.push(tn(m.segs.length, 'отрезок', 'отрезка', 'отрезков'));
     const a = m.angles.filter((x) => x != null).map((x) => `${Math.round(x)}°`);
-    if (a.length) parts.push(`углы ${a.join(', ')}`);
+    if (a.length) parts.push(tr('углы {list}', { list: a.join(', ') }));
   }
   return parts.join(' · ');
 }

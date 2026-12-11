@@ -1,4 +1,5 @@
 // Геометрия на плоскости XZ (мировые координаты: x — восток, z — север).
+import { t } from './i18n.js';
 
 export const r2 = (v) => Math.round(v * 100) / 100;
 export const r1 = (v) => Math.round(v * 10) / 10;
@@ -78,20 +79,20 @@ export function labelPoint(poly) {
   return best;
 }
 
-const DIRS = ['север', 'северо-восток', 'восток', 'юго-восток', 'юг', 'юго-запад', 'запад', 'северо-запад'];
+const DIRS = ['север', 'северо-восток', 'восток', 'юго-восток', 'юг', 'юго-запад', 'запад', 'северо-запад']; // i18n-key
 /** Название направления по углу rotY (0 = север, 90 = восток). */
-export function dirName(deg) { return DIRS[Math.round((((deg % 360) + 360) % 360) / 45) % 8]; }
+export function dirName(deg) { return t(DIRS[Math.round((((deg % 360) + 360) % 360) / 45) % 8]); }
 /** Направление вектора (dx на восток, dz на север). */
 export function vecDirName(dx, dz) { return dirName(Math.atan2(dx, dz) * 180 / Math.PI); }
 
 const SECTORS = [
-  ['юго-запад', 'юг', 'юго-восток'],
-  ['запад', 'центр', 'восток'],
-  ['северо-запад', 'север', 'северо-восток'],
+  ['юго-запад', 'юг', 'юго-восток'], // i18n-key
+  ['запад', 'центр', 'восток'], // i18n-key
+  ['северо-запад', 'север', 'северо-восток'], // i18n-key
 ];
 /** Сектор карты 3×3 для точки; b — границы террейна { minX, minZ, maxX, maxZ }. */
 export function sectorName(x, z, b) {
   const c = Math.min(2, Math.max(0, Math.floor(((x - b.minX) / (b.maxX - b.minX)) * 3)));
   const r = Math.min(2, Math.max(0, Math.floor(((z - b.minZ) / (b.maxZ - b.minZ)) * 3)));
-  return SECTORS[r][c];
+  return t(SECTORS[r][c]);
 }

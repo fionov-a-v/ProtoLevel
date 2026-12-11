@@ -1,5 +1,6 @@
 import { Terrain } from './terrain.js';
 import { normalizeScatter, scatterCount } from './scatter.js';
+import { t as tr } from './i18n.js';
 import { PRESET_BY_ID, TERRAIN_LAYERS, KINDS, SCHEMA_VERSION, WALL_TYPES, ZONE_KINDS, PATH_KINDS, WALL_BY_ID, ZONE_BY_ID, PATH_BY_ID, ROAD_SURFACES, SURFACE_BY_ID } from './catalog.js';
 
 // ---------- формат ----------
@@ -18,7 +19,7 @@ const MIGRATIONS = {};
 export function migrate(json) {
   const v = Number.isInteger(json?.version) ? json.version : 1;
   if (v > SCHEMA_VERSION) {
-    throw new Error(`Файл сохранён более новой версией ProtoLevel (формат v${v}, этот редактор понимает до v${SCHEMA_VERSION}). Обновите редактор.`);
+    throw new Error(tr('Файл сохранён более новой версией ProtoLevel (формат v{v}, этот редактор понимает до v{max}). Обновите редактор.', { v, max: SCHEMA_VERSION }));
   }
   let out = { ...json, version: v };
   for (let i = v; i < SCHEMA_VERSION; i++) out = { ...MIGRATIONS[i](out), version: i + 1 };
@@ -159,7 +160,7 @@ function normalizeUnderlay(u) {
 export const NORMALIZE = { objects: normalizeObject, walls: normalizeWall, zones: normalizeZone, paths: normalizePath, notes: normalizeNote };
 export const LAYER_KEYS = Object.keys(NORMALIZE);
 
-export function emptyWorld({ name = 'Новый мир', size = 256, sizeX = size, sizeZ = size, baseHeight = 5, maxHeight = 60 } = {}) {
+export function emptyWorld({ name = tr('Новый мир'), size = 256, sizeX = size, sizeZ = size, baseHeight = 5, maxHeight = 60 } = {}) {
   return {
     name,
     terrain: new Terrain({ sizeX, sizeZ, cell: 1, maxHeight, baseHeight }),
@@ -198,7 +199,7 @@ export function serializeProject(world) {
 }
 
 export function deserializeProject(json) {
-  if (!isFormat(json, 'project')) throw new Error('Это не проект ProtoLevel');
+  if (!isFormat(json, 'project')) throw new Error(tr('Это не проект ProtoLevel'));
   json = migrate(json);
   const tj = json.terrain;
   // Старые проекты: { size, resolution } — квадрат от (0, 0).
@@ -214,7 +215,7 @@ export function deserializeProject(json) {
   const underlay = normalizeUnderlay(json.underlay);
   if (underlay && !underlay.rect) { const b = terrain.bounds; underlay.rect = [b.minX, b.minZ, b.maxX, b.maxZ]; }
   return {
-    name: json.name ?? 'Мир',
+    name: json.name ?? tr('Мир'),
     terrain,
     ...layers,
     scatter: normalizeScatter(json.scatter),
@@ -231,8 +232,7 @@ export function buildScatterJson(world) {
   return {
     format: 'protolevel/scatter',
     version: SCHEMA_VERSION,
-    note: 'Экземпляры разброса (лес, кусты, камни). items[preset] = [[x, z, rotY, scale], ...]. ' +
-      'y — по рельефу в точке (x, z). Габарит = presets[preset].defaultSize × scale. rotY — градусы, как у объектов.',
+    note: tr('Экземпляры разброса (лес, кусты, камни). items[preset] = [[x, z, rotY, scale], ...]. y — по рельефу в точке (x, z). Габарит = presets[preset].defaultSize × scale. rotY — градусы, как у объектов.'),
     presets: Object.fromEntries(Object.keys(sc).map((id) => {
       const p = PRESET_BY_ID[id];
       return [id, { kind: p.kind, label: p.label, shape: p.shape, color: p.color, defaultSize: p.size }];
@@ -273,8 +273,7 @@ function scatterSummary(world, xs, zs, step) {
   }));
   return {
     file: 'scatter.json',
-    note: 'Растительность и камни, расставленные кистью «Разброс»: тысячи экземпляров без id. Полный список — в scatter.json. ' +
-      'map — грубая карта на сетке overview: T густой лес (≥ 0.5 дерева на 100 м²), t редкие деревья, b кусты, r камни, . пусто.',
+    note: tr('Растительность и камни, расставленные кистью «Разброс»: тысячи экземпляров без id. Полный список — в scatter.json. map — грубая карта на сетке overview: T густой лес (≥ 0.5 дерева на 100 м²), t редкие деревья, b кусты, r камни, . пусто.'),
     total,
     counts,
     map,
@@ -315,19 +314,19 @@ export function buildWorldJson(world) {
     name: world.name,
     generatedAt: new Date().toISOString(),
     conventions: {
-      units: 'метры',
-      axes: 'Как в Unity: +X = восток, +Y = вверх, +Z = север. Координаты мировые; террейн занимает прямоугольник terrain.bounds (его угол может быть в отрицательных координатах — карту расширяли на запад/юг).',
-      pos: 'Опорная точка объекта — центр его нижней грани: низ объекта стоит на высоте pos[1].',
-      rotY: 'Поворот вокруг Y в градусах = transform.eulerAngles.y в Unity. 0 — лицом на север (+Z), 90 — на восток (+X).',
-      size: 'Габарит в метрах [X ширина, Y высота, Z глубина] в локальных осях, до поворота.',
-      forward: 'Лицевая сторона (вход дома, взгляд спавна/NPC, подъём рампы и лестницы) — локальная +Z.',
-      ids: 'id стабильны и уникальны во всём мире (объекты, стены, зоны, пути, заметки) — ссылайтесь по id.',
-      walls: 'Стена — ломаная points [[x,z],...] по земле; низ повторяет рельеф, верх = рельеф + height; closed = последняя точка соединена с первой.',
-      zones: 'Зона — полигон polygon [[x,z],...] на земле (вертикально не ограничена).',
-      paths: 'Путь — ломаная points [[x,z],...] по земле; направление движения = порядок точек; width > 0 — ширина полосы (дорога, река); carved: true — рельеф под дорогой/рекой уже выровнен (врезан), у реки там русло.',
-      notes: 'Заметка — текст в точке pos [x,y,z]; attachedTo — id объекта/стены/зоны/пути, к которому она относится.',
-      groups: 'Группа — именованный набор сущностей (например, «Деревня»): у сущности поле group = id группы из groups. В Unity группа — родительский объект.',
-      prefab: 'prefab (у объекта) — путь ассета префаба в проекте Unity (из каталога префабов); импортёр ставит этот префаб. size — габарит, под который его подогнать.',
+      units: tr('метры'),
+      axes: tr('Как в Unity: +X = восток, +Y = вверх, +Z = север. Координаты мировые; террейн занимает прямоугольник terrain.bounds (его угол может быть в отрицательных координатах — карту расширяли на запад/юг).'),
+      pos: tr('Опорная точка объекта — центр его нижней грани: низ объекта стоит на высоте pos[1].'),
+      rotY: tr('Поворот вокруг Y в градусах = transform.eulerAngles.y в Unity. 0 — лицом на север (+Z), 90 — на восток (+X).'),
+      size: tr('Габарит в метрах [X ширина, Y высота, Z глубина] в локальных осях, до поворота.'),
+      forward: tr('Лицевая сторона (вход дома, взгляд спавна/NPC, подъём рампы и лестницы) — локальная +Z.'),
+      ids: tr('id стабильны и уникальны во всём мире (объекты, стены, зоны, пути, заметки) — ссылайтесь по id.'),
+      walls: tr('Стена — ломаная points [[x,z],...] по земле; низ повторяет рельеф, верх = рельеф + height; closed = последняя точка соединена с первой.'),
+      zones: tr('Зона — полигон polygon [[x,z],...] на земле (вертикально не ограничена).'),
+      paths: tr('Путь — ломаная points [[x,z],...] по земле; направление движения = порядок точек; width > 0 — ширина полосы (дорога, река); carved: true — рельеф под дорогой/рекой уже выровнен (врезан), у реки там русло.'),
+      notes: tr('Заметка — текст в точке pos [x,y,z]; attachedTo — id объекта/стены/зоны/пути, к которому она относится.'),
+      groups: tr('Группа — именованный набор сущностей (например, «Деревня»): у сущности поле group = id группы из groups. В Unity группа — родительский объект.'),
+      prefab: tr('prefab (у объекта) — путь ассета префаба в проекте Unity (из каталога префабов); импортёр ставит этот префаб. size — габарит, под который его подогнать.'),
     },
     terrain: {
       bounds: { minX: b.minX, minZ: b.minZ, maxX: b.maxX, maxZ: b.maxZ },
@@ -337,20 +336,23 @@ export function buildWorldJson(world) {
       resolution: [t.resX, t.resZ],
       heightmap: {
         file: 'terrain_height.raw',
-        format: `RAW 16-bit unsigned little-endian, ${t.resX} столбцов × ${t.resZ} строк, шаг ${t.cell} м. Высота_м = значение / 65535 * ${t.maxHeight}. ` +
-          `Первая строка — южный край (z = ${b.minZ}), внутри строки x растёт на восток от x = ${b.minX}.`,
+        format: tr('RAW 16-bit unsigned little-endian, {rx} столбцов × {rz} строк, шаг {cell} м. Высота_м = значение / 65535 * {max}. Первая строка — южный край (z = {z0}), внутри строки x растёт на восток от x = {x0}.', {
+          rx: t.resX, rz: t.resZ, cell: t.cell, max: t.maxHeight, z0: b.minZ, x0: b.minX,
+        }),
         unity: t.resX === t.resZ
-          ? `Terrain в позиции (${b.minX}, 0, ${b.minZ}); Import Raw: Depth 16 bit, Byte Order Windows, Resolution ${t.resX}, Terrain Size (${t.sizeX}, ${t.maxHeight}, ${t.sizeZ}). Если рельеф отражён по Z — Flip Vertically.`
-          : `Карта прямоугольная (${t.sizeX}×${t.sizeZ} м): одним Unity Terrain её не импортировать — нужна сетка тайлов (это делает импортёр ProtoLevel для Unity). Тайл в Unity — квадрат со стороной 2^n м, соседние тайлы делят крайнюю строку высот.`,
+          ? tr('Terrain в позиции ({x0}, 0, {z0}); Import Raw: Depth 16 bit, Byte Order Windows, Resolution {res}, Terrain Size ({sx}, {max}, {sz}). Если рельеф отражён по Z — Flip Vertically.', {
+            x0: b.minX, z0: b.minZ, res: t.resX, sx: t.sizeX, max: t.maxHeight, sz: t.sizeZ,
+          })
+          : tr('Карта прямоугольная ({sx}×{sz} м): одним Unity Terrain её не импортировать — нужна сетка тайлов (это делает импортёр ProtoLevel для Unity). Тайл в Unity — квадрат со стороной 2^n м, соседние тайлы делят крайнюю строку высот.', { sx: t.sizeX, sz: t.sizeZ }),
       },
       splatmap: {
         file: 'terrain_splat.raw',
-        format: `RAW 8-bit, тот же порядок и размер, что у heightmap (${t.resX} × ${t.resZ}); значение = index слоя из layers.`,
+        format: tr('RAW 8-bit, тот же порядок и размер, что у heightmap ({rx} × {rz}); значение = index слоя из layers.', { rx: t.resX, rz: t.resZ }),
       },
       stats: { minHeight: r1(st.min), maxHeight: r1(st.max), meanHeight: r1(st.mean) },
       layers: TERRAIN_LAYERS.map((l) => ({ index: l.index, char: l.char, id: l.id, label: l.label, color: l.color })),
       overview: {
-        note: `Грубая сетка рельефа с шагом ${r1(step)} м для понимания формы мира. Строки — с севера на юг (у каждой указан z), столбцы — значения x из xs.`,
+        note: tr('Грубая сетка рельефа с шагом {step} м для понимания формы мира. Строки — с севера на юг (у каждой указан z), столбцы — значения x из xs.', { step: r1(step) }),
         step: r1(step),
         xs,
         heights: heightRows,
@@ -362,7 +364,7 @@ export function buildWorldJson(world) {
     wallTypes: Object.fromEntries(WALL_TYPES.map((t) => [t.id, t.description])),
     zoneKinds: Object.fromEntries(ZONE_KINDS.map((t) => [t.id, t.description])),
     pathKinds: Object.fromEntries(PATH_KINDS.map((t) => [t.id, t.description])),
-    roadSurfaces: Object.fromEntries(ROAD_SURFACES.map((t) => [t.id, `${t.label}: ${t.description}, обычная ширина ${t.width} м`])),
+    roadSurfaces: Object.fromEntries(ROAD_SURFACES.map((t) => [t.id, tr('{label}: {description}, обычная ширина {width} м', t)])),
     scatter: scatterSummary(world, xs, zs, step) ?? undefined,
     groups: (world.groups ?? []).length ? world.groups.map((g) => ({
       id: g.id, name: g.name,
@@ -379,14 +381,14 @@ export function buildWorldJson(world) {
 
 /** Все слои (объекты, стены, зоны, пути, заметки) из world.json — например, отредактированного ИИ. */
 export function layersFromWorldJson(json) {
-  if (!isFormat(json, 'world')) throw new Error('Это не world.json');
+  if (!isFormat(json, 'world')) throw new Error(tr('Это не world.json'));
   json = migrate(json);
   const layers = Object.fromEntries(LAYER_KEYS.map((k) => [k, (json[k] ?? []).map(NORMALIZE[k])]));
   layers.groups = normalizeGroups(json.groups, layers);
   const seen = new Set();
   for (const k of LAYER_KEYS) {
     for (const e of layers[k]) {
-      if (!e.id || seen.has(e.id)) throw new Error(`Пустой или повторяющийся id: "${e.id}"`);
+      if (!e.id || seen.has(e.id)) throw new Error(tr('Пустой или повторяющийся id: "{id}"', { id: e.id }));
       seen.add(e.id);
     }
   }

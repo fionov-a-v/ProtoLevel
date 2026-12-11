@@ -1,4 +1,5 @@
 import { shadeTerrain, drawContours, drawEntities } from './map2d.js';
+import { t } from './i18n.js';
 
 // 2D без WebGL: «рендерер»-заглушка для Three (сцена считается, но рисуем сами на Canvas 2D),
 // кэш отмывки рельефа и миникарта.
@@ -91,7 +92,7 @@ export function drawScaleBar(ctx, kv, height) {
   ctx.fillRect(x, y - 4, 2, 8); ctx.fillRect(x + w - 2, y - 4, 2, 8);
   ctx.font = '11px system-ui, sans-serif';
   ctx.textAlign = 'left'; ctx.textBaseline = 'bottom';
-  ctx.fillText(`${m} м`, x + w + 6, y + 6);
+  ctx.fillText(t('{n} м', { n: m }), x + w + 6, y + 6);
 }
 
 /**
@@ -102,7 +103,7 @@ export class Minimap {
   constructor(parent, { onJump, maxSide = 190 }) {
     this.el = document.createElement('canvas');
     this.el.id = 'minimap';
-    this.el.title = 'Миникарта: клик или перетаскивание — перенести камеру';
+    this.el.title = t('Миникарта: клик или перетаскивание — перенести камеру');
     parent.appendChild(this.el);
     this.maxSide = maxSide;
     this.cache = document.createElement('canvas');

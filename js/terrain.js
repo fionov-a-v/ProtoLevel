@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { TERRAIN_LAYERS } from './catalog.js';
+import { t } from './i18n.js';
 
 // Мировые координаты (как в Unity): x — восток, z — север, y — вверх.
 // В Three.js север = -Z, поэтому позиция вершины = (x, h, -z).
@@ -57,7 +58,7 @@ export class Terrain {
     const n = this.resX * this.resZ;
     this.heights = o.heights ?? new Float32Array(n).fill(o.baseHeight ?? 5);
     this.splat = o.splat ?? new Uint8Array(n);
-    if (this.heights.length !== n || this.splat.length !== n) throw new Error('Размер данных рельефа не совпадает с размером карты');
+    if (this.heights.length !== n || this.splat.length !== n) throw new Error(t('Размер данных рельефа не совпадает с размером карты'));
 
     this.version = 0; // растёт при каждом изменении высот/слоёв (для кэшей 2D-вида и миникарты)
     this.gridUniform = { value: 1 };

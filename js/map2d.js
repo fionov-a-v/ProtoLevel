@@ -1,5 +1,6 @@
 import { TERRAIN_LAYERS, PRESET_BY_ID, WALL_BY_ID, ZONE_BY_ID, PATH_BY_ID, SURFACE_BY_ID, pathColor } from './catalog.js';
 import { segmentsOf, labelPoint } from './geom.js';
+import { t as tr } from './i18n.js';
 
 // Карта сверху (Canvas 2D, без WebGL): отмывка рельефа, изолинии, зоны, дороги, стены, пути,
 // объекты с подписями ID, заметки, сетка с координатами, компас, масштаб.
@@ -73,8 +74,8 @@ export function renderTopdown(world, { maxPx = 2048 } = {}) {
   ctx.fillStyle = '#fff'; ctx.font = `600 ${fs + 6}px system-ui, sans-serif`;
   ctx.fillText(world.name, lx, ly); ly += fs + 14;
   ctx.font = `${fs}px system-ui, sans-serif`; ctx.fillStyle = '#c9ced8';
-  ctx.fillText(`${SX}×${SZ} м, высоты ${st.min.toFixed(0)}–${st.max.toFixed(0)} м`, lx, ly); ly += fs + 6;
-  ctx.fillText(`изолинии через ${step} м`, lx, ly); ly += fs + 18;
+  ctx.fillText(tr('{sx}×{sz} м, высоты {min}–{max} м', { sx: SX, sz: SZ, min: st.min.toFixed(0), max: st.max.toFixed(0) }), lx, ly); ly += fs + 6;
+  ctx.fillText(tr('изолинии через {step} м', { step }), lx, ly); ly += fs + 18;
 
   // компас
   const ccx = lx + 30, ccy = ly + 30;
@@ -83,16 +84,16 @@ export function renderTopdown(world, { maxPx = 2048 } = {}) {
   ctx.fillStyle = '#ff6b5e';
   ctx.beginPath(); ctx.moveTo(ccx, ccy - 22); ctx.lineTo(ccx - 8, ccy + 6); ctx.lineTo(ccx + 8, ccy + 6); ctx.closePath(); ctx.fill();
   ctx.fillStyle = '#fff'; ctx.font = `600 ${fs}px system-ui, sans-serif`;
-  ctx.fillText('С (+Z)', ccx + 34, ccy - 22);
+  ctx.fillText(tr('С (+Z)'), ccx + 34, ccy - 22);
   ctx.font = `${fs - 1}px system-ui, sans-serif`; ctx.fillStyle = '#c9ced8';
-  ctx.fillText('В = +X', ccx + 34, ccy);
+  ctx.fillText(tr('В = +X'), ccx + 34, ccy);
   ly += 72;
 
   // масштаб
   const sb = [10, 20, 50, 100].find((v) => v * k >= 80) ?? 100;
   ctx.fillStyle = '#fff';
   ctx.fillRect(lx, ly, sb * k, 5);
-  ctx.fillText(`${sb} м`, lx, ly + 9);
+  ctx.fillText(tr('{n} м', { n: sb }), lx, ly + 9);
   ly += fs + 26;
 
   // легенда
@@ -104,7 +105,7 @@ export function renderTopdown(world, { maxPx = 2048 } = {}) {
     ly += fs + 6;
   };
   ctx.font = `600 ${fs}px system-ui, sans-serif`; ctx.fillStyle = '#fff';
-  ctx.fillText('Поверхность', lx, ly); ly += fs + 8;
+  ctx.fillText(tr('Поверхность'), lx, ly); ly += fs + 8;
   ctx.font = `${fs - 1}px system-ui, sans-serif`;
   const usedLayers = new Set(t.splat);
   for (const l of TERRAIN_LAYERS) if (usedLayers.has(l.index)) legend(l.color, `${l.char}  ${l.label} (${l.id})`);
@@ -116,21 +117,21 @@ export function renderTopdown(world, { maxPx = 2048 } = {}) {
     ctx.font = `${fs - 1}px system-ui, sans-serif`;
     for (const it of items) legend(...it);
   };
-  section('Стены', [...new Set(world.walls.map((w) => w.type))].map((id) => [WALL_BY_ID[id].color, WALL_BY_ID[id].label + ` (${id})`, 'line']));
-  section('Зоны', [...new Set(world.zones.map((z) => z.kind))].map((id) => [ZONE_BY_ID[id].color, ZONE_BY_ID[id].label + ` (${id})`]));
-  section('Пути', [...new Set(world.paths.map((p) => (p.kind === 'road' ? `road:${p.surface}` : p.kind)))].map((key) => {
+  section(tr('Стены'), [...new Set(world.walls.map((w) => w.type))].map((id) => [WALL_BY_ID[id].color, WALL_BY_ID[id].label + ` (${id})`, 'line']));
+  section(tr('Зоны'), [...new Set(world.zones.map((z) => z.kind))].map((id) => [ZONE_BY_ID[id].color, ZONE_BY_ID[id].label + ` (${id})`]));
+  section(tr('Пути'), [...new Set(world.paths.map((p) => (p.kind === 'road' ? `road:${p.surface}` : p.kind)))].map((key) => {
     const [id, surf] = key.split(':');
-    if (surf) return [SURFACE_BY_ID[surf].color, `Дорога: ${SURFACE_BY_ID[surf].label.toLowerCase()} (${surf})`, 'line'];
+    if (surf) return [SURFACE_BY_ID[surf].color, tr('Дорога: {s} ({id})', { s: SURFACE_BY_ID[surf].label.toLowerCase(), id: surf }), 'line'];
     return [PATH_BY_ID[id].color, PATH_BY_ID[id].label + ` (${id})`, 'line'];
   }));
-  section('Разброс (scatter.json)', Object.entries(world.scatter ?? {}).filter(([id, l]) => PRESET_BY_ID[id] && l.length)
+  section(tr('Разброс (scatter.json)'), Object.entries(world.scatter ?? {}).filter(([id, l]) => PRESET_BY_ID[id] && l.length)
     .map(([id, l]) => [PRESET_BY_ID[id].color, `${PRESET_BY_ID[id].label} × ${l.length}`]));
   const presetsUsed = [...new Set(world.objects.map((o) => o.preset))].filter((id) => PRESET_BY_ID[id]);
-  section('Объекты', presetsUsed.slice(0, 18).map((id) => [PRESET_BY_ID[id].color, `${PRESET_BY_ID[id].label} (${id})`]));
+  section(tr('Объекты'), presetsUsed.slice(0, 18).map((id) => [PRESET_BY_ID[id].color, `${PRESET_BY_ID[id].label} (${id})`]));
   if (world.notes.length) {
     ly += 8;
     ctx.font = `600 ${fs}px system-ui, sans-serif`; ctx.fillStyle = '#fff';
-    ctx.fillText('Заметки', lx, ly); ly += fs + 8;
+    ctx.fillText(tr('Заметки'), lx, ly); ly += fs + 8;
     ctx.font = `${fs - 1}px system-ui, sans-serif`;
     for (const n of world.notes) {
       if (ly > cv.height - fs * 3) break;

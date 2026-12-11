@@ -5,6 +5,11 @@
 
 [![CI](https://github.com/fionov-a-v/ProtoLevel/actions/workflows/ci.yml/badge.svg)](https://github.com/fionov-a-v/ProtoLevel/actions/workflows/ci.yml)
 
+> **English.** ProtoLevel is a lightweight in-browser editor for sketching game levels: terrain, objects, walls, zones,
+> paths and notes. It exports a meaningful `world.json` plus `brief.md` that AI assistants understand, and a Unity package
+> imports the export in one click. The interface is available in English and Russian (switcher in the top bar;
+> by default it follows the browser language). Try it: https://fionov-a-v.github.io/ProtoLevel/
+
 **Попробовать без установки:** https://fionov-a-v.github.io/ProtoLevel/ — редактор можно установить как приложение
 (значок установки в адресной строке), после первого открытия он работает без интернета.
 
@@ -31,6 +36,7 @@ python3 serve.py
 - **В браузере:** запустите `python3 serve.py` и откройте http://127.0.0.1:5173/tests/unit.html.
 - **В Node 22+:** `npm test` (зависимостей нет, `npm install` не нужен).
 - **Схемы:** `python3 tests/check_schemas.py` (нужен `pip install jsonschema`).
+- **Перевод:** `python3 tests/check_i18n.py` — каждая русская строка в `js/` обёрнута в `t()` и есть в `js/locales/en.js`.
 
 Те же проверки запускает CI на каждый push и pull request. После правок `index.html` пересоберите
 тестовую страницу без WebGL: `bash tests/mk_smoke.sh`.
@@ -70,6 +76,8 @@ python3 serve.py
 - **Копировать для ИИ:** brief.md + world.json в буфер, чтобы вставить в чат.
 - **Карта 2D:** просмотр topdown.png прямо в редакторе.
 - **Импорт `world.json` обратно:** ИИ может изменить мир, а вы откроете результат в редакторе.
+- **Русский и английский интерфейс:** переключатель в верхней панели; brief.md, README экспорта и пояснения в world.json
+  пишутся на языке интерфейса (ключи и id в данных от языка не зависят).
 
 Формат описан в [docs/WORLD_FORMAT.md](docs/WORLD_FORMAT.md), машиночитаемая схема — [schemas/world.schema.json](schemas/world.schema.json).
 
@@ -101,9 +109,11 @@ js/objects.js     блокаут-модели пресетов, трансфор
 js/io.js          проект, world.json, RAW
 js/history.js     undo/redo
 js/main.js        приложение: ввод, камеры, панели
+js/i18n.js        перевод интерфейса: t(), tn(), язык по браузеру, переключатель
+js/locales/en.js  английский словарь (ключ — русская фраза из кода)
 tests/unit/        юнит-тесты (geom, рельеф и врезка, io, brief, zip, история, схема); tests/unit.html — запуск в браузере
 tests/run-node.mjs   запуск юнит-тестов в Node (npm test)
-tests/check_*.py     проверки схем и офлайн-кэша для CI
+tests/check_*.py     проверки схем, офлайн-кэша и полноты перевода для CI
 tests/ui-smoke.html  тот же редактор с заглушкой рендерера — для проверки 3D-ветки кода там, где нет WebGL
 tests/mk_smoke.sh    пересобирает ui-smoke.html из index.html (запускать после правок index.html)
 unity/com.protolevel.importer/  пакет Unity: импорт экспорта .zip в сцену

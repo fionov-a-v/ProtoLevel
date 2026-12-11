@@ -10,7 +10,7 @@ block = re.search(r'const PRECACHE = \[(.*?)\];', sw, re.S)
 listed = set(re.findall(r"'([^']+)'", block.group(1))) if block else set()
 
 needed = {'index.html', 'manifest.webmanifest'}
-for pattern in ('css/*.css', 'js/*.js', 'vendor/**/*.js', 'icons/*'):
+for pattern in ('css/*.css', 'js/*.js', 'js/locales/*.js', 'vendor/**/*.js', 'icons/*'):
     needed |= {p.relative_to(ROOT).as_posix() for p in ROOT.glob(pattern) if p.is_file()}
 
 missing = sorted(needed - listed)
