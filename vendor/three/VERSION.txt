@@ -1,0 +1,3 @@
+three.js r170 (npm three@0.170.0), только нужные редактору файлы.
+Источник: https://registry.npmjs.org/three/-/three-0.170.0.tgz (sha1 6087f97aab79e9e9312f9c89fcef6808642dfbb7).
+Лицензия MIT — см. LICENSE в этой папке.

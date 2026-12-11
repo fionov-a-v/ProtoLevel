@@ -1,0 +1,6 @@
+{
+  "name": "ProtoLevel.Runtime",
+  "rootNamespace": "ProtoLevel",
+  "references": [],
+  "autoReferenced": true
+}

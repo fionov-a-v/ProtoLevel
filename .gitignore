@@ -1,0 +1,22 @@
+# ОС и редакторы
+.DS_Store
+Thumbs.db
+*.swp
+.vscode/
+.idea/
+
+# Python
+__pycache__/
+
+# Результаты работы редактора
+*_export.zip
+
+# Unity: служебные папки, если пакет открыт в проекте рядом
+unity/**/Library/
+unity/**/Temp/
+
+# Внутренние документы: план развития, задачи, заметки — не публикуются
+internal/
+
+# Локальная настройка Claude Code
+.claude/

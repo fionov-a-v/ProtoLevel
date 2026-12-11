@@ -1,0 +1,253 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>ProtoLevel — эскизы игровых миров</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="css/app.css">
+<script type="importmap">
+{
+  "imports": {
+    "three": "./vendor/three/build/three.module.min.js",
+    "three/addons/": "./vendor/three/examples/jsm/"
+  }
+}
+</script>
+</head>
+<body>
+<div id="app">
+  <header id="topbar">
+    <div class="brand">ProtoLevel</div>
+    <input id="world-name" class="name-input" title="Название мира" spellcheck="false">
+    <div class="group">
+      <button data-cmd="new" title="Новый мир">Новый</button>
+      <button data-cmd="open" title="Открыть проект (.protolevel.json) или world.json (заменит объекты)">Открыть</button>
+      <button data-cmd="save" title="Сохранить проект (Ctrl+S)">Сохранить</button>
+    </div>
+    <div class="group">
+      <button data-cmd="export-zip" class="accent" title="ZIP: brief.md, world.json, topdown.png, terrain_height.raw">Экспорт .zip</button>
+      <button data-cmd="copy-ai" title="Скопировать brief.md + world.json в буфер — для вставки в чат с ИИ">Копировать для ИИ</button>
+      <button data-cmd="map" title="Карта сверху (topdown.png)">Карта 2D</button>
+    </div>
+    <div class="group">
+      <button data-cmd="undo" title="Отменить (Ctrl+Z)">↶</button>
+      <button data-cmd="redo" title="Повторить (Ctrl+Shift+Z / Ctrl+Y)">↷</button>
+    </div>
+    <div class="group">
+      <button data-cmd="view" id="btn-view" title="Переключить вид (T)">Вид: 3D</button>
+      <label class="chk"><input type="checkbox" id="opt-labels" checked> Подписи</label>
+      <label class="chk"><input type="checkbox" id="opt-grid" checked> Сетка</label>
+      <label class="chk"><input type="checkbox" id="opt-minimap" checked> Миникарта</label>
+    </div>
+    <div class="spacer"></div>
+    <button data-cmd="help" title="Горячие клавиши">?</button>
+  </header>
+
+  <aside id="left">
+    <section>
+      <h3>Инструмент</h3>
+      <div class="tool-row">
+        <button class="tool" data-tool="select">Выбор <kbd>V</kbd></button>
+        <button class="tool" data-tool="terrain">Рельеф <kbd>B</kbd></button>
+        <button class="tool" data-tool="wall">Стена <kbd>W</kbd></button>
+        <button class="tool" data-tool="zone">Зона <kbd>Z</kbd></button>
+        <button class="tool" data-tool="path">Путь <kbd>P</kbd></button>
+        <button class="tool" data-tool="note">Заметка <kbd>N</kbd></button>
+        <button class="tool" data-tool="scatter">Разброс <kbd>L</kbd></button>
+        <button class="tool" data-tool="ruler" title="Расстояние, азимут, перепад высот, углы">Линейка <kbd>M</kbd></button>
+      </div>
+    </section>
+
+    <section id="draw-panel" style="display:none">
+      <h3 id="draw-title"></h3>
+      <div id="draw-options" class="presets"></div>
+      <div id="draw-hint" class="hint"></div>
+    </section>
+
+    <section id="scatter-panel" class="inactive">
+      <h3>Разброс: лес, кусты, камни</h3>
+      <div id="scatter-presets" class="presets"></div>
+      <label class="slider"><span>Радиус <b id="scatter-radius-val"></b> м</span>
+        <input type="range" id="scatter-radius" min="2" max="80" step="1"></label>
+      <label class="slider" title="Сколько экземпляров на 100 м² (1 — дерево на каждые 10×10 м)"><span>Плотность <b id="scatter-density-val">1</b> на 100 м²</span>
+        <input type="range" id="scatter-density" min="0.1" max="5" step="0.1" value="1"></label>
+      <label class="slider"><span>Разброс размера ±<b id="scatter-var-val">25</b>%</span>
+        <input type="range" id="scatter-var" min="0" max="50" step="5" value="25"></label>
+      <label class="chk"><input type="checkbox" id="scatter-avoid" checked> Не сажать на дорогах и воде</label>
+      <label class="chk"><input type="checkbox" id="scatter-slope" checked> Не сажать на кручах (&gt; 35°)</label>
+      <div id="scatter-counts" class="scatter-counts"></div>
+      <div class="hint">ЛКМ — сажать (досаживает до плотности), Shift — стирать выбранное. <kbd>[</kbd> <kbd>]</kbd> или Ctrl+колесо — радиус.</div>
+    </section>
+
+    <section id="terrain-panel">
+      <h3>Кисть рельефа</h3>
+      <div class="brush-grid" id="brushes"></div>
+      <label class="slider"><span>Радиус <b id="radius-val"></b> м</span>
+        <input type="range" id="brush-radius" min="1" max="60" step="0.5"></label>
+      <label class="slider"><span>Сила <b id="strength-val"></b></span>
+        <input type="range" id="brush-strength" min="0.02" max="1" step="0.01"></label>
+      <div id="flatten-opts" class="sub">
+        <label class="chk"><input type="checkbox" id="flatten-fixed"> Фикс. высота</label>
+        <input type="number" id="flatten-height" step="0.5"> м
+        <div class="hint">Без галочки — высота в точке начала мазка. Alt+клик — взять высоту.</div>
+      </div>
+      <div id="paint-opts" class="sub"><div class="layers" id="layers"></div></div>
+      <div class="hint">Shift — обратное действие. <kbd>[</kbd> <kbd>]</kbd> или Ctrl+колесо — радиус.</div>
+    </section>
+
+    <section>
+      <h3>Объекты</h3>
+      <div id="palette"></div>
+      <div id="prefab-panel">
+        <div class="kind-title">Префабы Unity <span id="prefab-count" class="muted"></span></div>
+        <div class="prefab-bar">
+          <button id="catalog-load" title="protolevel_catalog.json из Unity: Tools → ProtoLevel → Export Prefab Catalog">Каталог Unity…</button>
+          <button id="catalog-clear" class="danger" title="Убрать каталог (объекты-префабы останутся)">×</button>
+        </div>
+        <input id="prefab-filter" placeholder="Поиск: имя, папка">
+        <div id="prefab-grid"></div>
+      </div>
+      <div class="hint">Выбери предмет → клик по земле. <kbd>Q</kbd>/<kbd>E</kbd> — поворот, <kbd>Esc</kbd> — закончить.</div>
+    </section>
+
+    <section>
+      <h3>Опции</h3>
+      <label class="chk"><input type="checkbox" id="opt-snap" checked> Привязка к сетке (1 м, 15°)</label>
+      <label class="chk"><input type="checkbox" id="opt-ground" checked> Прилипать к земле</label>
+    </section>
+
+    <section id="underlay-panel">
+      <h3>Подложка</h3>
+      <div class="info" id="underlay-name">Нет подложки</div>
+      <button id="underlay-load" title="PNG или JPG: план, скетч, скриншот карты. Ложится на рельеф и в вид сверху.">Загрузить картинку…</button>
+      <div id="underlay-opts" style="display:none">
+        <label class="chk"><input type="checkbox" id="underlay-visible" checked> Показать</label>
+        <label class="slider"><span>Непрозрачность <b id="underlay-opacity-val">60</b>%</span>
+          <input type="range" id="underlay-opacity" min="0.05" max="1" step="0.05" value="0.6"></label>
+        <div class="urect">
+          <label>X запад<input type="number" data-urect="0" step="1"></label>
+          <label>X восток<input type="number" data-urect="2" step="1"></label>
+          <label>Z юг<input type="number" data-urect="1" step="1"></label>
+          <label>Z север<input type="number" data-urect="3" step="1"></label>
+        </div>
+        <div class="btns"><button id="underlay-fit" title="Растянуть картинку по текущим границам карты">По границам карты</button>
+          <button id="underlay-remove" class="danger">Убрать</button></div>
+        <div class="hint">Подложка хранится в проекте, в экспорт для ИИ и Unity не попадает.</div>
+      </div>
+      <input type="file" id="underlay-file" accept="image/png,image/jpeg,image/webp,image/gif" hidden>
+    </section>
+
+    <section>
+      <h3>Размер карты</h3>
+      <div class="info" id="map-size-info"></div>
+      <div class="size-row">
+        <label for="opt-extend-step">Шаг расширения</label>
+        <select id="opt-extend-step">
+          <option value="32">32 м</option>
+          <option value="64">64 м</option>
+          <option value="128" selected>128 м</option>
+          <option value="256">256 м</option>
+        </select>
+      </div>
+      <div class="extend-grid">
+        <button data-extend="north" title="Продлить на север (+Z)">↑ С</button>
+        <button data-extend="west" title="Продлить на запад (−X)">← З</button>
+        <button data-extend="east" title="Продлить на восток (+X)">В →</button>
+        <button data-extend="south" title="Продлить на юг (−Z)">↓ Ю</button>
+      </div>
+      <div class="hint">Подойди камерой к краю карты — там появится кнопка «＋». Объекты остаются на своих координатах.</div>
+    </section>
+  </aside>
+
+  <main id="viewport">
+    <div id="hud">
+      <div id="compass" title="Север (+Z в Unity)"><div class="needle">▲</div><div class="n">С</div></div>
+      <div id="mode-hint"></div>
+    </div>
+  </main>
+
+  <aside id="right">
+    <section id="groups-section">
+      <h3>Группы <button id="group-new" class="mini" title="Создать группу из выбранных элементов">＋ Из выбранного</button></h3>
+      <div id="group-list"></div>
+    </section>
+    <section class="scene-section">
+      <h3>Сцена <span id="obj-count" class="muted"></span></h3>
+      <input id="scene-filter" placeholder="Фильтр: ID, тег, заметка">
+      <div id="scene-list"></div>
+    </section>
+    <section id="inspector">
+      <h3>Свойства</h3>
+      <div id="inspector-body" class="empty">Ничего не выбрано</div>
+    </section>
+  </aside>
+
+  <footer id="status"><span id="status-pos">—</span><span id="status-ruler"></span><span id="status-msg"></span></footer>
+</div>
+
+<dialog id="dlg-new">
+  <form method="dialog">
+    <h2>Новый мир</h2>
+    <label>Название <input name="name" value="Новый мир" required></label>
+    <label>Размер
+      <select name="size">
+        <option value="64">64 × 64 м (маленький старт, расширяй по ходу)</option>
+        <option value="128">128 × 128 м (арена)</option>
+        <option value="256" selected>256 × 256 м (локация)</option>
+        <option value="512">512 × 512 м (большая карта)</option>
+      </select>
+    </label>
+    <label>Базовая высота, м <input name="base" type="number" value="5" step="0.5" min="0"></label>
+    <label>Макс. высота рельефа, м <input name="max" type="number" value="60" step="1" min="5"></label>
+    <p class="hint">Текущий мир будет заменён (сохраните его, если нужно).</p>
+    <menu><button value="cancel" formnovalidate>Отмена</button><button value="ok" class="accent">Создать</button></menu>
+  </form>
+</dialog>
+
+<dialog id="dlg-help">
+  <form method="dialog">
+    <h2>Управление</h2>
+    <table class="keys">
+      <tr><td>ПКМ-перетаскивание</td><td>вращать камеру</td></tr>
+      <tr><td>СКМ / Shift+ПКМ</td><td>панорама</td></tr>
+      <tr><td>Колесо</td><td>зум</td></tr>
+      <tr><td><kbd>T</kbd></td><td>вид 3D ↔ сверху</td></tr>
+      <tr><td><kbd>V</kbd> / <kbd>B</kbd></td><td>выбор / рельеф</td></tr>
+      <tr><td><kbd>W</kbd> <kbd>Z</kbd> <kbd>P</kbd> <kbd>N</kbd></td><td>стена / зона / путь / заметка</td></tr>
+      <tr><td><kbd>L</kbd></td><td>разброс: лес, кусты, камни (Shift — стирать)</td></tr>
+      <tr><td><kbd>M</kbd></td><td>линейка: клики — точки, двойной клик — закончить, Esc — сбросить</td></tr>
+      <tr><td>Shift+перетаскивание</td><td>выбрать рамкой (добавляет к выбору)</td></tr>
+      <tr><td>Shift/Ctrl+клик</td><td>добавить/убрать из выбора</td></tr>
+      <tr><td>Ctrl+A</td><td>выбрать всё видимое</td></tr>
+      <tr><td>Двойной клик / Enter</td><td>завершить стену, зону, путь</td></tr>
+      <tr><td>Backspace (при рисовании)</td><td>убрать последнюю точку</td></tr>
+      <tr><td><kbd>1</kbd>…<kbd>6</kbd></td><td>кисти рельефа</td></tr>
+      <tr><td><kbd>[</kbd> <kbd>]</kbd></td><td>радиус кисти</td></tr>
+      <tr><td><kbd>G</kbd> <kbd>R</kbd> <kbd>S</kbd></td><td>двигать / вращать / масштаб</td></tr>
+      <tr><td><kbd>Q</kbd> <kbd>E</kbd></td><td>поворот на 15°</td></tr>
+      <tr><td><kbd>F</kbd></td><td>к выбранному объекту</td></tr>
+      <tr><td><kbd>End</kbd></td><td>опустить на землю</td></tr>
+      <tr><td><kbd>Del</kbd></td><td>удалить объект / выбранную точку</td></tr>
+      <tr><td>Ctrl+D</td><td>дублировать (и несколько выбранных)</td></tr>
+      <tr><td>Миникарта</td><td>клик или перетаскивание — перенести камеру</td></tr>
+      <tr><td>Ctrl+Z / Ctrl+Shift+Z</td><td>отмена / повтор</td></tr>
+      <tr><td>Ctrl+S</td><td>сохранить проект</td></tr>
+      <tr><td><kbd>Esc</kbd></td><td>снять выбор / закончить расстановку</td></tr>
+    </table>
+    <menu><button value="ok" class="accent">Понятно</button></menu>
+  </form>
+</dialog>
+
+<dialog id="dlg-map" class="map-dialog">
+  <form method="dialog">
+    <h2>Карта сверху <span class="muted">— так её увидит ИИ в topdown.png</span></h2>
+    <div class="map-scroll"><img id="map-img" alt="Карта мира сверху"></div>
+    <menu><button id="map-download">Скачать PNG</button><button value="ok" class="accent">Закрыть</button></menu>
+  </form>
+</dialog>
+
+<input type="file" id="file-open" accept=".json,application/json" hidden>
+<input type="file" id="catalog-file" accept=".json,application/json" hidden>
+<script type="module" src="js/main.js"></script>
+</body>
+</html>

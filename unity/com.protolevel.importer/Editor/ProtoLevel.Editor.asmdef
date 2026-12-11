@@ -1,0 +1,7 @@
+{
+  "name": "ProtoLevel.Editor",
+  "rootNamespace": "ProtoLevel.Importer",
+  "references": ["ProtoLevel.Runtime"],
+  "includePlatforms": ["Editor"],
+  "autoReferenced": true
+}

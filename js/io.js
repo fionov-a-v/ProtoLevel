@@ -1,0 +1,391 @@
+import { Terrain } from './terrain.js';
+import { normalizeScatter, scatterCount } from './scatter.js';
+import { PRESET_BY_ID, TERRAIN_LAYERS, KINDS, SCHEMA_VERSION, WALL_TYPES, ZONE_KINDS, PATH_KINDS, WALL_BY_ID, ZONE_BY_ID, PATH_BY_ID, ROAD_SURFACES, SURFACE_BY_ID } from './catalog.js';
+
+// ---------- формат ----------
+/** Файл нашего формата `kind` (project | world | scatter | prefab-catalog)?
+ *  Файлы, сохранённые до переименования проекта, помечены 'worldsketch/…' — их тоже принимаем. */
+export function isFormat(json, kind) {
+  const f = json?.format;
+  return f === `protolevel/${kind}` || f === `worldsketch/${kind}`;
+}
+
+// ---------- base64 ----------
+export function bytesToBase64(bytes) {
+  let s = '';
+  const CH = 0x8000;
+  for (let i = 0; i < bytes.length; i += CH) s += String.fromCharCode.apply(null, bytes.subarray(i, i + CH));
+  return btoa(s);
+}
+export function base64ToBytes(b64) {
+  const s = atob(b64);
+  const out = new Uint8Array(s.length);
+  for (let i = 0; i < s.length; i++) out[i] = s.charCodeAt(i);
+  return out;
+}
+
+/** Высоты → 16-бит little-endian (как RAW для Unity). */
+export function heightsToU16LE(terrain) {
+  const { heights, maxHeight } = terrain;
+  const buf = new ArrayBuffer(heights.length * 2);
+  const dv = new DataView(buf);
+  const k = 65535 / maxHeight;
+  for (let i = 0; i < heights.length; i++) {
+    dv.setUint16(i * 2, Math.max(0, Math.min(65535, Math.round(heights[i] * k))), true);
+  }
+  return new Uint8Array(buf);
+}
+function u16LEToHeights(bytes, maxHeight) {
+  const dv = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const n = bytes.byteLength / 2;
+  const out = new Float32Array(n);
+  const k = maxHeight / 65535;
+  for (let i = 0; i < n; i++) out[i] = dv.getUint16(i * 2, true) * k;
+  return out;
+}
+
+// ---------- объекты ----------
+const num = (v, d = 0) => (Number.isFinite(+v) ? +v : d);
+/** Поле group (id группы), только если задано. */
+const grp = (e) => (e.group ? { group: String(e.group) } : {});
+
+/** Привести объект к каноническому виду (порядок полей важен для читаемости JSON). */
+export function normalizeObject(o) {
+  const preset = PRESET_BY_ID[o.preset];
+  const size = Array.isArray(o.size) && o.size.length === 3 ? o.size.map((v) => Math.max(0.05, num(v, 1))) : [...(preset?.size ?? [1, 1, 1])];
+  return {
+    id: String(o.id ?? '').trim(),
+    kind: o.kind ?? preset?.kind ?? 'prop',
+    preset: o.preset ?? 'block',
+    name: o.name ?? '',
+    pos: Array.isArray(o.pos) ? [num(o.pos[0]), num(o.pos[1]), num(o.pos[2])] : [0, 0, 0],
+    rotY: num(o.rotY),
+    size,
+    ...(o.prefab || preset?.prefab ? { prefab: String(o.prefab || preset.prefab) } : {}),
+    ...(o.prefabGuid || preset?.guid ? { prefabGuid: String(o.prefabGuid || preset.guid) } : {}),
+    ...grp(o),
+    tags: Array.isArray(o.tags) ? o.tags.map(String) : [],
+    note: o.note ?? '',
+  };
+}
+
+const pts2 = (a) => (Array.isArray(a) ? a.filter((p) => Array.isArray(p) && p.length >= 2).map((p) => [num(p[0]), num(p[p.length === 3 ? 2 : 1])]) : []);
+const strs = (a) => (Array.isArray(a) ? a.map(String) : []);
+
+export function normalizeWall(w) {
+  const t = WALL_BY_ID[w.type] ?? WALL_BY_ID.wall;
+  return {
+    id: String(w.id ?? '').trim(), type: t.id, name: w.name ?? '',
+    points: pts2(w.points), closed: !!w.closed,
+    height: Math.max(0.1, num(w.height, t.height)), thickness: Math.max(0.02, num(w.thickness, t.thickness)),
+    ...grp(w), tags: strs(w.tags), note: w.note ?? '',
+  };
+}
+export function normalizeZone(z) {
+  const k = ZONE_BY_ID[z.kind] ?? ZONE_BY_ID.area;
+  return {
+    id: String(z.id ?? '').trim(), kind: k.id, name: z.name ?? '',
+    polygon: pts2(z.polygon ?? z.points), ...grp(z), refs: strs(z.refs), tags: strs(z.tags), note: z.note ?? '',
+  };
+}
+export function normalizePath(p) {
+  const k = PATH_BY_ID[p.kind] ?? PATH_BY_ID.arrow;
+  const surface = k.id === 'road' ? (SURFACE_BY_ID[p.surface] ?? SURFACE_BY_ID.dirt) : null;
+  return {
+    id: String(p.id ?? '').trim(), kind: k.id, name: p.name ?? '',
+    ...(surface ? { surface: surface.id } : {}),
+    points: pts2(p.points), closed: !!p.closed, width: Math.max(0, num(p.width, surface?.width ?? k.width)),
+    ...(p.carved && (k.id === 'road' || k.id === 'river') ? { carved: true } : {}),
+    ...grp(p), refs: strs(p.refs), tags: strs(p.tags), note: p.note ?? '',
+  };
+}
+export function normalizeNote(n) {
+  return {
+    id: String(n.id ?? '').trim(), text: n.text ?? '',
+    pos: Array.isArray(n.pos) ? [num(n.pos[0]), num(n.pos[1]), num(n.pos[2])] : [0, 0, 0],
+    attachedTo: n.attachedTo || null,
+    ...grp(n),
+  };
+}
+
+/** Группы: [{ id, name, hidden, locked }]; у сущностей без существующей группы поле group снимается. */
+export function normalizeGroups(list, layers) {
+  const out = [];
+  const seen = new Set();
+  for (const g of Array.isArray(list) ? list : []) {
+    const id = String(g?.id ?? '').trim();
+    if (!id || seen.has(id)) continue;
+    seen.add(id);
+    out.push({ id, name: String(g.name ?? id), hidden: !!(g.hidden ?? g.hiddenInEditor), locked: !!g.locked });
+    // world.json перечисляет состав группы в members: сущности без своего group получают эту группу
+    if (Array.isArray(g.members)) {
+      const mem = new Set(g.members.map(String));
+      for (const k of LAYER_KEYS) for (const e of layers[k] ?? []) if (!e.group && mem.has(e.id)) e.group = id;
+    }
+  }
+  // group у сущности без описания в списке (например, world.json написан ИИ) — заводим группу с таким названием
+  for (const k of LAYER_KEYS) {
+    for (const e of layers[k] ?? []) {
+      if (e.group && !seen.has(e.group)) { seen.add(e.group); out.push({ id: e.group, name: e.group, hidden: false, locked: false }); }
+    }
+  }
+  return out;
+}
+
+function normalizeUnderlay(u) {
+  if (!u || typeof u.src !== 'string' || !u.src.startsWith('data:image/')) return null;
+  const r = Array.isArray(u.rect) && u.rect.length === 4 ? u.rect.map((v) => num(v)) : null;
+  return {
+    src: u.src, name: String(u.name ?? ''),
+    opacity: Math.min(1, Math.max(0, num(u.opacity, 0.6))), visible: u.visible !== false,
+    rect: r && r[2] > r[0] && r[3] > r[1] ? r : null,
+  };
+}
+export const NORMALIZE = { objects: normalizeObject, walls: normalizeWall, zones: normalizeZone, paths: normalizePath, notes: normalizeNote };
+export const LAYER_KEYS = Object.keys(NORMALIZE);
+
+export function emptyWorld({ name = 'Новый мир', size = 256, sizeX = size, sizeZ = size, baseHeight = 5, maxHeight = 60 } = {}) {
+  return {
+    name,
+    terrain: new Terrain({ sizeX, sizeZ, cell: 1, maxHeight, baseHeight }),
+    objects: [],
+    walls: [], zones: [], paths: [], notes: [],
+    scatter: {},
+    groups: [],
+    underlay: null,
+  };
+}
+
+// ---------- проект (полное сохранение) ----------
+export function serializeProject(world) {
+  const t = world.terrain;
+  return {
+    format: 'protolevel/project',
+    version: SCHEMA_VERSION,
+    savedAt: new Date().toISOString(),
+    name: world.name,
+    terrain: {
+      origin: [t.x0, t.z0],
+      sizeX: t.sizeX,
+      sizeZ: t.sizeZ,
+      cell: t.cell,
+      maxHeight: t.maxHeight,
+      heights: { encoding: 'u16le-base64', data: bytesToBase64(heightsToU16LE(t)) },
+      splat: { encoding: 'u8-base64', data: bytesToBase64(t.splat) },
+    },
+    objects: world.objects,
+    walls: world.walls, zones: world.zones, paths: world.paths, notes: world.notes,
+    scatter: world.scatter ?? {},
+    groups: world.groups ?? [],
+    ...(world.underlay ? { underlay: world.underlay } : {}),
+    ...(world.catalog ? { catalog: world.catalog } : {}),
+  };
+}
+
+export function deserializeProject(json) {
+  if (!isFormat(json, 'project')) throw new Error('Это не проект ProtoLevel');
+  const tj = json.terrain;
+  // Старые проекты: { size, resolution } — квадрат от (0, 0).
+  const terrain = new Terrain({
+    sizeX: tj.sizeX ?? tj.size, sizeZ: tj.sizeZ ?? tj.size,
+    x0: tj.origin?.[0] ?? 0, z0: tj.origin?.[1] ?? 0,
+    cell: tj.cell ?? (tj.resolution ? tj.size / (tj.resolution - 1) : 1),
+    maxHeight: tj.maxHeight,
+    heights: u16LEToHeights(base64ToBytes(tj.heights.data), tj.maxHeight),
+    splat: base64ToBytes(tj.splat.data),
+  });
+  const layers = Object.fromEntries(LAYER_KEYS.map((k) => [k, (json[k] ?? []).map(NORMALIZE[k])]));
+  const underlay = normalizeUnderlay(json.underlay);
+  if (underlay && !underlay.rect) { const b = terrain.bounds; underlay.rect = [b.minX, b.minZ, b.maxX, b.maxZ]; }
+  return {
+    name: json.name ?? 'Мир',
+    terrain,
+    ...layers,
+    scatter: normalizeScatter(json.scatter),
+    groups: normalizeGroups(json.groups, layers),
+    underlay,
+    catalog: json.catalog ?? null,
+  };
+}
+
+// ---------- разброс: scatter.json и сводка для world.json ----------
+/** Полный список экземпляров разброса (отдельный файл — может быть большим). */
+export function buildScatterJson(world) {
+  const sc = world.scatter ?? {};
+  return {
+    format: 'protolevel/scatter',
+    version: SCHEMA_VERSION,
+    note: 'Экземпляры разброса (лес, кусты, камни). items[preset] = [[x, z, rotY, scale], ...]. ' +
+      'y — по рельефу в точке (x, z). Габарит = presets[preset].defaultSize × scale. rotY — градусы, как у объектов.',
+    presets: Object.fromEntries(Object.keys(sc).map((id) => {
+      const p = PRESET_BY_ID[id];
+      return [id, { kind: p.kind, label: p.label, shape: p.shape, color: p.color, defaultSize: p.size }];
+    })),
+    items: sc,
+  };
+}
+
+function scatterSummary(world, xs, zs, step) {
+  const sc = world.scatter ?? {};
+  const total = scatterCount(sc);
+  if (!total) return null;
+  const counts = {};
+  for (const [id, list] of Object.entries(sc)) counts[id] = list.length;
+  // грубая карта: что растёт в каждой клетке overview
+  const cells = new Map();
+  for (const [id, list] of Object.entries(sc)) {
+    const kind = PRESET_BY_ID[id]?.kind;
+    for (const [x, z] of list) {
+      const key = `${Math.round((x - xs[0]) / step)},${Math.round((z - zs[zs.length - 1]) / step)}`;
+      const c = cells.get(key) ?? { trees: 0, bushes: 0, rocks: 0 };
+      if (kind === 'rock') c.rocks++; else if (id === 'bush') c.bushes++; else c.trees++;
+      cells.set(key, c);
+    }
+  }
+  const area = step * step;
+  const map = zs.map((z) => ({
+    z,
+    map: xs.map((x) => {
+      const c = cells.get(`${Math.round((x - xs[0]) / step)},${Math.round((z - zs[zs.length - 1]) / step)}`);
+      if (!c) return '.';
+      const dense = (c.trees * 100) / area;
+      if (c.trees && dense >= 0.5) return 'T';
+      if (c.trees) return 't';
+      if (c.bushes >= c.rocks) return 'b';
+      return 'r';
+    }).join(''),
+  }));
+  return {
+    file: 'scatter.json',
+    note: 'Растительность и камни, расставленные кистью «Разброс»: тысячи экземпляров без id. Полный список — в scatter.json. ' +
+      'map — грубая карта на сетке overview: T густой лес (≥ 0.5 дерева на 100 м²), t редкие деревья, b кусты, r камни, . пусто.',
+    total,
+    counts,
+    map,
+  };
+}
+
+// ---------- world.json для ИИ и Unity ----------
+export function buildWorldJson(world) {
+  const t = world.terrain;
+  const st = t.stats();
+  const r1 = (v) => Math.round(v * 10) / 10;
+  const b = t.bounds;
+  const span = Math.max(t.sizeX, t.sizeZ);
+  const step = [2, 4, 5, 8, 10, 16, 20, 25, 32, 40, 50, 64].find((v) => span / v <= 40) ?? Math.ceil(span / 40);
+  const xs = [];
+  for (let x = b.minX; x <= b.maxX + 1e-6; x += step) xs.push(r1(x));
+  const heightRows = [], layerRows = [], zs = [];
+  for (let z = b.maxZ; z >= b.minZ - 1e-6; z -= step) {
+    zs.push(r1(z));
+    heightRows.push({ z: r1(z), h: xs.map((x) => r1(t.heightAt(x, z))) });
+    layerRows.push({ z: r1(z), map: xs.map((x) => TERRAIN_LAYERS[t.layerAt(x, z)]?.char ?? '?').join('') });
+  }
+
+  const used = {};
+  const counts = {};
+  for (const o of world.objects) {
+    counts[o.kind] = (counts[o.kind] ?? 0) + 1;
+    const p = PRESET_BY_ID[o.preset];
+    if (p && !used[p.id]) {
+      used[p.id] = { kind: p.kind, label: p.label, shape: p.shape, color: p.color, defaultSize: p.size, description: p.description };
+      if (p.prefab) Object.assign(used[p.id], { prefab: p.prefab, ...(p.guid ? { prefabGuid: p.guid } : {}) });
+    }
+  }
+
+  return {
+    format: 'protolevel/world',
+    version: SCHEMA_VERSION,
+    name: world.name,
+    generatedAt: new Date().toISOString(),
+    conventions: {
+      units: 'метры',
+      axes: 'Как в Unity: +X = восток, +Y = вверх, +Z = север. Координаты мировые; террейн занимает прямоугольник terrain.bounds (его угол может быть в отрицательных координатах — карту расширяли на запад/юг).',
+      pos: 'Опорная точка объекта — центр его нижней грани: низ объекта стоит на высоте pos[1].',
+      rotY: 'Поворот вокруг Y в градусах = transform.eulerAngles.y в Unity. 0 — лицом на север (+Z), 90 — на восток (+X).',
+      size: 'Габарит в метрах [X ширина, Y высота, Z глубина] в локальных осях, до поворота.',
+      forward: 'Лицевая сторона (вход дома, взгляд спавна/NPC, подъём рампы и лестницы) — локальная +Z.',
+      ids: 'id стабильны и уникальны во всём мире (объекты, стены, зоны, пути, заметки) — ссылайтесь по id.',
+      walls: 'Стена — ломаная points [[x,z],...] по земле; низ повторяет рельеф, верх = рельеф + height; closed = последняя точка соединена с первой.',
+      zones: 'Зона — полигон polygon [[x,z],...] на земле (вертикально не ограничена).',
+      paths: 'Путь — ломаная points [[x,z],...] по земле; направление движения = порядок точек; width > 0 — ширина полосы (дорога, река); carved: true — рельеф под дорогой/рекой уже выровнен (врезан), у реки там русло.',
+      notes: 'Заметка — текст в точке pos [x,y,z]; attachedTo — id объекта/стены/зоны/пути, к которому она относится.',
+      groups: 'Группа — именованный набор сущностей (например, «Деревня»): у сущности поле group = id группы из groups. В Unity группа — родительский объект.',
+      prefab: 'prefab (у объекта) — путь ассета префаба в проекте Unity (из каталога префабов); импортёр ставит этот префаб. size — габарит, под который его подогнать.',
+    },
+    terrain: {
+      bounds: { minX: b.minX, minZ: b.minZ, maxX: b.maxX, maxZ: b.maxZ },
+      size: [t.sizeX, t.sizeZ],
+      heightRange: [0, t.maxHeight],
+      cell: t.cell,
+      resolution: [t.resX, t.resZ],
+      heightmap: {
+        file: 'terrain_height.raw',
+        format: `RAW 16-bit unsigned little-endian, ${t.resX} столбцов × ${t.resZ} строк, шаг ${t.cell} м. Высота_м = значение / 65535 * ${t.maxHeight}. ` +
+          `Первая строка — южный край (z = ${b.minZ}), внутри строки x растёт на восток от x = ${b.minX}.`,
+        unity: t.resX === t.resZ
+          ? `Terrain в позиции (${b.minX}, 0, ${b.minZ}); Import Raw: Depth 16 bit, Byte Order Windows, Resolution ${t.resX}, Terrain Size (${t.sizeX}, ${t.maxHeight}, ${t.sizeZ}). Если рельеф отражён по Z — Flip Vertically.`
+          : `Карта прямоугольная (${t.sizeX}×${t.sizeZ} м): одним Unity Terrain её не импортировать — нужна сетка тайлов (это делает импортёр ProtoLevel для Unity). Тайл в Unity — квадрат со стороной 2^n м, соседние тайлы делят крайнюю строку высот.`,
+      },
+      splatmap: {
+        file: 'terrain_splat.raw',
+        format: `RAW 8-bit, тот же порядок и размер, что у heightmap (${t.resX} × ${t.resZ}); значение = index слоя из layers.`,
+      },
+      stats: { minHeight: r1(st.min), maxHeight: r1(st.max), meanHeight: r1(st.mean) },
+      layers: TERRAIN_LAYERS.map((l) => ({ index: l.index, char: l.char, id: l.id, label: l.label, color: l.color })),
+      overview: {
+        note: `Грубая сетка рельефа с шагом ${r1(step)} м для понимания формы мира. Строки — с севера на юг (у каждой указан z), столбцы — значения x из xs.`,
+        step: r1(step),
+        xs,
+        heights: heightRows,
+        layerMap: layerRows,
+      },
+    },
+    kinds: Object.fromEntries(Object.entries(KINDS).map(([k, v]) => [k, v.description])),
+    presets: used,
+    wallTypes: Object.fromEntries(WALL_TYPES.map((t) => [t.id, t.description])),
+    zoneKinds: Object.fromEntries(ZONE_KINDS.map((t) => [t.id, t.description])),
+    pathKinds: Object.fromEntries(PATH_KINDS.map((t) => [t.id, t.description])),
+    roadSurfaces: Object.fromEntries(ROAD_SURFACES.map((t) => [t.id, `${t.label}: ${t.description}, обычная ширина ${t.width} м`])),
+    scatter: scatterSummary(world, xs, zs, step) ?? undefined,
+    groups: (world.groups ?? []).length ? world.groups.map((g) => ({
+      id: g.id, name: g.name,
+      members: LAYER_KEYS.flatMap((k) => world[k].filter((e) => e.group === g.id).map((e) => e.id)),
+      ...(g.hidden ? { hiddenInEditor: true } : {}),
+    })) : undefined,
+    summary: {
+      objectCount: world.objects.length, byKind: counts, scatterCount: scatterCount(world.scatter),
+      walls: world.walls.length, zones: world.zones.length, paths: world.paths.length, notes: world.notes.length,
+    },
+    ...Object.fromEntries(LAYER_KEYS.map((k) => [k, world[k].map(NORMALIZE[k])])),
+  };
+}
+
+/** Все слои (объекты, стены, зоны, пути, заметки) из world.json — например, отредактированного ИИ. */
+export function layersFromWorldJson(json) {
+  if (!isFormat(json, 'world')) throw new Error('Это не world.json');
+  const layers = Object.fromEntries(LAYER_KEYS.map((k) => [k, (json[k] ?? []).map(NORMALIZE[k])]));
+  layers.groups = normalizeGroups(json.groups, layers);
+  const seen = new Set();
+  for (const k of LAYER_KEYS) {
+    for (const e of layers[k]) {
+      if (!e.id || seen.has(e.id)) throw new Error(`Пустой или повторяющийся id: "${e.id}"`);
+      seen.add(e.id);
+    }
+  }
+  return layers;
+}
+
+// ---------- файлы ----------
+export function download(filename, data, mime = 'application/json') {
+  const blob = data instanceof Blob ? data : new Blob([data], { type: mime });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+}
+
+export const fileSlug = (name) => (name || 'world').trim().replace(/[\\/:*?"<>|\s]+/g, '_') || 'world';

@@ -1,0 +1,13 @@
+{
+  "name": "com.protolevel.importer",
+  "version": "0.2.0",
+  "displayName": "ProtoLevel Importer",
+  "description": "Импорт эскизов миров из ProtoLevel (экспорт .zip / world.json): Terrain с тайлами и слоями, дороги, объекты-заглушки или ваши префабы, стены с коллайдерами, зоны-триггеры, пути, заметки, группы, префабы из каталога; экспорт каталога префабов для редактора.",
+  "unity": "2021.3",
+  "author": {
+    "name": "Fionov A.V.",
+    "url": "https://github.com/fionov-a-v"
+  },
+  "license": "MIT",
+  "documentationUrl": "https://github.com/fionov-a-v/ProtoLevel/tree/main/unity/com.protolevel.importer"
+}
