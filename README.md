@@ -120,7 +120,9 @@ js/objects.js     blockout models of presets, transforms
 js/io.js          project, world.json, RAW
 js/history.js     undo/redo
 js/templates.js   world templates for the New world dialog
-js/main.js        the app: input, cameras, panels
+js/main.js        the app: scene, cameras, input, tools, selection, 2D mode, startup
+js/editor/        parts of the app: state.js (shared state), common.js, files.js (save/export/new world),
+                  left-panel.js, groups.js, underlay.js, prefabs.js, scene-list.js, inspector.js
 js/i18n.js        interface translation: t(), tn(), browser language, switcher
 js/locales/en.js  English dictionary (the key is the Russian phrase from the code)
 tests/unit/        unit tests (geom, terrain and carving, io, brief, zip, history, schema, translation, templates); tests/unit.html runs them in a browser

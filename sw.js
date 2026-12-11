@@ -3,7 +3,7 @@
 // без сети — копия из кэша. Регистрируется из index.html только не на localhost.
 // Новый файл редактора — добавьте в PRECACHE (это проверяет tests/check_pwa.py) и поднимите VERSION.
 
-const VERSION = 'protolevel-v3';
+const VERSION = 'protolevel-v4';
 const PRECACHE = [
   './',
   'index.html',
@@ -13,6 +13,15 @@ const PRECACHE = [
   'js/brief.js',
   'js/carve.js',
   'js/catalog.js',
+  'js/editor/common.js',
+  'js/editor/files.js',
+  'js/editor/groups.js',
+  'js/editor/inspector.js',
+  'js/editor/left-panel.js',
+  'js/editor/prefabs.js',
+  'js/editor/scene-list.js',
+  'js/editor/state.js',
+  'js/editor/underlay.js',
   'js/geom.js',
   'js/history.js',
   'js/i18n.js',

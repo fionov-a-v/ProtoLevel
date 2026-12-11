@@ -1,0 +1,285 @@
+// Правая панель: свойства выбранного элемента (инспектор).
+
+import {
+  KINDS, PATH_BY_ID, PATH_KINDS, PRESET_BY_ID, ROAD_SURFACES, SURFACE_BY_ID, WALL_BY_ID, WALL_TYPES,
+  ZONE_BY_ID, ZONE_KINDS, pathColor,
+} from '../catalog.js';
+import { polygonArea, polylineLength, r1, r2 } from '../geom.js';
+import { carvePath, gradeLimit, maxGrade } from '../carve.js';
+import { tn, t as tr } from '../i18n.js';
+import { app } from './state.js';
+import {
+  allIds, deleteSelected, dropToGround, duplicateSelected, findEnt, focusSelected, history, isMulti, markDirty,
+  rebuildDraped, rebuildVis, renameEntity, select, selectedEnts, updateGizmo, updateHandles,
+} from '../main.js';
+import { $, DRAW_TOOLS, esc, minPts, toast } from './common.js';
+import { applyGroupVisibility, createGroup, groupFromSelection, isLocked, renderGroups } from './groups.js';
+import { renderSceneList } from './scene-list.js';
+
+// ======================= Инспектор =======================
+const F = {
+  id: { f: 'id', t: 'id', l: 'ID (латиница, цифры, _)' }, // i18n-key
+  name: { f: 'name', t: 'str', l: 'Название', ph: 'Например: Дом кузнеца' }, // i18n-key
+  tags: { f: 'tags', t: 'list', l: 'Теги (через запятую)', ph: 'cover, quest_main' }, // i18n-key
+  refs: { f: 'refs', t: 'list', l: 'Связанные ID (через запятую)', ph: 'npc_01, spawn_enemy_02' }, // i18n-key
+  note: { f: 'note', t: 'text', l: 'Заметка для ИИ / дизайнера', ph: 'Что здесь происходит, как это должно выглядеть в игре' }, // i18n-key
+  group: { f: 'group', t: 'group', l: 'Группа' }, // i18n-key
+};
+const lenInfo = (e) => tr('{pts} · длина {len} м', { pts: tn(e.points.length, 'точка', 'точки', 'точек'), len: r1(polylineLength(e.points, e.closed)) });
+const SPECS = {
+  object: [F.id, F.name, F.group,
+    { row: [['pos.0', 'X (восток)', 0.5], ['pos.1', 'Y (высота)', 0.5], ['pos.2', 'Z (север)', 0.5]] }, // i18n-key
+    { row: [['size.0', 'Ширина X', 0.25], ['size.1', 'Высота Y', 0.25], ['size.2', 'Глубина Z', 0.25]] }, // i18n-key
+    { row: [['rotY', 'Поворот Y°', 15]] }, // i18n-key
+    { t: 'info', get: (e) => tr('Префаб Unity: {path}', { path: e.prefab }) + (PRESET_BY_ID[e.preset]?.missing ? tr(' — нет в загруженном каталоге') : ''), when: (e) => !!e.prefab },
+    F.tags, F.note],
+  wall: [F.id, F.name, F.group, { f: 'type', t: 'select', l: 'Тип', options: WALL_TYPES }, // i18n-key
+    { row: [['height', 'Высота, м', 0.1], ['thickness', 'Толщина, м', 0.05]] }, // i18n-key
+    { f: 'closed', t: 'bool', l: 'Замкнутый контур' }, { t: 'info', get: lenInfo }, // i18n-key
+    { f: 'points', t: 'points', l: 'Точки: x, z (по строке)' }, F.tags, F.note], // i18n-key
+  zone: [F.id, F.name, F.group, { f: 'kind', t: 'select', l: 'Тип зоны', options: ZONE_KINDS }, // i18n-key
+    { t: 'info', get: (e) => tr('{pts} · площадь {area} м²', { pts: tn(e.polygon.length, 'точка', 'точки', 'точек'), area: Math.round(polygonArea(e.polygon)) }) },
+    { f: 'polygon', t: 'points', l: 'Полигон: x, z (по строке)' }, F.refs, F.tags, F.note], // i18n-key
+  path: [F.id, F.name, F.group, { f: 'kind', t: 'select', l: 'Тип пути', options: PATH_KINDS }, // i18n-key
+    { f: 'surface', t: 'select', l: 'Покрытие дороги', options: ROAD_SURFACES, when: (e) => e.kind === 'road' }, // i18n-key
+    { t: 'info', get: gradeInfo, when: (e) => e.kind === 'road' || e.kind === 'river' },
+    { row: [['width', 'Ширина, м', 0.5]] }, { f: 'closed', t: 'bool', l: 'Замкнутый (петля)' }, { t: 'info', get: lenInfo }, // i18n-key
+    { f: 'points', t: 'points', l: 'Точки: x, z (по строке, по направлению)' }, F.refs, F.tags, F.note], // i18n-key
+  note: [F.id, { f: 'text', t: 'text', l: 'Текст заметки', rows: 6, ph: 'Что здесь должно быть / происходить' }, // i18n-key
+    { f: 'attachedTo', t: 'attach', l: 'Относится к' }, F.group, // i18n-key
+    { t: 'info', get: (e) => tr('Точка: {p}', { p: e.pos.join(', ') }) }],
+};
+const TYPE_LABEL = { object: 'Объект', wall: 'Стена', zone: 'Зона', path: 'Путь', note: 'Заметка' }; // i18n-key
+
+function headOf({ type, e }) {
+  if (type === 'object') { const p = PRESET_BY_ID[e.preset]; return [p?.color, p?.label ?? e.preset, KINDS[e.kind]?.label ?? e.kind, p?.description]; }
+  if (type === 'wall') { const t = WALL_BY_ID[e.type]; return [t.color, t.label, tr('стена'), t.description]; }
+  if (type === 'zone') { const t = ZONE_BY_ID[e.kind]; return [t.color, t.label, tr('зона'), t.description]; }
+  if (type === 'path') {
+    const t = PATH_BY_ID[e.kind], sf = e.kind === 'road' ? SURFACE_BY_ID[e.surface] : null;
+    return [pathColor(e), sf ? `${t.label}: ${sf.label.toLowerCase()}` : t.label, tr('путь'), sf ? sf.description : t.description];
+  }
+  return ['#ffd84a', tr('Заметка'), '', tr('Свободный текст для ИИ и команды')];
+}
+
+function fieldHtml(s, i, e) {
+  if (s.when && !s.when(e)) return '';
+  if (s.row) return `<div class="row3">${s.row.map(([f, l, step]) =>
+    `<label>${tr(l)}<input type="number" step="${step}" data-f="${f}" data-t="num"></label>`).join('')}</div>`;
+  const ph = s.ph ? ` placeholder="${esc(tr(s.ph))}"` : '';
+  const attrs = `data-f="${s.f}" data-t="${s.t}"`;
+  s = { ...s, l: tr(s.l ?? '') };
+  switch (s.t) {
+    case 'info': return `<div class="info" data-info="${i}"></div>`;
+    case 'text': return `<label>${s.l}<textarea ${attrs} rows="${s.rows ?? 4}"${ph}></textarea></label>`;
+    case 'points': return `<label>${s.l}<textarea ${attrs} rows="5" spellcheck="false" class="mono"></textarea></label>`;
+    case 'bool': return `<label class="chk-row"><input type="checkbox" ${attrs}> ${s.l}</label>`;
+    case 'select': return `<label>${s.l}<select ${attrs}>${s.options.map((o) => `<option value="${o.id}">${esc(o.label)} (${o.id})</option>`).join('')}</select></label>`;
+    case 'group': return `<label>${s.l}<select ${attrs}>${groupOptions()}</select></label>`;
+    case 'attach': {
+      const opts = [...allIds()].filter((id) => id !== app.selectedId && findEnt(id).type !== 'note').sort();
+      return `<label>${s.l}<select ${attrs}><option value="">${tr('— ни к чему —')}</option>${opts.map((id) => `<option value="${esc(id)}">${esc(id)}</option>`).join('')}</select></label>`;
+    }
+    default: return `<label>${s.l}<input ${attrs}${ph} spellcheck="false"></label>`;
+  }
+}
+
+function groupOptions(withKeep = false) {
+  return (withKeep ? `<option value="__keep">${tr('— не менять —')}</option>` : '') + `<option value="">${tr('— без группы —')}</option>` +
+    app.world.groups.map((g) => `<option value="${esc(g.id)}">${esc(g.name)}</option>`).join('') +
+    `<option value="__new">${tr('＋ Новая группа…')}</option>`;
+}
+
+/** Инспектор для нескольких выбранных: состав и групповые операции. */
+function renderMultiInspector(body) {
+  const ents = selectedEnts();
+  const byType = {};
+  for (const f of ents) byType[f.type] = (byType[f.type] ?? 0) + 1;
+  const parts = Object.entries(byType).map(([t, n]) => `${tr(TYPE_LABEL[t]).toLowerCase()}: ${n}`).join(', ');
+  const locked = ents.filter((f) => isLocked(f.e.id)).length;
+  const gids = new Set(ents.map((f) => f.e.group ?? ''));
+  body.className = '';
+  body.dataset.id = '__multi';
+  body.innerHTML = `
+    <div class="insp-head"><span class="swatch" style="background:#ffd84a"></span>${tr('Выбрано: {n}', { n: ents.length })}</div>
+    <div class="hint insp-desc">${esc(parts)}${locked ? tr(' · заблокировано: {n}', { n: locked }) : ''}</div>
+    <label>${tr('Группа')}<select id="multi-group">${groupOptions(gids.size > 1)}</select></label>
+    <div class="hint">${tr('Тяни любой выбранный элемент — сдвинется всё выделение. Q/E — поворот объектов, End — на землю.')}</div>
+    <div class="btns">
+      <button data-act="focus" title="F">${tr('Показать')}</button>
+      <button data-act="group-new" title="${tr('Создать группу из выбранного')}">${tr('В новую группу')}</button>
+      <button data-act="ground" title="End">${tr('На землю')}</button>
+      <button data-act="dup" title="Ctrl+D">${tr('Дублировать')}</button>
+      <button data-act="del" class="danger" title="Del">${tr('Удалить')}</button>
+    </div>
+    <div class="multi-list">${ents.map((f) => `<span class="chip" data-id="${esc(f.e.id)}">${esc(f.e.id)}</span>`).join('')}</div>`;
+  const sel = $('#multi-group');
+  sel.value = gids.size > 1 ? '__keep' : [...gids][0];
+  sel.addEventListener('change', () => {
+    let gid = sel.value;
+    if (gid === '__keep') return;
+    history.record();
+    if (gid === '__new') {
+      const name = prompt(tr('Название новой группы:'), tr('Новая группа'));
+      if (name == null) { history.discard(); renderInspector(); return; }
+      gid = createGroup(name).id;
+    }
+    for (const f of ents) { if (gid) f.e.group = gid; else delete f.e.group; }
+    applyGroupVisibility();
+    renderGroups(); renderSceneList(); renderInspector();
+    markDirty();
+  });
+}
+
+export function renderInspector() {
+  const body = $('#inspector-body');
+  if (isMulti()) { renderMultiInspector(body); return; }
+  const f = findEnt(app.selectedId);
+  if (!f) { body.className = 'empty'; body.textContent = tr('Ничего не выбрано'); delete body.dataset.id; return; }
+  const [color, label, sub, desc] = headOf(f);
+  const btns = [
+    f.type === 'object' || f.type === 'note' ? `<button data-act="ground" title="End">${tr('На землю')}</button>` : '',
+    `<button data-act="focus" title="F">${tr('Показать')}</button>`,
+    f.type === 'path' && ['road', 'river'].includes(f.e.kind)
+      ? `<button data-act="carve" title="${f.e.kind === 'river' ? tr('Вырыть русло: уровень воды не растёт по течению, плавные берега') : tr('Выровнять рельеф под дорогой: ровное полотно, уклон не круче нормы покрытия, плавные откосы')}">${tr('Врезать в рельеф')}</button>` : '',
+    f.type !== 'note' ? `<button data-act="dup" title="Ctrl+D">${tr('Дублировать')}</button>` : '',
+    `<button data-act="del" class="danger" title="Del">${tr('Удалить')}</button>`,
+  ].join('');
+  body.className = '';
+  body.dataset.id = f.e.id;
+  body.innerHTML = `
+    <div class="insp-head"><span class="swatch" style="background:${color}"></span>${esc(label)}
+      <span class="muted">· ${esc(sub || tr(TYPE_LABEL[f.type]))}</span></div>
+    ${desc ? `<div class="hint insp-desc">${esc(desc)}</div>` : ''}
+    ${SPECS[f.type].map((s, i) => fieldHtml(s, i, f.e)).join('')}
+    ${DRAW_TOOLS.includes(f.type) ? `<div class="hint">${tr('Тяни линию/зону — двигается целиком; тяни белые точки — вершины; серая точка-середина добавляет вершину; Del удаляет выбранную вершину.')}</div>` : ''}
+    <div class="btns">${btns}</div>`;
+  refreshInspectorValues();
+}
+
+function getVal(e, f) {
+  if (f.includes('.')) { const [a, i] = f.split('.'); return e[a][+i]; }
+  return e[f];
+}
+
+export function refreshInspectorValues() {
+  const f = findEnt(app.selectedId);
+  if (!f) return;
+  const body = $('#inspector-body');
+  if (body.dataset.id !== f.e.id) return; // в панели ещё поля другого объекта
+  for (const el of body.querySelectorAll('[data-f]')) {
+    if (document.activeElement === el) continue;
+    const v = getVal(f.e, el.dataset.f);
+    switch (el.dataset.t) {
+      case 'bool': el.checked = !!v; break;
+      case 'list': el.value = (v ?? []).join(', '); break;
+      case 'points': el.value = (v ?? []).map((p) => `${p[0]}, ${p[1]}`).join('\n'); break;
+      case 'group': el.value = v ?? ''; break;
+      default: el.value = v ?? '';
+    }
+  }
+  for (const el of body.querySelectorAll('[data-info]')) el.textContent = SPECS[f.type][+el.dataset.info]?.get?.(f.e) ?? '';
+}
+
+$('#inspector-body').addEventListener('change', (ev) => {
+  const el = ev.target.closest('[data-f]');
+  const fe = findEnt(app.selectedId);
+  if (!el || !fe || ev.currentTarget.dataset.id !== fe.e.id) return; // поле от другого объекта
+  const { e, type } = fe;
+  const f = el.dataset.f, t = el.dataset.t;
+  if (t === 'id') { renameEntity(fe, el.value, el); return; }
+  if (t === 'group') {
+    let gid = el.value;
+    history.record();
+    if (gid === '__new') {
+      const name = prompt(tr('Название новой группы:'), tr('Новая группа'));
+      if (name == null) { history.discard(); refreshInspectorValues(); return; }
+      gid = createGroup(name).id;
+    }
+    if (gid) e.group = gid; else delete e.group;
+    applyGroupVisibility();
+    renderGroups(); renderSceneList(); renderInspector(); updateGizmo(); updateHandles();
+    markDirty();
+    return;
+  }
+
+  let pts = null;
+  if (t === 'points') {
+    pts = el.value.split('\n').map((l) => l.trim()).filter(Boolean).map((l) => l.split(/[\s,;]+/).map(Number))
+      .filter((p) => p.length >= 2 && Number.isFinite(p[0]) && Number.isFinite(p[1])).map((p) => [r2(p[0]), r2(p[1])]);
+    if (pts.length < minPts(type)) { toast(tr('Нужно минимум {n} точки в формате «x, z»', { n: minPts(type) }), true); refreshInspectorValues(); return; }
+  }
+  let num = null;
+  if (t === 'num') {
+    num = parseFloat(el.value);
+    if (!Number.isFinite(num)) { refreshInspectorValues(); return; }
+  }
+
+  history.record();
+  switch (t) {
+    case 'num': {
+      if (f.startsWith('size.')) num = Math.max(0.05, num);
+      if (f === 'height') num = Math.max(0.1, num);
+      if (f === 'thickness') num = Math.max(0.02, num);
+      if (f === 'width') num = Math.max(0, num);
+      if (f === 'rotY') num = ((num % 360) + 360) % 360;
+      if (f.includes('.')) { const [a, i] = f.split('.'); e[a][+i] = r2(num); } else e[f] = r2(num);
+      break;
+    }
+    case 'bool': e[f] = el.checked; break;
+    case 'list': e[f] = el.value.split(',').map((s) => s.trim()).filter(Boolean); break;
+    case 'points': e[f] = pts; app.activeVertex = null; delete e.carved; break;
+    case 'attach': e[f] = el.value || null; break;
+    case 'select':
+      e[f] = el.value;
+      if (type === 'wall') { const d = WALL_BY_ID[el.value]; e.height = d.height; e.thickness = d.thickness; }
+      if (type === 'path' && f === 'kind') {
+        if (el.value === 'road') { e.surface = SURFACE_BY_ID[e.surface] ? e.surface : 'dirt'; e.width = SURFACE_BY_ID[e.surface].width; }
+        else { delete e.surface; e.width = PATH_BY_ID[el.value].width; }
+      }
+      if (type === 'path' && f === 'surface') e.width = SURFACE_BY_ID[el.value].width;
+      break;
+    default: e[f] = el.value;
+  }
+  rebuildVis(e.id);
+  updateHandles();
+  updateGizmo();
+  if (t === 'select' || t === 'bool' || t === 'attach') renderInspector(); else refreshInspectorValues();
+  renderSceneList();
+  markDirty();
+});
+
+$('#inspector-body').addEventListener('click', (e) => {
+  const chip = e.target.closest('.chip[data-id]');
+  if (chip) { select(chip.dataset.id); return; }
+  const b = e.target.closest('[data-act]');
+  if (!b) return;
+  ({ ground: dropToGround, focus: focusSelected, dup: duplicateSelected, carve: carveSelected, 'group-new': groupFromSelection, del: () => { app.activeVertex = null; deleteSelected(); } })[b.dataset.act]?.();
+});
+
+/** Врезать выбранную дорогу/реку в рельеф. */
+function carveSelected() {
+  const f = findEnt(app.selectedId);
+  if (f?.type !== 'path' || !['road', 'river'].includes(f.e.kind) || f.e.points.length < 2) return;
+  history.record();
+  const r = carvePath(app.world.terrain, f.e);
+  if (!r.changed) { history.discard(); toast(tr('Рельеф под путём уже ровный — менять нечего')); return; }
+  f.e.carved = true;
+  app.world.terrain.refreshAll();
+  rebuildDraped();
+  renderInspector();
+  markDirty();
+  toast(f.e.kind === 'river'
+    ? tr('Русло реки врезано ({n} точек рельефа). Ctrl+Z — отменить.', { n: r.changed })
+    : tr('Дорога врезана в рельеф ({n} точек), макс. уклон теперь {g}%. Ctrl+Z — отменить.', { n: r.changed, g: Math.round(r.grade * 100) }), false, true);
+}
+
+/** Уклон дороги по текущему рельефу — для инспектора. */
+function gradeInfo(e) {
+  if (e.points.length < 2) return '';
+  if (e.kind === 'river') return e.carved ? tr('Русло врезано в рельеф') : tr('Русло не врезано — кнопка «Врезать в рельеф» ниже');
+  const g = maxGrade(app.world.terrain, e.points, e.closed), lim = gradeLimit(e);
+  const pct = Math.round(g * 100), limPct = Math.round(lim * 100);
+  return tr('Макс. уклон по рельефу {g}%', { g: pct }) + (g > lim + 0.005 ? tr(' — круче нормы {lim}% для этого покрытия', { lim: limPct }) : tr(' (норма до {lim}%)', { lim: limPct })) +
+    (e.carved ? tr(' · врезана') : '');
+}

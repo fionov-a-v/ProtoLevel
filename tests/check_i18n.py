@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Проверка перевода интерфейса (см. js/i18n.js).
 
-1. Каждая русская строка в js/*.js стоит внутри вызова t/tr/tn/tw (или это подпись словаря в catalog.js:
+1. Каждая русская строка в js/*.js и js/editor/*.js стоит внутри вызова t/tr/tn/tw (или это подпись словаря в catalog.js:
    label/description/hint, которую переводит localize()). Строки на строке кода с комментарием «// i18n-key» —
    ключи, которые переводятся через переменную (t(DIRS[i])): они тоже должны быть в словаре.
    Строка с комментарием «// i18n-ok» не проверяется (не текст интерфейса).
@@ -102,7 +102,7 @@ class HtmlTexts(html.parser.HTMLParser):
 def main():
     en = load_en()
     errors, missing = [], {}
-    for path in sorted((ROOT / 'js').glob('*.js')):
+    for path in sorted([*(ROOT / 'js').glob('*.js'), *(ROOT / 'js/editor').glob('*.js')]):
         if path.name == 'i18n.js':
             continue
         src = path.read_text(encoding='utf-8')

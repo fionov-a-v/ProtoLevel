@@ -110,7 +110,9 @@ js/objects.js     блокаут-модели пресетов, трансфор
 js/io.js          проект, world.json, RAW
 js/history.js     undo/redo
 js/templates.js   шаблоны миров для диалога «Новый мир»
-js/main.js        приложение: ввод, камеры, панели
+js/main.js        приложение: сцена, камеры, ввод, инструменты, выбор, 2D-режим, старт
+js/editor/        части приложения: state.js (общее состояние), common.js, files.js (сохранение, экспорт, новый мир),
+                  left-panel.js, groups.js, underlay.js, prefabs.js, scene-list.js, inspector.js
 js/i18n.js        перевод интерфейса: t(), tn(), язык по браузеру, переключатель
 js/locales/en.js  английский словарь (ключ — русская фраза из кода)
 tests/unit/        юнит-тесты (geom, рельеф и врезка, io, brief, zip, история, схема, перевод, шаблоны); tests/unit.html — запуск в браузере

@@ -1,0 +1,27 @@
+// Общие мелочи редактора: DOM-хелперы, всплывающие сообщения, типы сущностей мира.
+
+export const $ = (s, r = document) => r.querySelector(s);
+export const DEG = Math.PI / 180;
+export const AUTOSAVE_KEY = 'protolevel.autosave.v1';
+export const PREVIEWS_KEY = 'protolevel.catalog-previews.v1'; // превью каталога префабов — отдельно, автосейв без них
+// Ключи до переименования проекта (WorldSketch): читаем, если новых ещё нет.
+export const LEGACY_AUTOSAVE_KEY = 'worldsketch.autosave.v1';
+export const LEGACY_PREVIEWS_KEY = 'worldsketch.catalog-previews.v1';
+export const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+
+// Сущности мира: тип → коллекция в world.
+export const LAYERS = { object: 'objects', wall: 'walls', zone: 'zones', path: 'paths', note: 'notes' };
+export const DRAW_TOOLS = ['wall', 'zone', 'path'];
+export const ptsOf = (type, e) => (type === 'zone' ? e.polygon : e.points);
+export const isClosed = (type, e) => type === 'zone' || !!e.closed;
+export const minPts = (type) => (type === 'zone' ? 3 : 2);
+
+// Сообщение в строке состояния; гаснет само.
+let toastTimer = null;
+export function toast(msg, error = false, ok = false) {
+  const el = $('#status-msg');
+  el.textContent = msg;
+  el.className = error ? 'error' : ok ? 'ok' : '';
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { el.textContent = ''; }, error ? 7000 : 4000);
+}
