@@ -20,6 +20,8 @@ import { select, selectMany, updateHandles, updateSelBox } from './selection.js'
 import { cancelDraft, renderScatterCounts, setTool } from './tools.js';
 import { updateOrtho } from './view.js';
 import { minimap } from './view2d-mode.js';
+import { renderLayerPalette } from './layers.js';
+import { updateHeightInfo } from './world-settings.js';
 
 // ======================= История / автосохранение =======================
 export const history = new History(
@@ -31,12 +33,16 @@ export const history = new History(
     const T = app.world.terrain;
     if (T.sameShape(snap.terrain)) {
       T.heights.set(snap.terrain.heights);
+      T.maxHeight = snap.terrain.maxHeight ?? T.maxHeight;
+      T.customLayers = structuredClone(snap.terrain.customLayers ?? []);
+      T._colorsFromLayers();
       T.splat.set(snap.terrain.splat);
       T.refreshAll();
     } else {
       // undo/redo расширения карты — другой размер террейна
-      swapTerrain(new Terrain({ ...snap.terrain, cell: T.cell, maxHeight: T.maxHeight }));
+      swapTerrain(new Terrain({ ...snap.terrain, cell: T.cell, maxHeight: snap.terrain.maxHeight ?? T.maxHeight }));
     }
+    renderLayerPalette();
     Object.assign(app.world, JSON.parse(snap.layers));
     rebuildAll();
     selectMany([...app.selection].filter((id) => findEnt(id) && !isHidden(id) && !isLocked(id)));
@@ -52,6 +58,7 @@ export function markDirty() {
 export function autosaveNow() {
   clearTimeout(saveTimer);
   saveTimer = null;
+  updateHeightInfo();
   try {
     const proj = io.serializeProject(app.world);
     if (proj.catalog) proj.catalog = { ...proj.catalog, items: proj.catalog.items.map(({ preview, ...rest }) => rest) };
@@ -75,6 +82,8 @@ export function setWorld(w) {
   scene.add(app.world.terrain.mesh);
   app.world.terrain.setGrid($('#opt-grid').checked);
   updateMapSizeInfo();
+  updateHeightInfo();
+  renderLayerPalette();
   $('#world-name').value = app.world.name;
   state.flattenHeight = r2(app.world.terrain.heightAt(...app.world.terrain.center));
   $('#flatten-height').value = state.flattenHeight;

@@ -5,7 +5,7 @@
 //
 // Координаты: glTF правый, +Y вверх. X = восток, −Z = север (z мира = −z glTF), метры — как в Three-сцене редактора.
 import * as THREE from 'three';
-import { PRESET_BY_ID, TERRAIN_LAYERS, WALL_BY_ID, ZONE_BY_ID, pathColor } from './catalog.js';
+import { PRESET_BY_ID, layersOf, WALL_BY_ID, ZONE_BY_ID, pathColor } from './catalog.js';
 import { shapeParts } from './objects.js';
 import { wallGeometry } from './annotations.js';
 import { riverDepth } from './carve.js';
@@ -198,7 +198,7 @@ export function terrainPrimitive(terrain, maxSide = TERRAIN_MAX_VERTS_SIDE) {
   };
   const xs = axis(resX), zs = axis(resZ);
   const nx = xs.length, nz = zs.length;
-  const layerColors = TERRAIN_LAYERS.map((l) => new THREE.Color(l.color));
+  const layerColors = layersOf(terrain).map((l) => new THREE.Color(l.color));
   const positions = new Float32Array(nx * nz * 3), normals = new Float32Array(nx * nz * 3), colors = new Float32Array(nx * nz * 3);
   const h = (ix, iz) => H[iz * resX + ix];
   for (let j = 0; j < nz; j++) {

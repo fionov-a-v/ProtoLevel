@@ -10,6 +10,7 @@ import './schema.test.js';
 import './i18n.test.js';
 import './templates.test.js';
 import './gltf.test.js';
+import './layers.test.js';
 
 export { run } from './harness.js';
 export { sampleWorld } from './fixtures.js';

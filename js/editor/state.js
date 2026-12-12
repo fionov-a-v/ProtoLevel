@@ -21,7 +21,7 @@ export const state = {
   scatterPresets: ['tree'],
   scatterRadius: 15,
   scatterDensity: 1,
-  scatterVar: 0.25,
+  scatterHeights: {},       // { [presetId]: [мин, макс] } — высота экземпляров разброса, м
   scatterAvoid: true,
   scatterSlope: true,
   extendStep: 128,

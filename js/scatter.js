@@ -12,6 +12,18 @@ export const SCATTER_IDS = new Set(SCATTER_PRESETS.map((p) => p.id));
 const ROAD_LAYERS = new Set([4, 6]); // дорога, вода
 const DEG = Math.PI / 180;
 
+/** Масштаб экземпляра, при котором высота пресета будет h метров. */
+export function heightToScale(presetId, h) {
+  const p = PRESET_BY_ID[presetId];
+  return p && p.size[1] > 0 ? Math.max(0.05, h / p.size[1]) : 1;
+}
+
+/** Диапазон высот пресета по умолчанию: высота пресета ±25 %. */
+export function defaultHeightRange(presetId) {
+  const h = PRESET_BY_ID[presetId]?.size[1] ?? 1;
+  return [Math.round(h * 0.75 * 10) / 10, Math.round(h * 1.25 * 10) / 10];
+}
+
 /** Радиус «пятна» экземпляра: насколько близко к нему можно сажать следующий. */
 export function footprint(presetId, s = 1) {
   const p = PRESET_BY_ID[presetId];
@@ -51,7 +63,8 @@ const r2 = (v) => Math.round(v * 100) / 100;
 
 /**
  * Один «мазок» кисти разброса в точке (cx, cz). Досаживает до заданной плотности, не сажает слишком близко.
- * opts: { presets: [id], radius, density (шт. на 100 м²), sizeVar (0..0.5), avoidRoads, maxSlope (° или 0) }
+ * opts: { presets: [id], radius, density (шт. на 100 м²), sizeVar (0..0.5), avoidRoads, maxSlope (° или 0),
+ *         heights: { [id]: [мин, макс] } — высота экземпляра в метрах (вместо sizeVar) }
  * Возвращает Set затронутых пресетов.
  */
 export function scatterDab(world, cx, cz, opts, rnd = Math.random) {
@@ -83,7 +96,8 @@ export function scatterDab(world, cx, cz, opts, rnd = Math.random) {
     const x = cx + Math.cos(a) * d, z = cz + Math.sin(a) * d;
     if (!T.contains(x, z)) continue;
     const id = ids[Math.floor(rnd() * ids.length)];
-    const s = 1 + (rnd() * 2 - 1) * opts.sizeVar;
+    const hr = opts.heights?.[id];
+    const s = hr ? heightToScale(id, hr[0] + rnd() * (hr[1] - hr[0])) : 1 + (rnd() * 2 - 1) * (opts.sizeVar ?? 0);
     const fp = footprint(id, s);
     if (near.some(([nx, nz, nf]) => (nx - x) ** 2 + (nz - z) ** 2 < (fp + nf) ** 2 * 0.64)) continue;
     if (opts.avoidRoads) {

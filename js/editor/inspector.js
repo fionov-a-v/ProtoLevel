@@ -14,6 +14,7 @@ import { isMulti, select, selectedEnts, updateGizmo, updateHandles } from './sel
 import { $, DRAW_TOOLS, esc, minPts, toast } from './common.js';
 import { applyGroupVisibility, createGroup, groupFromSelection, isLocked, renderGroups } from './groups.js';
 import { renderSceneList } from './scene-list.js';
+import { startExtend } from './tools.js';
 
 // ======================= Инспектор =======================
 const F = {
@@ -141,6 +142,9 @@ export function renderInspector() {
     `<button data-act="focus" title="F">${tr('Показать')}</button>`,
     f.type === 'path' && ['road', 'river'].includes(f.e.kind)
       ? `<button data-act="carve" title="${f.e.kind === 'river' ? tr('Вырыть русло: уровень воды не растёт по течению, плавные берега') : tr('Выровнять рельеф под дорогой: ровное полотно, уклон не круче нормы покрытия, плавные откосы')}">${tr('Врезать в рельеф')}</button>` : '',
+    (f.type === 'path' || f.type === 'wall') && !f.e.closed
+      ? `<button data-act="extend-end" title="${tr('Добавить точки после последней. Или начните рисовать этот же вид от конца линии.')}">${tr('Продлить с конца')}</button>` +
+        `<button data-act="extend-start" title="${tr('Добавить точки перед первой')}">${tr('Продлить с начала')}</button>` : '',
     f.type !== 'note' ? `<button data-act="dup" title="Ctrl+D">${tr('Дублировать')}</button>` : '',
     `<button data-act="del" class="danger" title="Del">${tr('Удалить')}</button>`,
   ].join('');
@@ -253,7 +257,11 @@ $('#inspector-body').addEventListener('click', (e) => {
   if (chip) { select(chip.dataset.id); return; }
   const b = e.target.closest('[data-act]');
   if (!b) return;
-  ({ ground: dropToGround, focus: focusSelected, dup: duplicateSelected, carve: carveSelected, 'group-new': groupFromSelection, del: () => { app.activeVertex = null; deleteSelected(); } })[b.dataset.act]?.();
+  ({
+    ground: dropToGround, focus: focusSelected, dup: duplicateSelected, carve: carveSelected, 'group-new': groupFromSelection,
+    'extend-end': () => startExtend(app.selectedId, false), 'extend-start': () => startExtend(app.selectedId, true),
+    del: () => { app.activeVertex = null; deleteSelected(); },
+  })[b.dataset.act]?.();
 });
 
 /** Врезать выбранную дорогу/реку в рельеф. */

@@ -136,6 +136,9 @@ in `refs`, `attachedTo` and in a conversation with an AI. Renaming an id in the 
 ### Dictionaries
 
 **Surface layers** (`terrain.layers`): `grass` G, `forest` F, `dirt` D, `sand` S, `road` =, `rock` R, `water` ~, `snow` *.
+A world may add its own layers after them: `index` 8, 9, … (up to 31) with an `id` made from the name, a `label`, a
+`color` and a lowercase `char` (`a`, `b`, …). The list always goes in `index` order with no gaps, so `layers[i].index == i`.
+An importer that does not know a layer can use its `color`.
 
 **Presets**: see `js/catalog.js` → `PRESETS`. Preset ids are stable: Unity maps prefabs to them.
 

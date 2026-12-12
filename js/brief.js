@@ -1,4 +1,4 @@
-import { TERRAIN_LAYERS, PRESET_BY_ID, KINDS, WALL_BY_ID, ZONE_BY_ID, PATH_BY_ID, SURFACE_BY_ID } from './catalog.js';
+import { layersOf, PRESET_BY_ID, KINDS, WALL_BY_ID, ZONE_BY_ID, PATH_BY_ID, SURFACE_BY_ID } from './catalog.js';
 import { maxGrade } from './carve.js';
 import { r1, polylineLength, polygonArea, pointInPolygon, centroid, dirName, vecDirName, sectorName } from './geom.js';
 import { t as tr, tn } from './i18n.js';
@@ -51,9 +51,10 @@ export function buildBrief(world) {
   } else {
     L.push(tr('- Рельеф практически плоский.'));
   }
-  const counts = new Array(TERRAIN_LAYERS.length).fill(0);
+  const LAYERS_T = layersOf(t);
+  const counts = new Array(LAYERS_T.length).fill(0);
   for (const v of t.splat) counts[v]++;
-  const layerStr = TERRAIN_LAYERS.map((l) => [l, counts[l.index] / t.splat.length]).filter(([, f]) => f > 0)
+  const layerStr = LAYERS_T.map((l) => [l, counts[l.index] / t.splat.length]).filter(([, f]) => f > 0)
     .sort((a, b) => b[1] - a[1]).map(([l, f]) => `${l.label.toLowerCase()} (${l.id}) ${f < 0.01 ? '<1' : Math.round(f * 100)}%`).join(', ');
   L.push(tr('- Поверхность: {list}.', { list: layerStr }));
   L.push('', tr('По секторам (3×3, север сверху):'), '');
@@ -61,13 +62,13 @@ export function buildBrief(world) {
   for (const [rowName, r] of [[tr('Север'), 2], [tr('Середина'), 1], [tr('Юг'), 0]]) {
     const cells = [0, 1, 2].map((c) => {
       let sum = 0, n = 0, mx = -Infinity;
-      const lc = new Array(TERRAIN_LAYERS.length).fill(0);
+      const lc = new Array(LAYERS_T.length).fill(0);
       const w3 = t.sizeX / 3, h3 = t.sizeZ / 3;
       const x0 = S.minX + c * w3, z0 = S.minZ + r * h3, stp = Math.max(t.cell, Math.max(w3, h3) / 16);
       for (let x = x0; x <= x0 + w3; x += stp) for (let z = z0; z <= z0 + h3; z += stp) {
         const h = t.heightAt(x, z); sum += h; n++; mx = Math.max(mx, h); lc[t.layerAt(x, z)]++;
       }
-      const dom = TERRAIN_LAYERS[lc.indexOf(Math.max(...lc))].label.toLowerCase();
+      const dom = (LAYERS_T[lc.indexOf(Math.max(...lc))] ?? LAYERS_T[0]).label.toLowerCase();
       const here = sectorName(x0 + 1, z0 + 1, S);
       const objs = world.objects.filter((o) => sectorName(o.pos[0], o.pos[2], S) === here).length;
       let trees = 0;

@@ -16,6 +16,38 @@ export const TERRAIN_LAYERS = [
   { index: 7, id: 'snow',   label: 'Снег',    color: '#eef2f5', char: '*' },
 ];
 
+// Свои слои окраски мира — после встроенных, индексы 8…31 (terrain.customLayers).
+export const MAX_LAYERS = 32;
+export const CUSTOM_LAYER_CHARS = 'abcdefghijklmnopqrstuvwx'; // символы в overview.layerMap; встроенные заняты
+// транслитерация для id из русских названий: «Болото» → boloto
+const TRANSLIT = { а: 'a', б: 'b', в: 'v', г: 'g', д: 'd', е: 'e', ё: 'e', ж: 'zh', з: 'z', и: 'i', й: 'y', к: 'k', л: 'l', м: 'm', н: 'n', о: 'o', п: 'p', р: 'r', с: 's', т: 't', у: 'u', ф: 'f', х: 'h', ц: 'ts', ч: 'ch', ш: 'sh', щ: 'sch', ъ: '', ы: 'y', ь: '', э: 'e', ю: 'yu', я: 'ya' };
+export const slugId = (s) => String(s ?? '').toLowerCase().replace(/[а-яё]/g, (c) => TRANSLIT[c]).replace(/[^a-z0-9_]+/g, '_').replace(/^_+|_+$/g, '');
+/** Слои окраски мира (встроенные и свои). */
+export const layersOf = (terrain) => terrain?.layers ?? TERRAIN_LAYERS;
+/** Цвет #rrggbb или null. */
+export const hexColor = (c) => (/^#[0-9a-f]{6}$/i.test(String(c ?? '').trim()) ? String(c).trim().toLowerCase() : null);
+
+/**
+ * Привести список своих слоёв к виду { index, id, label, color, char }: индексы подряд с 8, id и символы уникальны.
+ * Неверные записи отбрасываются.
+ */
+export function normalizeCustomLayers(list) {
+  const out = [];
+  const ids = new Set(TERRAIN_LAYERS.map((l) => l.id));
+  const chars = new Set(TERRAIN_LAYERS.map((l) => l.char));
+  for (const l of Array.isArray(list) ? list : []) {
+    if (out.length >= MAX_LAYERS - TERRAIN_LAYERS.length || !l || typeof l !== 'object') continue;
+    const label = String(l.label ?? l.id ?? '').trim() || `layer ${out.length + 1}`;
+    let id = slugId(l.id ?? label) || 'layer';
+    for (let k = 2; ids.has(id); k++) id = `${id.replace(/_\d+$/, '')}_${k}`;
+    let char = String(l.char ?? '');
+    if (char.length !== 1 || chars.has(char)) char = [...CUSTOM_LAYER_CHARS].find((c) => !chars.has(c));
+    ids.add(id); chars.add(char);
+    out.push({ index: TERRAIN_LAYERS.length + out.length, id, label, color: hexColor(l.color) ?? '#c080ff', char });
+  }
+  return out;
+}
+
 export const KINDS = {
   structure:  { label: 'Блокаут',        description: 'Геометрия уровня: блоки, платформы, рампы, лестницы' },
   building:   { label: 'Здания',         description: 'Постройки; лицевая сторона (вход) смотрит в локальную +Z' },

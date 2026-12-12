@@ -1,7 +1,7 @@
-// Операции над выбранным: удаление, копирование, переименование, посадка на рельеф, фокус.
+// Операции над выбранным: удаление, копирование и буфер обмена, переименование, посадка на рельеф, фокус.
 
 import * as THREE from 'three';
-import { PRESET_BY_ID } from '../catalog.js';
+import { PRESET_BY_ID, ensurePrefabPreset } from '../catalog.js';
 import { r2 } from '../geom.js';
 import * as io from '../io.js';
 import { t as tr } from '../i18n.js';
@@ -97,24 +97,35 @@ function deleteEntities(ids) {
  * group: undefined — оставить группу как была, null — без группы, строка — id группы. Возвращает новые id.
  */
 export function duplicateEntities(ids, { dx = 0, dz = 0, group } = {}) {
+  const items = ids.map(findEnt).filter(Boolean).map((f) => ({ type: f.type, e: structuredClone(f.e) }));
+  return insertClones(items, { dx, dz, group });
+}
+
+/**
+ * Добавить в мир копии сущностей items [{ type, e }] (e уже скопированы), сдвинув на (dx, dz).
+ * Новые id; refs и attachedTo внутри набора — на копии; группа, которой нет в мире, снимается.
+ */
+function insertClones(items, { dx = 0, dz = 0, group } = {}) {
   const map = new Map();
   const made = [];
-  for (const id of ids) {
-    const f = findEnt(id);
-    if (!f) continue;
-    const c = structuredClone(f.e);
-    c.id = nextId(idPrefix(f));
-    if (f.type === 'object' || f.type === 'note') {
+  for (const { type, e: c } of items) {
+    const old = c.id;
+    c.id = nextId(idPrefix({ type, e: c }));
+    if (type === 'object' || type === 'note') {
       c.pos[0] = r2(c.pos[0] + dx); c.pos[2] = r2(c.pos[2] + dz);
-      if (f.type === 'object' && state.ground) c.pos[1] = r2(app.world.terrain.heightAt(c.pos[0], c.pos[2]));
+      if (type === 'object' && state.ground) c.pos[1] = r2(app.world.terrain.heightAt(c.pos[0], c.pos[2]));
+      if (type === 'note') c.pos[1] = r2(app.world.terrain.heightAt(c.pos[0], c.pos[2]));
     } else {
-      for (const p of ptsOf(f.type, c)) { p[0] = r2(p[0] + dx); p[1] = r2(p[1] + dz); }
+      for (const p of ptsOf(type, c)) { p[0] = r2(p[0] + dx); p[1] = r2(p[1] + dz); }
       delete c.carved;
     }
-    if (group === null) delete c.group; else if (group !== undefined) c.group = group;
-    app.world[LAYERS[f.type]].push(c);
-    map.set(id, c.id);
-    made.push([f.type, c]);
+    if (group === null) delete c.group;
+    else if (group !== undefined) c.group = group;
+    else if (c.group && !app.world.groups.some((g) => g.id === c.group)) delete c.group;
+    if (type === 'object') ensurePrefabPreset(c);
+    app.world[LAYERS[type]].push(c);
+    map.set(old, c.id);
+    made.push([type, c]);
   }
   for (const [type, c] of made) {
     if (c.refs) c.refs = c.refs.map((r) => map.get(r) ?? r);
@@ -124,6 +135,69 @@ export function duplicateEntities(ids, { dx = 0, dz = 0, group } = {}) {
   for (const [type, c] of made) buildVis(type, c);
   if (made.some(([t]) => t === 'zone' || t === 'path')) repaintOverlay();
   return made.map(([, c]) => c.id);
+}
+
+// ======================= Буфер обмена (Ctrl+C / Ctrl+X / Ctrl+V) =======================
+// Копия живёт в памяти и в localStorage: вставлять можно в другой мир и в другой вкладке.
+const CLIPBOARD_KEY = 'protolevel.clipboard.v1';
+let clipboard = null; // { items: [{ type, e }], cx, cz }
+
+function readClipboard() {
+  if (clipboard) return clipboard;
+  try {
+    const c = JSON.parse(localStorage.getItem(CLIPBOARD_KEY) ?? 'null');
+    if (c?.format === 'protolevel/clipboard' && Array.isArray(c.items)) clipboard = c;
+  } catch { /* битая запись — как пустой буфер */ }
+  return clipboard;
+}
+
+/** Скопировать выбранное в буфер. Возвращает число скопированных элементов. */
+export function copySelected({ quiet = false } = {}) {
+  const ents = selectedEnts();
+  if (!ents.length) return 0;
+  const b = boundsOf(ents.map((f) => f.e.id));
+  clipboard = {
+    format: 'protolevel/clipboard',
+    items: ents.map((f) => ({ type: f.type, e: structuredClone(f.e) })),
+    cx: (b.minX + b.maxX) / 2, cz: (b.minZ + b.maxZ) / 2,
+  };
+  try { localStorage.setItem(CLIPBOARD_KEY, JSON.stringify(clipboard)); } catch { /* только в памяти */ }
+  if (!quiet) toast(tr('Скопировано: {n} · Ctrl+V — вставить под курсором', { n: ents.length }), false, true);
+  return ents.length;
+}
+
+export function cutSelected() {
+  const ids = [...app.selection].filter((id) => !isLocked(id));
+  if (!ids.length) return;
+  selectMany(ids);
+  const n = copySelected({ quiet: true });
+  if (!n) return;
+  history.record();
+  deleteEntities(ids);
+  select(null);
+  markDirty();
+  toast(tr('Вырезано: {n} · Ctrl+V — вставить под курсором', { n }), false, true);
+}
+
+/** Вставить буфер: центр копии — под курсором (или рядом с оригиналом, если курсор не над картой). */
+export function pasteClipboard() {
+  const c = readClipboard();
+  if (!c?.items.length) { toast(tr('Буфер пуст: выберите элементы и нажмите Ctrl+C'), true); return; }
+  let tx, tz;
+  if (app.hit) ({ x: tx, z: tz } = snapXZ(app.hit.x, app.hit.z));
+  else { tx = c.cx + 5; tz = c.cz; }
+  const items = [];
+  for (const { type, e } of c.items) {
+    const norm = io.NORMALIZE[LAYERS[type]];
+    if (norm) items.push({ type, e: norm(structuredClone(e)) });
+  }
+  if (!items.length) return;
+  history.record();
+  const ids = insertClones(items, { dx: r2(tx - c.cx), dz: r2(tz - c.cz) });
+  if (state.tool !== 'select') setTool('select');
+  selectMany(ids);
+  markDirty();
+  toast(tr('Вставлено: {n}', { n: ids.length }), false, true);
 }
 
 /** Габарит набора сущностей на плоскости: { minX, minZ, maxX, maxZ } или null. */

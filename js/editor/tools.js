@@ -8,13 +8,14 @@ import { buildObjectMesh } from '../objects.js';
 import { buildPath, buildWall, buildZone, disposeVisual } from '../annotations.js';
 import { r2 } from '../geom.js';
 import * as io from '../io.js';
-import { SCATTER_PRESETS, eraseDab, scatterCount, scatterDab } from '../scatter.js';
+import { SCATTER_PRESETS, defaultHeightRange, eraseDab, scatterCount, scatterDab } from '../scatter.js';
 import { summaryText } from '../ruler.js';
 import { t as tr } from '../i18n.js';
 import { app, state } from './state.js';
 import { $, LAYERS, esc, minPts, toast } from './common.js';
 import { brushRing, canvas, ruler, scatterView, scene } from './scene.js';
-import { buildVis, history, markDirty, nextId, repaintOverlay } from './world.js';
+import { buildVis, findEnt, history, markDirty, nextId, rebuildVis, repaintOverlay } from './world.js';
+import { isHidden, isLocked } from './groups.js';
 import { pxToMeters, select, updateGizmo, updateHandles } from './selection.js';
 import { pointerInside, scatterStroke, updateHover } from './input.js';
 
@@ -23,7 +24,12 @@ export function addDraftPoint() {
   if (!app.hit) return;
   const { x, z } = snapXZ(app.hit.x, app.hit.z);
   const p = [r2(x), r2(z)];
-  if (!app.draft) app.draft = { type: state.tool, points: [] };
+  if (!app.draft) {
+    // клик по концу стены/пути того же вида — продолжить его, а не рисовать новый
+    const end = findEndAt(state.tool, app.hit.x, app.hit.z);
+    if (end) { startExtend(end.id, end.atStart); return; }
+    app.draft = { type: state.tool, points: [] };
+  }
   const last = app.draft.points[app.draft.points.length - 1];
   if (last && Math.hypot(last[0] - p[0], last[1] - p[1]) < 0.3) return;
   if (app.draft.type === 'zone' && app.draft.points.length >= 3) {
@@ -41,7 +47,12 @@ export function updateDraftPreview() {
   const pts = app.draft.points.slice();
   if (app.hit && pointerInside) { const { x, z } = snapXZ(app.hit.x, app.hit.z); pts.push([x, z]); }
   const T = app.world.terrain;
-  if (app.draft.type === 'wall') {
+  const ext = app.draft.extend && findEnt(app.draft.extend.id);
+  if (ext) {
+    // продление: превью — та же стена/путь (вид, покрытие, ширина), что и продлеваемая
+    const e = { ...ext.e, id: '__draft', points: pts, closed: false };
+    app.draftVis = ext.type === 'wall' ? buildWall(e, T, { ghost: true }) : buildPath(e, T, { ghost: true });
+  } else if (app.draft.type === 'wall') {
     const td = WALL_BY_ID[state.wallType];
     app.draftVis = buildWall({ id: '__draft', type: td.id, points: pts, closed: false, height: td.height, thickness: td.thickness }, T, { ghost: true });
   } else if (app.draft.type === 'zone') {
@@ -54,6 +65,7 @@ export function updateDraftPreview() {
 
 export function finishDraft() {
   if (!app.draft) return;
+  if (app.draft.extend) { finishExtend(); return; }
   const type = app.draft.type;
   if (app.draft.points.length < minPts(type)) { toast(tr('Нужно минимум {n} точки', { n: minPts(type) }), true); return; }
   history.record();
@@ -68,6 +80,60 @@ export function finishDraft() {
   select(e.id);
   markDirty();
   toast(tr('Создан {id}', { id: e.id }), false, true);
+}
+
+// ======================= Продление стен и путей =======================
+/** Открытая стена/путь, чей конец под курсором: того же вида, что выбран для рисования. { id, atStart } или null. */
+function findEndAt(tool, x, z) {
+  if (tool !== 'wall' && tool !== 'path') return null;
+  const tol = Math.max(0.8, pxToMeters(12));
+  let best = null, bd = tol;
+  for (const e of app.world[LAYERS[tool]]) {
+    if (e.closed || e.points.length < 2 || isLocked(e.id) || isHidden(e.id)) continue;
+    if (tool === 'wall' ? e.type !== state.wallType : e.kind !== state.pathKind) continue;
+    for (const atStart of [true, false]) {
+      const p = atStart ? e.points[0] : e.points[e.points.length - 1];
+      const d = Math.hypot(p[0] - x, p[1] - z);
+      if (d < bd) { bd = d; best = { id: e.id, atStart }; }
+    }
+  }
+  return best;
+}
+
+/** Начать продление стены или пути id: новые точки добавляются к концу (atStart — к началу). */
+export function startExtend(id, atStart = false) {
+  const f = findEnt(id);
+  if (!f || (f.type !== 'wall' && f.type !== 'path')) return;
+  if (f.e.closed) { toast(tr('Замкнутую линию продлить нельзя — снимите «Замкнуть»'), true); return; }
+  if (isLocked(id)) { toast(tr('Группа заблокирована — разблокируйте, чтобы менять'), true); return; }
+  if (state.tool !== f.type) setTool(f.type);
+  cancelDraft();
+  const pts = f.e.points.map((p) => [...p]);
+  if (atStart) pts.reverse();
+  app.draft = { type: f.type, points: pts, extend: { id, atStart, base: pts.length } };
+  updateDraftPreview();
+  updateHandles();
+  updateModeHint();
+  toast(tr('Продление {id}: клики — новые точки, Enter — готово, Esc — отмена', { id }));
+}
+
+function finishExtend() {
+  const { id, atStart, base } = app.draft.extend;
+  const f = findEnt(id);
+  const added = app.draft.points.length - base;
+  if (!f || added <= 0) { cancelDraft(); updateModeHint(); return; }
+  history.record();
+  const pts = app.draft.points.map((p) => [...p]);
+  if (atStart) pts.reverse();
+  f.e.points = pts;
+  delete f.e.carved; // врезка была под старой линией
+  cancelDraft();
+  rebuildVis(id);
+  repaintOverlay();
+  setTool('select');
+  select(id);
+  markDirty();
+  toast(tr('{id} продлён: точек добавлено {n}', { id, n: added }), false, true);
 }
 
 export function cancelDraft() {
@@ -169,7 +235,8 @@ export function renderDrawPanel() {
 export function updateModeHint() {
   let t;
   const tool = state.tool;
-  if (tool === 'terrain') t = tr('Кисть «{name}»: ЛКМ — рисовать, Shift — инверсия, [ ] — радиус', { name: BRUSHES.find((b) => b.id === state.brush).label });
+  if (app.draft?.extend) t = tr('Продление {id}: ЛКМ — новые точки, Enter/двойной клик — готово, Backspace — убрать точку, Esc — отмена', { id: app.draft.extend.id });
+  else if (tool === 'terrain') t = tr('Кисть «{name}»: ЛКМ — рисовать, Shift — инверсия, [ ] — радиус', { name: BRUSHES.find((b) => b.id === state.brush).label });
   else if (tool === 'place') t = tr('Расстановка «{name}»: ЛКМ — поставить, Q/E — поворот ({rot}°), Esc — закончить', { name: PRESET_BY_ID[state.placePreset]?.label, rot: state.ghostRot });
   else if (tool === 'wall') t = tr('Стена «{name}»: ЛКМ — точки, двойной клик/Enter — готово, Esc — отмена', { name: WALL_BY_ID[state.wallType].label });
   else if (tool === 'zone') t = tr('Зона «{name}»: ЛКМ — вершины, клик по первой/Enter — замкнуть, Esc — отмена', { name: ZONE_BY_ID[state.zoneKind].label });
@@ -191,7 +258,8 @@ export function scatterAt(x, z) {
     ? eraseDab(app.world, x, z, state.scatterRadius, state.scatterPresets)
     : scatterDab(app.world, x, z, {
       presets: state.scatterPresets, radius: state.scatterRadius, density: state.scatterDensity,
-      sizeVar: state.scatterVar, avoidRoads: state.scatterAvoid, maxSlope: state.scatterSlope ? 35 : 0,
+      heights: Object.fromEntries(state.scatterPresets.map((id) => [id, scatterHeightRange(id)])),
+      avoidRoads: state.scatterAvoid, maxSlope: state.scatterSlope ? 35 : 0,
     });
   if (touched.size) {
     scatterView.rebuild(app.world, touched);
@@ -206,11 +274,45 @@ export function setScatterRadius(r) {
   if (state.tool === 'scatter') updateHover();
 }
 
+// диапазоны высот разброса запоминаются в браузере
+const SCATTER_HEIGHTS_KEY = 'protolevel.scatter-heights.v1';
+try { Object.assign(state.scatterHeights, JSON.parse(localStorage.getItem(SCATTER_HEIGHTS_KEY) ?? '{}')); } catch { /* по умолчанию */ }
+
+/** Высота экземпляров пресета [мин, макс] в метрах: заданная пользователем или высота пресета ±25 %. */
+export function scatterHeightRange(id) {
+  const r = state.scatterHeights[id];
+  return Array.isArray(r) && r.length === 2 && r.every((v) => Number.isFinite(v) && v > 0) ? r : defaultHeightRange(id);
+}
+
+export function setScatterHeight(id, which, value) {
+  const r = [...scatterHeightRange(id)];
+  r[which] = Math.min(200, Math.max(0.1, Math.round(value * 10) / 10));
+  if (r[0] > r[1]) r[1 - which] = r[which]; // мин не больше макс
+  state.scatterHeights[id] = r;
+  try { localStorage.setItem(SCATTER_HEIGHTS_KEY, JSON.stringify(state.scatterHeights)); } catch { /* только на сессию */ }
+  renderScatterHeights();
+}
+
 export function renderScatterPanel() {
   $('#scatter-presets').innerHTML = SCATTER_PRESETS.map((p) =>
     `<button class="preset-btn${state.scatterPresets.includes(p.id) ? ' active' : ''}" data-scatter="${p.id}" title="${esc(p.description)}">` +
     `<span class="swatch" style="background:${p.color}"></span>${p.label}</button>`).join('');
+  renderScatterHeights();
   renderScatterCounts();
+}
+
+/** Высота от/до для каждого выбранного вида разброса. */
+export function renderScatterHeights() {
+  const el = $('#scatter-heights');
+  if (!state.scatterPresets.length) { el.innerHTML = ''; return; }
+  el.innerHTML = `<div class="kind-title sub-title">${tr('Высота, м')}</div>` + state.scatterPresets.map((id) => {
+    const p = PRESET_BY_ID[id];
+    const [lo, hi] = scatterHeightRange(id);
+    return `<div class="sh-row" title="${esc(tr('Каждый новый экземпляр получает случайную высоту в этих пределах (у пресета {h} м)', { h: p.size[1] }))}">` +
+      `<span class="swatch" style="background:${p.color}"></span><span class="sh-name">${esc(p.label)}</span>` +
+      `<input type="number" data-sh="${id}" data-which="0" value="${lo}" min="0.1" step="0.1" aria-label="${esc(tr('от'))}">` +
+      `<span>–</span><input type="number" data-sh="${id}" data-which="1" value="${hi}" min="0.1" step="0.1" aria-label="${esc(tr('до'))}"></div>`;
+  }).join('') + `<button class="mini" id="scatter-heights-reset" title="${esc(tr('Вернуть высоты пресетов ±25 %'))}">${tr('Сбросить')}</button>`;
 }
 
 export function renderScatterCounts() {

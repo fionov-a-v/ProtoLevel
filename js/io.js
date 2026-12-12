@@ -1,7 +1,7 @@
 import { Terrain } from './terrain.js';
 import { normalizeScatter, scatterCount } from './scatter.js';
 import { t as tr } from './i18n.js';
-import { PRESET_BY_ID, TERRAIN_LAYERS, KINDS, SCHEMA_VERSION, WALL_TYPES, ZONE_KINDS, PATH_KINDS, WALL_BY_ID, ZONE_BY_ID, PATH_BY_ID, ROAD_SURFACES, SURFACE_BY_ID } from './catalog.js';
+import { PRESET_BY_ID, layersOf, KINDS, SCHEMA_VERSION, WALL_TYPES, ZONE_KINDS, PATH_KINDS, WALL_BY_ID, ZONE_BY_ID, PATH_BY_ID, ROAD_SURFACES, SURFACE_BY_ID } from './catalog.js';
 
 // ---------- формат ----------
 /** Файл нашего формата `kind` (project | world | scatter | prefab-catalog)?
@@ -186,6 +186,7 @@ export function serializeProject(world) {
       sizeZ: t.sizeZ,
       cell: t.cell,
       maxHeight: t.maxHeight,
+      ...(t.customLayers?.length ? { customLayers: t.customLayers } : {}),
       heights: { encoding: 'u16le-base64', data: bytesToBase64(heightsToU16LE(t)) },
       splat: { encoding: 'u8-base64', data: bytesToBase64(t.splat) },
     },
@@ -208,6 +209,7 @@ export function deserializeProject(json) {
     x0: tj.origin?.[0] ?? 0, z0: tj.origin?.[1] ?? 0,
     cell: tj.cell ?? (tj.resolution ? tj.size / (tj.resolution - 1) : 1),
     maxHeight: tj.maxHeight,
+    customLayers: tj.customLayers,
     heights: u16LEToHeights(base64ToBytes(tj.heights.data), tj.maxHeight),
     splat: base64ToBytes(tj.splat.data),
   });
@@ -294,7 +296,7 @@ export function buildWorldJson(world) {
   for (let z = b.maxZ; z >= b.minZ - 1e-6; z -= step) {
     zs.push(r1(z));
     heightRows.push({ z: r1(z), h: xs.map((x) => r1(t.heightAt(x, z))) });
-    layerRows.push({ z: r1(z), map: xs.map((x) => TERRAIN_LAYERS[t.layerAt(x, z)]?.char ?? '?').join('') });
+    layerRows.push({ z: r1(z), map: xs.map((x) => layersOf(t)[t.layerAt(x, z)]?.char ?? '?').join('') });
   }
 
   const used = {};
@@ -350,7 +352,7 @@ export function buildWorldJson(world) {
         format: tr('RAW 8-bit, тот же порядок и размер, что у heightmap ({rx} × {rz}); значение = index слоя из layers.', { rx: t.resX, rz: t.resZ }),
       },
       stats: { minHeight: r1(st.min), maxHeight: r1(st.max), meanHeight: r1(st.mean) },
-      layers: TERRAIN_LAYERS.map((l) => ({ index: l.index, char: l.char, id: l.id, label: l.label, color: l.color })),
+      layers: layersOf(t).map((l) => ({ index: l.index, char: l.char, id: l.id, label: l.label, color: l.color })),
       overview: {
         note: tr('Грубая сетка рельефа с шагом {step} м для понимания формы мира. Строки — с севера на юг (у каждой указан z), столбцы — значения x из xs.', { step: r1(step) }),
         step: r1(step),

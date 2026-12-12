@@ -1,4 +1,4 @@
-import { TERRAIN_LAYERS, PRESET_BY_ID, WALL_BY_ID, ZONE_BY_ID, PATH_BY_ID, SURFACE_BY_ID, pathColor } from './catalog.js';
+import { layersOf, PRESET_BY_ID, WALL_BY_ID, ZONE_BY_ID, PATH_BY_ID, SURFACE_BY_ID, pathColor } from './catalog.js';
 import { segmentsOf, labelPoint } from './geom.js';
 import { t as tr } from './i18n.js';
 
@@ -7,7 +7,8 @@ import { t as tr } from './i18n.js';
 // Север — вверху. Её удобно показывать vision-моделям и людям.
 
 const hexRgb = (h) => { const n = parseInt(h.slice(1), 16); return [(n >> 16) & 255, (n >> 8) & 255, n & 255]; };
-const LAYER_RGB = TERRAIN_LAYERS.map((l) => hexRgb(l.color));
+// цвета слоёв окраски — у каждого мира свои (свои слои после встроенных)
+const layerRgb = (t) => layersOf(t).map((l) => hexRgb(l.color));
 
 export function renderTopdown(world, { maxPx = 2048 } = {}) {
   const t = world.terrain;
@@ -108,7 +109,7 @@ export function renderTopdown(world, { maxPx = 2048 } = {}) {
   ctx.fillText(tr('Поверхность'), lx, ly); ly += fs + 8;
   ctx.font = `${fs - 1}px system-ui, sans-serif`;
   const usedLayers = new Set(t.splat);
-  for (const l of TERRAIN_LAYERS) if (usedLayers.has(l.index)) legend(l.color, `${l.char}  ${l.label} (${l.id})`);
+  for (const l of layersOf(t)) if (usedLayers.has(l.index)) legend(l.color, `${l.char}  ${l.label} (${l.id})`);
   const section = (title, items) => {
     if (!items.length) return;
     ly += 8;
@@ -162,6 +163,7 @@ export function shadeTerrain(t) {
   const small = document.createElement('canvas');
   small.width = resX; small.height = resZ;
   const sctx = small.getContext('2d');
+  const LAYER_RGB = layerRgb(t);
   const img = sctx.createImageData(resX, resZ);
   const L = [-0.6, 0.75, 0.6]; // свет с северо-запада, сверху (x восток, y вверх, z север)
   const ll = Math.hypot(...L);

@@ -10,6 +10,7 @@ import { hiddenIds } from './groups.js';
 import { underlayDrawable } from './underlay.js';
 import { brushRing, canvas, handlesGroup, orbit, persp, ruler, top, viewport } from './scene.js';
 import { selectedEnts } from './selection.js';
+import { findEnt } from './world.js';
 import { snapXZ } from './tools.js';
 import { pointerInside } from './input.js';
 import { updateOrtho } from './view.js';
@@ -85,8 +86,10 @@ export function draw2D() {
   if (app.draft) {
     const pts = app.draft.points.slice();
     if (app.hit && pointerInside) { const { x, z } = snapXZ(app.hit.x, app.hit.z); pts.push([x, z]); }
-    const color = app.draft.type === 'wall' ? WALL_BY_ID[state.wallType].color : app.draft.type === 'zone' ? ZONE_BY_ID[state.zoneKind].color
-      : pathColor({ kind: state.pathKind, surface: state.roadSurface });
+    // при продлении — цвет продлеваемой стены/пути
+    const ext = app.draft.extend ? findEnt(app.draft.extend.id)?.e : null;
+    const color = app.draft.type === 'wall' ? WALL_BY_ID[ext?.type ?? state.wallType].color : app.draft.type === 'zone' ? ZONE_BY_ID[state.zoneKind].color
+      : pathColor(ext ?? { kind: state.pathKind, surface: state.roadSurface });
     ctx.beginPath();
     pts.forEach(([x, z], i) => (i ? ctx.lineTo(X(x), Y(z)) : ctx.moveTo(X(x), Y(z))));
     if (app.draft.type === 'zone' && pts.length > 2) ctx.closePath();

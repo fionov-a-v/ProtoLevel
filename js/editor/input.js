@@ -1,7 +1,7 @@
 // Ввод: мышь (выбор, рамка, перетаскивание, кисти, рисование) и клавиатура.
 
 import * as THREE from 'three';
-import { BRUSHES, TERRAIN_LAYERS } from '../catalog.js';
+import { BRUSHES } from '../catalog.js';
 import { r2 } from '../geom.js';
 import { t as tr } from '../i18n.js';
 import { app, state } from './state.js';
@@ -18,7 +18,8 @@ import {
   onTransformChange, pickAny, pickHandle, select, selectMany, selectedEnts, updateHandles, updateSelBox,
 } from './selection.js';
 import {
-  deleteSelected, dropToGround, duplicateSelected, focusSelected, placeNote, placeObject, rotateSelected,
+  copySelected, cutSelected, deleteSelected, dropToGround, duplicateSelected, focusSelected, pasteClipboard,
+  placeNote, placeObject, rotateSelected,
 } from './operations.js';
 import {
   addDraftPoint, cancelDraft, cancelPlacement, finishDraft, renderScatterCounts, scatterAt, setBrush,
@@ -99,7 +100,7 @@ export function updateHover() {
   raycaster.setFromCamera(pointer, app.camera);
   app.hit = pointerInside ? app.world.terrain.raycast(raycaster.ray) : null;
   $('#status-pos').textContent = app.hit
-    ? `X ${app.hit.x.toFixed(1)}   Z ${app.hit.z.toFixed(1)}   ${tr('высота {h} м', { h: app.hit.y.toFixed(2) })}   ${TERRAIN_LAYERS[app.world.terrain.layerAt(app.hit.x, app.hit.z)]?.label ?? ''}`
+    ? `X ${app.hit.x.toFixed(1)}   Z ${app.hit.z.toFixed(1)}   ${tr('высота {h} м', { h: app.hit.y.toFixed(2) })}   ${app.world.terrain.layers[app.world.terrain.layerAt(app.hit.x, app.hit.z)]?.label ?? ''}`
     : '—';
 
   brushRing.visible = (state.tool === 'terrain' || state.tool === 'scatter') && !!app.hit;
@@ -351,6 +352,9 @@ window.addEventListener('keydown', (e) => {
     else if (code === 'KeyY') { e.preventDefault(); redo(); }
     else if (code === 'KeyS') { e.preventDefault(); saveProject(); }
     else if (code === 'KeyD') { e.preventDefault(); duplicateSelected(); }
+    else if (code === 'KeyC') { if (app.selection.size) { e.preventDefault(); copySelected(); } }
+    else if (code === 'KeyX') { if (app.selection.size) { e.preventDefault(); cutSelected(); } }
+    else if (code === 'KeyV') { e.preventDefault(); pasteClipboard(); }
     else if (code === 'KeyA') {
       e.preventDefault();
       if (state.tool !== 'select') setTool('select');
@@ -370,11 +374,13 @@ window.addEventListener('keydown', (e) => {
   if (app.draft) {
     if (code === 'Enter' || code === 'NumpadEnter') { finishDraft(); e.preventDefault(); return; }
     if (code === 'Backspace') {
+      // при продлении убираются только новые точки
+      if (app.draft.extend && app.draft.points.length <= app.draft.extend.base) { e.preventDefault(); return; }
       app.draft.points.pop();
       if (!app.draft.points.length) cancelDraft(); else { updateDraftPreview(); updateHandles(); }
       e.preventDefault(); return;
     }
-    if (code === 'Escape') { cancelDraft(); e.preventDefault(); return; }
+    if (code === 'Escape') { cancelDraft(); updateModeHint(); e.preventDefault(); return; }
   }
   const digit = code.match(/^Digit([1-6])$/);
   if (digit) { setBrush(BRUSHES[+digit[1] - 1].id); return; }

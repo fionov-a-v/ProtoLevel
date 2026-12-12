@@ -49,13 +49,17 @@ WebGL: `bash tests/mk_smoke.sh`.
 
 - **World templates:** the New world dialog can start from a ready example: Riverside village (open world),
   Arena (team-versus-team combat), Mountain pass (linear level), or from an empty map.
-- **Terrain:** Raise, Lower, Smooth, Flatten, Noise and Paint brushes (8 surface layers).
+- **Terrain:** Raise, Lower, Smooth, Flatten, Noise and Paint brushes. 8 built-in surface layers plus your own
+  (“＋ Custom layer”: name and color, stored in the world, exported to `world.json`, Unity and Godot).
+- **Terrain heights:** the “Terrain heights…” dialog in the Map size section sets the height ceiling, raises or
+  lowers the whole terrain and scales the relief; objects and notes can stay on the ground. Undoable.
 - **Objects:** 22 presets (blockout, buildings, vegetation, rocks, props, gameplay), G/R/S gizmo, snapping to the grid and to the ground.
 - **Walls (W):** wall, half wall, fence, cliff, invisible boundary; drawn as polylines that follow the terrain.
 - **Zones (Z):** area, combat, safe, trigger, spawn zone, quest, restricted; highlighted right on the ground.
-- **Paths (P):** player route, patrol, arrow, road, river; the direction is shown with arrows.
-- **Scatter (L):** a brush that plants forests, bushes and rocks by the thousand. Set the density and size variation,
-  and keep plants off roads, water and steep slopes. Shift erases.
+- **Paths (P):** player route, patrol, arrow, road, river; the direction is shown with arrows. A path or a wall can be
+  extended: start drawing the same kind from its end, or use **Extend from end / start** in the inspector.
+- **Scatter (L):** a brush that plants forests, bushes and rocks by the thousand. Set the density, the height range in meters
+  for each kind (say, trees 6–12 m), and keep plants off roads, water and steep slopes. Shift erases.
 - **Carving into the terrain:** the **Carve into terrain** button on a road levels the roadbed and limits the grade by
   surface (asphalt 8 %, gravel 12 %, dirt 15 %, trail 30 %), with smooth slopes on the sides. On a river it digs a
   riverbed where the water never flows uphill. The inspector shows the road's current grade.
@@ -68,7 +72,8 @@ WebGL: `bash tests/mk_smoke.sh`.
   points can also be edited as text in the inspector.
 - **Object properties:** ID, name, group, tags, a note for the AI.
 - **Multi-selection:** Shift+drag draws a selection box, Shift/Ctrl+click adds or removes, Ctrl+A selects everything
-  visible. The selection can be dragged, duplicated (Ctrl+D), deleted, rotated (Q/E) and dropped to the ground (End) at once.
+  visible. The selection can be dragged, duplicated (Ctrl+D), copied and pasted under the cursor (Ctrl+C/X/V, also into another
+  world), deleted, rotated (Q/E) and dropped to the ground (End) at once.
 - **Groups:** named parts of the world (“Village”, “North forest”). A group can be hidden, locked (it can't be
   selected or moved in the viewport), renamed (double-click), copied next to itself with all its items, or ungrouped.
   Groups are saved in the project and in `world.json` (the `group` field), appear in `brief.md`, and become parent

@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { TERRAIN_LAYERS } from './catalog.js';
+import { TERRAIN_LAYERS, normalizeCustomLayers } from './catalog.js';
 import { t } from './i18n.js';
 
 // Мировые координаты (как в Unity): x — восток, z — север, y — вверх.
@@ -11,8 +11,6 @@ import { t } from './i18n.js';
 // heights[iz * resX + ix] — высота в метрах, iz = 0 — южный край, ix = 0 — западный.
 
 export const MAX_TERRAIN_SIDE = 1024; // м; больше — нужна разбивка на чанки (позже)
-
-const layerColors = TERRAIN_LAYERS.map((l) => new THREE.Color(l.color));
 
 /**
  * Фоновая картинка-подложка (общая для всех террейнов): текстура, прямоугольник [minX, minZ, maxX, maxZ] и прозрачность.
@@ -59,6 +57,8 @@ export class Terrain {
     this.heights = o.heights ?? new Float32Array(n).fill(o.baseHeight ?? 5);
     this.splat = o.splat ?? new Uint8Array(n);
     if (this.heights.length !== n || this.splat.length !== n) throw new Error(t('Размер данных рельефа не совпадает с размером карты'));
+    this.customLayers = normalizeCustomLayers(o.customLayers);
+    this._colorsFromLayers();
 
     this.version = 0; // растёт при каждом изменении высот/слоёв (для кэшей 2D-вида и миникарты)
     this.gridUniform = { value: 1 };
@@ -109,6 +109,27 @@ export class Terrain {
       );
     };
     this.mesh = this._buildMesh();
+  }
+
+  /** Все слои окраски: встроенные (0…7) и свои (8…). */
+  get layers() { return [...TERRAIN_LAYERS, ...this.customLayers]; }
+
+  _colorsFromLayers() { this.layerColors = this.layers.map((l) => new THREE.Color(l.color)); }
+
+  /**
+   * Заменить свои слои. remap — массив «старый индекс → новый» (после удаления слоя); клетки удалённого слоя
+   * и слоёв за концом списка становятся слоем 0.
+   */
+  setCustomLayers(list, remap = null) {
+    this.customLayers = normalizeCustomLayers(list);
+    this._colorsFromLayers();
+    const n = this.layers.length;
+    for (let i = 0; i < this.splat.length; i++) {
+      let v = this.splat[i];
+      if (remap) v = remap[v] ?? v;
+      this.splat[i] = v < n ? v : 0;
+    }
+    if (this.mesh) this.refreshAll();
   }
 
   /** Границы в мировых координатах. */
@@ -174,7 +195,7 @@ export class Terrain {
         // нормаль в координатах Three: (-dh/dx, 1, +dh/dz_north)
         const len = Math.hypot(dx, 1, dz);
         N[i * 3] = -dx / len; N[i * 3 + 1] = 1 / len; N[i * 3 + 2] = dz / len;
-        const col = layerColors[splat[i]] ?? layerColors[0];
+        const col = this.layerColors[splat[i]] ?? this.layerColors[0];
         // шум по мировым индексам, чтобы узор не «переезжал» при расширении карты
         const shade = 0.93 + 0.07 * hash2(ix + Math.round(this.x0 / cell), iz + Math.round(this.z0 / cell));
         C[i * 3] = col.r * shade; C[i * 3 + 1] = col.g * shade; C[i * 3 + 2] = col.b * shade;
@@ -315,7 +336,7 @@ export class Terrain {
       }
     }
     return new Terrain({
-      cell: this.cell, maxHeight: this.maxHeight,
+      cell: this.cell, maxHeight: this.maxHeight, customLayers: this.customLayers,
       sizeX: this.sizeX + addX * this.cell, sizeZ: this.sizeZ + addZ * this.cell,
       x0: this.x0 - offX * this.cell, z0: this.z0 - offZ * this.cell,
       heights, splat,
@@ -324,7 +345,10 @@ export class Terrain {
 
   /** Снимок данных для undo. */
   snapshot() {
-    return { x0: this.x0, z0: this.z0, sizeX: this.sizeX, sizeZ: this.sizeZ, heights: this.heights.slice(), splat: this.splat.slice() };
+    return {
+      x0: this.x0, z0: this.z0, sizeX: this.sizeX, sizeZ: this.sizeZ, maxHeight: this.maxHeight,
+      customLayers: structuredClone(this.customLayers), heights: this.heights.slice(), splat: this.splat.slice(),
+    };
   }
   sameShape(s) { return s.x0 === this.x0 && s.z0 === this.z0 && s.sizeX === this.sizeX && s.sizeZ === this.sizeZ; }
 

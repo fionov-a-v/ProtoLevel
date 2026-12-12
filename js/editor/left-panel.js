@@ -1,9 +1,9 @@
 // Левая панель: инструменты, кисти, слои, пресеты объектов, стены/зоны/пути, разброс.
 
-import { BRUSHES, KINDS, PRESETS, TERRAIN_LAYERS } from '../catalog.js';
+import { BRUSHES, KINDS, PRESETS } from '../catalog.js';
 import { t as tr } from '../i18n.js';
 import { app, state } from './state.js';
-import { DRAW_DEFS, cancelPlacement, renderDrawPanel, renderScatterCounts, renderScatterPanel, setBrush, setRadius, setScatterRadius, setTool, startPlacement, updateDraftPreview, updateModeHint } from './tools.js';
+import { DRAW_DEFS, cancelPlacement, renderDrawPanel, renderScatterCounts, renderScatterHeights, renderScatterPanel, setScatterHeight, setBrush, setRadius, setScatterRadius, setTool, startPlacement, updateDraftPreview, updateModeHint } from './tools.js';
 import { applySnapSettings } from './input.js';
 import { extendMap, history, markDirty, rebuildAll } from './world.js';
 import { focusSelected } from './operations.js';
@@ -23,10 +23,6 @@ export function buildLeftPanel() {
   $('#brushes').innerHTML = BRUSHES.map((b, i) =>
     `<button class="brush" data-brush="${b.id}" title="${esc(b.hint)}">${b.icon} ${b.label}<kbd>${i + 1}</kbd></button>`).join('');
   $('#brushes').addEventListener('click', (e) => { const b = e.target.closest('[data-brush]'); if (b) setBrush(b.dataset.brush); });
-
-  $('#layers').innerHTML = TERRAIN_LAYERS.map((l) =>
-    `<button class="layer-btn" data-layer="${l.index}" title="${l.id}"><i style="background:${l.color}"></i>${l.label}</button>`).join('');
-  $('#layers').addEventListener('click', (e) => { const b = e.target.closest('[data-layer]'); if (b) setLayer(+b.dataset.layer); });
 
   const byKind = {};
   for (const p of PRESETS) (byKind[p.kind] ??= []).push(p);
@@ -83,7 +79,16 @@ export function buildLeftPanel() {
   });
   $('#scatter-radius').addEventListener('input', (e) => setScatterRadius(+e.target.value));
   $('#scatter-density').addEventListener('input', (e) => { state.scatterDensity = +e.target.value; $('#scatter-density-val').textContent = state.scatterDensity; });
-  $('#scatter-var').addEventListener('input', (e) => { state.scatterVar = +e.target.value / 100; $('#scatter-var-val').textContent = e.target.value; });
+  $('#scatter-heights').addEventListener('change', (e) => {
+    const inp = e.target.closest('[data-sh]');
+    if (inp && Number.isFinite(+inp.value) && inp.value !== '') setScatterHeight(inp.dataset.sh, +inp.dataset.which, +inp.value);
+  });
+  $('#scatter-heights').addEventListener('click', (e) => {
+    if (e.target.id !== 'scatter-heights-reset') return;
+    for (const id of state.scatterPresets) delete state.scatterHeights[id];
+    try { localStorage.setItem('protolevel.scatter-heights.v1', JSON.stringify(state.scatterHeights)); } catch { /* только на сессию */ }
+    renderScatterHeights();
+  });
   $('#scatter-avoid').addEventListener('change', (e) => { state.scatterAvoid = e.target.checked; });
   $('#scatter-slope').addEventListener('change', (e) => { state.scatterSlope = e.target.checked; });
   for (const b of document.querySelectorAll('[data-extend]')) b.addEventListener('click', () => extendMap(b.dataset.extend));
@@ -175,8 +180,5 @@ export function buildLeftPanel() {
   $('#scene-list').addEventListener('dblclick', (e) => { const it = e.target.closest('[data-id]'); if (it) { select(it.dataset.id); focusSelected(); } });
 }
 
-export function setLayer(i) {
-  state.layer = i;
-  document.querySelectorAll('[data-layer]').forEach((b) => b.classList.toggle('active', +b.dataset.layer === i));
-  if (state.brush !== 'paint') setBrush('paint');
-}
+// палитра слоёв окраски — в layers.js (свои слои мира)
+export { setLayer } from './layers.js';

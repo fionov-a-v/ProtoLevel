@@ -33,12 +33,18 @@ namespace ProtoLevel.Importer
     /// <summary>Импорт экспорта ProtoLevel в открытую сцену.</summary>
     public class ProtoLevelImporter
     {
-        // слои террейна: 0..7 — слои ProtoLevel, дальше — покрытия дорог
-        static readonly string[] LayerIds = { "grass", "forest", "dirt", "sand", "road", "rock", "water", "snow", "road_asphalt", "road_gravel", "road_dirt", "road_trail" };
-        static readonly string[] LayerColors = { "#6f9e4c", "#4b6e36", "#8a6a45", "#d6c189", "#66605a", "#8e8d89", "#3f79b5", "#eef2f5", "#4b4c52", "#9d9282", "#86653f", "#b0956a" };
+        // слои террейна: 0..7 — встроенные слои ProtoLevel, 8.. — свои слои мира (terrain.layers в world.json),
+        // RoadLayerBase.. — покрытия дорог (их рисует импортёр по путям)
+        static readonly string[] LayerIds = { "grass", "forest", "dirt", "sand", "road", "rock", "water", "snow" };
+        static readonly string[] LayerColors = { "#6f9e4c", "#4b6e36", "#8a6a45", "#d6c189", "#66605a", "#8e8d89", "#3f79b5", "#eef2f5" };
         const int WaterLayer = 6;
+        const int RoadLayerBase = 1000;
+        static readonly string[] RoadLayerIds = { "road_asphalt", "road_gravel", "road_dirt", "road_trail" };
+        static readonly string[] RoadLayerColors = { "#4b4c52", "#9d9282", "#86653f", "#b0956a" };
         static readonly Dictionary<string, int> SurfaceLayer = new Dictionary<string, int>
-            { { "asphalt", 8 }, { "gravel", 9 }, { "dirt", 10 }, { "trail", 11 } };
+            { { "asphalt", RoadLayerBase }, { "gravel", RoadLayerBase + 1 }, { "dirt", RoadLayerBase + 2 }, { "trail", RoadLayerBase + 3 } };
+        // свои слои мира: index → (id, цвет)
+        readonly Dictionary<int, (string id, string color)> customLayers = new Dictionary<int, (string, string)>();
 
         readonly WorldPackage pkg;
         readonly ImportOptions opt;
@@ -82,6 +88,14 @@ namespace ProtoLevel.Importer
             this.opt = opt;
             hf = HeightField.From(pkg);
             assetDir = $"{opt.outputFolder.TrimEnd('/')}/{Slug(pkg.Name)}";
+            foreach (var lo in (pkg.json.Obj("terrain") ?? new Dictionary<string, object>()).Arr("layers"))
+            {
+                if (!(lo is Dictionary<string, object> l)) continue;
+                int index = (int)l.Num("index", -1);
+                if (index < LayerIds.Length || index >= RoadLayerBase) continue;
+                string id = Slug(l.Str("id", $"layer_{index}"));
+                customLayers[index] = (id.Length > 0 ? id : $"layer_{index}", l.Str("color", "#c080ff"));
+            }
             foreach (var kv in Shapes.Presets) presets[kv.Key] = kv.Value;
             var jp = pkg.json.Obj("presets");
             if (jp != null)
@@ -173,7 +187,7 @@ namespace ProtoLevel.Importer
 
             // какие слои реально нужны
             var used = new SortedSet<int>();
-            if (hf.layers != null) foreach (var l in hf.layers) used.Add(Mathf.Clamp(l, 0, 7));
+            if (hf.layers != null) foreach (var l in hf.layers) used.Add(KnownLayer(l));
             else used.Add(0);
             var roads = opt.paintRoads ? CollectRoadStrokes() : new List<Stroke>();
             foreach (var s in roads) used.Add(s.layer);
@@ -281,7 +295,7 @@ namespace ProtoLevel.Importer
             for (int i = 0; i < ares; i++)
             {
                 float x = ox + (i + 0.5f) * tx, z = oz + (j + 0.5f) * tz;
-                int l = Mathf.Clamp(hf.Layer(x, z), 0, 7);
+                int l = KnownLayer(hf.Layer(x, z));
                 a[j, i, slot.TryGetValue(l, out var s) ? s : 0] = 1;
             }
             // дороги и реки поверх, с мягким краем в один тексель
@@ -319,16 +333,30 @@ namespace ProtoLevel.Importer
             return Vector2.Distance(p, a + ab * t);
         }
 
+        /// <summary>Слой из карты слоёв: встроенный, свой слой мира или 0 (трава), если такого нет.</summary>
+        int KnownLayer(int l) => l >= 0 && l < LayerIds.Length || customLayers.ContainsKey(l) ? l : 0;
+
+        string LayerId(int index) =>
+            index < LayerIds.Length ? LayerIds[index]
+            : index >= RoadLayerBase ? RoadLayerIds[index - RoadLayerBase]
+            : customLayers.TryGetValue(index, out var c) ? c.id : LayerIds[0];
+
+        string LayerColor(int index) =>
+            index < LayerColors.Length ? LayerColors[index]
+            : index >= RoadLayerBase ? RoadLayerColors[index - RoadLayerBase]
+            : customLayers.TryGetValue(index, out var c) ? c.color : LayerColors[0];
+
         TerrainLayer MakeTerrainLayer(int index)
         {
-            var baseColor = ProtoLevelPalette.Hex(LayerColors[index], Color.gray);
+            var baseColor = ProtoLevelPalette.Hex(LayerColor(index), Color.gray);
             const int n = 64;
-            var tex = new Texture2D(n, n, TextureFormat.RGBA32, true) { name = $"pl_{LayerIds[index]}", wrapMode = TextureWrapMode.Repeat };
+            int seed = index % 97;
+            var tex = new Texture2D(n, n, TextureFormat.RGBA32, true) { name = $"pl_{LayerId(index)}", wrapMode = TextureWrapMode.Repeat };
             var px = new Color[n * n];
             for (int y = 0; y < n; y++)
             for (int x = 0; x < n; x++)
             {
-                float s = Mathf.Sin((x + index * 17) * 12.9898f + (y + index * 31) * 78.233f) * 43758.5453f;
+                float s = Mathf.Sin((x + seed * 17) * 12.9898f + (y + seed * 31) * 78.233f) * 43758.5453f;
                 float k = 0.9f + 0.2f * (s - Mathf.Floor(s));
                 px[y * n + x] = new Color(baseColor.r * k, baseColor.g * k, baseColor.b * k, 1);
             }
@@ -337,13 +365,13 @@ namespace ProtoLevel.Importer
             AssetDatabase.CreateAsset(tex, $"{assetDir}/Terrain/{tex.name}.asset");
             var layer = new TerrainLayer
             {
-                name = LayerIds[index],
+                name = LayerId(index),
                 diffuseTexture = tex,
                 tileSize = new Vector2(4, 4),
                 smoothness = index == WaterLayer ? 0.85f : 0f,
                 metallic = 0f,
             };
-            AssetDatabase.CreateAsset(layer, $"{assetDir}/Terrain/{LayerIds[index]}.terrainlayer");
+            AssetDatabase.CreateAsset(layer, $"{assetDir}/Terrain/{LayerId(index)}.terrainlayer");
             return layer;
         }
 
