@@ -44,6 +44,7 @@
       <button data-cmd="undo" title="Отменить (Ctrl+Z)">↶</button>
       <button data-cmd="redo" title="Повторить (Ctrl+Shift+Z / Ctrl+Y)">↷</button>
     </div>
+    <button id="btn-play" class="play" title="Пройтись по уровню капсулой игрока: от первого или третьего лица, с прыжком и таймером маршрутов (Esc — выход)">▶ Прогулка</button>
     <div class="group">
       <button data-cmd="view" id="btn-view" title="Переключить вид (T)">Вид: 3D</button>
       <div class="menu">
@@ -144,6 +145,35 @@
       <div class="hint">Выбери предмет → клик по земле. <kbd>Q</kbd>/<kbd>E</kbd> — поворот, <kbd>Esc</kbd> — закончить.</div>
     </section>
 
+    <section id="playtest-panel" data-panel-for="playtest">
+      <h3>Прогулка</h3>
+      <div class="size-row"><label for="pt-start">Старт</label><select id="pt-start"></select></div>
+      <div class="pt-view">
+        <label class="chk"><input type="radio" name="pt-view" value="1"> От 1-го лица</label>
+        <label class="chk"><input type="radio" name="pt-view" value="3"> От 3-го</label>
+      </div>
+      <div class="pt-grid">
+        <label>Рост, м<input type="number" data-pt="height" step="0.05"></label>
+        <label>Прыжок, м<input type="number" data-pt="jump" step="0.1"></label>
+        <label>Шаг, м/с<input type="number" data-pt="walk" step="0.5"></label>
+        <label>Бег, м/с<input type="number" data-pt="run" step="0.5"></label>
+        <label title="Насколько высокую ступеньку игрок перешагивает без прыжка">Ступенька, м<input type="number" data-pt="step" step="0.05"></label>
+        <label title="Круче этого склона вверх не подняться">Макс. уклон, °<input type="number" data-pt="maxSlope" step="1"></label>
+      </div>
+      <div class="kind-title sub-title">Маршруты</div>
+      <div id="pt-routes"></div>
+      <table class="keys compact">
+        <tr><td>WASD / стрелки</td><td>идти</td></tr>
+        <tr><td>Shift</td><td>бег</td></tr>
+        <tr><td>Пробел</td><td>прыжок</td></tr>
+        <tr><td>Мышь</td><td>обзор (клик — захватить мышь)</td></tr>
+        <tr><td><kbd>C</kbd></td><td>первое / третье лицо</td></tr>
+        <tr><td><kbd>R</kbd></td><td>вернуться на старт</td></tr>
+        <tr><td><kbd>Esc</kbd></td><td>закончить</td></tr>
+      </table>
+      <div class="btns"><button id="pt-restart">На старт</button><button id="pt-stop" class="accent">■ Закончить</button></div>
+    </section>
+
     <section id="world-panel" data-panel-for="world">
       <h3>Размер и высоты</h3>
       <div class="info" id="map-size-info"></div>
@@ -198,6 +228,8 @@
       <div id="compass" title="Север (+Z в Unity)"><div class="needle">▲</div><div class="n">С</div></div>
       <div id="mode-hint"></div>
     </div>
+    <div id="pt-hud" hidden></div>
+    <div id="pt-cross" hidden></div>
   </main>
 
   <aside id="right">
@@ -289,6 +321,7 @@
       <tr><td>Миникарта</td><td>клик или перетаскивание — перенести камеру</td></tr>
       <tr><td>Ctrl+Z / Ctrl+Shift+Z</td><td>отмена / повтор</td></tr>
       <tr><td>Ctrl+S</td><td>сохранить проект</td></tr>
+      <tr><td>▶ Прогулка</td><td>пройтись по уровню: WASD, Shift — бег, Пробел — прыжок, C — вид, Esc — выход</td></tr>
       <tr><td><kbd>Esc</kbd></td><td>снять выбор / закончить расстановку</td></tr>
     </table>
     <menu><button value="ok" class="accent">Понятно</button></menu>

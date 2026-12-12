@@ -14,6 +14,7 @@ import { findEnt } from './world.js';
 import { snapXZ } from './tools.js';
 import { pointerInside } from './input.js';
 import { updateOrtho } from './view.js';
+import { drawPlaytest2D } from './playtest-mode.js';
 
 // ======================= 2D-режим (без WebGL) =======================
 const view2dCtx = app.mode2d ? canvas.getContext('2d') : null;
@@ -123,6 +124,7 @@ export function draw2D() {
     ctx.restore();
   }
   ruler.draw2D(ctx, X, Y);
+  drawPlaytest2D(ctx, X, Y, kv);
   drawScaleBar(ctx, kv, h);
 }
 

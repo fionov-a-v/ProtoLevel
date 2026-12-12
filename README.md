@@ -86,6 +86,13 @@ WebGL: `bash tests/mk_smoke.sh`.
   stores the prefab path (`prefab`), and the importer places it directly, no Prefab Map needed.
 - **Ruler (M):** clicks add points. Each segment shows its length, bearing, height difference and grade; vertices show
   angles. The status bar shows the total length in a straight line and along the ground.
+- **Playtest (▶ Playtest):** walk the level as a player capsule in first or third person (C); in 2D mode, from above.
+  WASD to walk, Shift to run, Space to jump, mouse to look, R to restart, Esc to exit. Height, speeds, jump height,
+  step height and maximum slope are adjustable. Start from the player spawn or the view centre. Walls, houses, crates,
+  tree trunks and rocks block you the same way the Unity and Godot colliders do; bushes and gameplay markers don't.
+  Ramps and stairs can be climbed, and water halves your speed. A hint at the bottom tells you whether you can jump onto
+  the ledge ahead. Each player route shows its walking and running time, and during the walk a timer starts at the
+  route's start and stops at its end.
 - **Minimap:** in the bottom-right corner of the viewport; the frame shows what the camera sees; click or drag to move the camera.
 - **Underlay:** a PNG/JPG (a plan, a sketch, a screenshot) draped over the terrain and the top view (World panel). Opacity and bounds
   are adjustable (by default it stretches over the whole map). Stored in the project, not exported.

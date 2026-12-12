@@ -57,6 +57,24 @@ html, body { margin: 0; height: 100%; background: var(--bg); overflow: hidden; }
 .menu-pop .chk { padding: 5px 9px; border-radius: 4px; }
 .menu-pop .chk:hover { background: #3a414d; }
 
+/* Прогулка */
+button.play { background: #24563a; border-color: #3ccf6a; }
+button.play:hover { background: #2d6b48; }
+body.playtest button.play { background: #6b2a24; border-color: #e0574c; }
+body.playtest #rail, body.playtest #right, body.playtest #topbar > :not(#btn-play):not(.brand) { pointer-events: none; opacity: .4; }
+.pt-view { display: flex; gap: 12px; margin: 4px 0 8px; }
+.pt-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 4px 8px; }
+.pt-grid label { font-size: 11.5px; color: var(--muted); }
+.pt-grid input { display: block; width: 100%; margin-top: 2px; }
+.pt-route { font-size: 12px; margin: 4px 0; line-height: 1.35; }
+.pt-ok { color: #7fd28a; }
+.pt-bad { color: #ff8a80; }
+#pt-hud { position: absolute; left: 50%; bottom: 14px; transform: translateX(-50%); z-index: 6; pointer-events: none;
+  background: rgba(20,22,27,.8); border: 1px solid #3a404b; border-radius: 6px; padding: 6px 12px; font-size: 12.5px;
+  line-height: 1.5; color: #e6eaf0; text-align: center; white-space: nowrap; font-variant-numeric: tabular-nums; }
+#pt-cross { position: absolute; left: 50%; top: 50%; width: 6px; height: 6px; margin: -3px 0 0 -3px; border-radius: 50%;
+  background: rgba(255,255,255,.85); box-shadow: 0 0 0 1px rgba(0,0,0,.6); z-index: 6; pointer-events: none; }
+
 /* Вкладки правой панели */
 .tabs { display: flex; gap: 2px; padding: 6px 8px 0; border-bottom: 1px solid var(--line); flex: none; }
 .tab { border: 1px solid transparent; border-bottom: none; border-radius: 5px 5px 0 0; background: transparent; color: var(--muted); padding: 5px 10px; margin-bottom: -1px; }

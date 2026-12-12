@@ -17,6 +17,7 @@ import { isMulti } from './selection.js';
 import { isHidden, isLocked } from './groups.js';
 import { stroke, updateHover } from './input.js';
 import { draw2D, updateMinimap } from './view2d-mode.js';
+import { updatePlaytest } from './playtest-mode.js';
 
 // ======================= Вид =======================
 export function setTopView(on) {
@@ -113,7 +114,7 @@ function updateEdgeButtons() {
   for (const [dir, [x, z, d, side]] of Object.entries(pos)) {
     const o = edgeBtns[dir];
     const can = side + state.extendStep <= MAX_TERRAIN_SIDE;
-    o.visible = !stroke && !app.draft && can && d < 1;
+    o.visible = !stroke && !app.draft && !app.playtest && can && d < 1;
     if (!o.visible) continue;
     o.position.set(x, T.heightAt(x, z) + 2, -z);
     const label = `＋${tr('{n} м', { n: state.extendStep })} ${EDGE_ARROW[dir]}`;
@@ -147,7 +148,7 @@ function toScreen(x, y, z) {
 }
 /** Значок стоит у крайней точки, сдвинутый наружу по направлению линии (на экране), чтобы не мешать ручке вершины. */
 function updateExtendButtons() {
-  const f = !app.draft && !stroke && state.tool === 'select' && !isMulti() ? findEnt(app.selectedId) : null;
+  const f = !app.draft && !stroke && !app.playtest && state.tool === 'select' && !isMulti() ? findEnt(app.selectedId) : null;
   const ok = !!f && (f.type === 'path' || f.type === 'wall') && !f.e.closed && f.e.points.length >= 2 && !isLocked(f.e.id) && !isHidden(f.e.id);
   const T = app.world.terrain;
   for (const b of extBtns) {
@@ -188,7 +189,8 @@ function frame() {
       });
     }
   }
-  if (!app.topView) orbit.update();
+  if (app.playtest) updatePlaytest(dt);
+  else if (!app.topView) orbit.update();
   // заметки, привязанные к объектам, следуют за ними
   for (const n of app.world.notes) {
     if (!n.attachedTo) continue;

@@ -253,7 +253,11 @@ export function renderDrawPanel() {
 export function updateModeHint() {
   let t;
   const tool = state.tool;
-  if (app.draft?.extend) t = tr('Продление {id}: ЛКМ — новые точки, Enter/двойной клик — готово, Backspace — убрать точку, Esc — отмена', { id: app.draft.extend.id });
+  if (app.playtest) {
+    t = app.mode2d
+      ? tr('Прогулка (вид сверху): WASD — идти (W — север), Shift — бег, Пробел — прыжок, колесо — зум, R — на старт, Esc — выход')
+      : tr('Прогулка: WASD — идти, Shift — бег, Пробел — прыжок, мышь — обзор (клик — захватить), C — вид, R — на старт, Esc — выход');
+  } else if (app.draft?.extend) t = tr('Продление {id}: ЛКМ — новые точки, Enter/двойной клик — готово, Backspace — убрать точку, Esc — отмена', { id: app.draft.extend.id });
   else if (tool === 'terrain') t = tr('Кисть «{name}»: ЛКМ — рисовать, Shift — инверсия, [ ] — радиус', { name: BRUSHES.find((b) => b.id === state.brush).label });
   else if (tool === 'place') t = tr('Расстановка «{name}»: ЛКМ — поставить, Q/E — поворот ({rot}°), Esc — закончить', { name: PRESET_BY_ID[state.placePreset]?.label, rot: state.ghostRot });
   else if (tool === 'wall') t = tr('Стена «{name}»: ЛКМ — точки, двойной клик/Enter — готово, Esc — отмена', { name: WALL_BY_ID[state.wallType].label });
@@ -265,7 +269,7 @@ export function updateModeHint() {
     ? tr('Разброс ({list}): ЛКМ — сажать, Shift — стирать, [ ] — радиус', { list: state.scatterPresets.map((id) => PRESET_BY_ID[id].label.toLowerCase()).join(', ') })
     : tr('Разброс: выберите слева, что сажать (деревья, кусты, камни)');
   else t = tr('Выбор: ЛКМ — выбрать, выбранное тяни мышью; Shift+рамка или Shift/Ctrl+клик — несколько; серая точка — новая вершина');
-  t += app.topView ? tr(' · Вид сверху: ПКМ/СКМ — сдвиг, колесо — зум') : tr(' · ПКМ — вращать, СКМ — сдвиг, колесо — зум');
+  if (!app.playtest) t += app.topView ? tr(' · Вид сверху: ПКМ/СКМ — сдвиг, колесо — зум') : tr(' · ПКМ — вращать, СКМ — сдвиг, колесо — зум');
   if (app.mode2d) t = tr('2D-режим · ') + t;
   $('#mode-hint').textContent = t;
   $('#mode-hint').title = t; // подсказка в одну строку, целиком — при наведении

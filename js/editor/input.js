@@ -133,6 +133,7 @@ canvas.addEventListener('contextmenu', (e) => e.preventDefault());
 canvas.addEventListener('pointermove', (e) => {
   pointerInside = true;
   updatePointer(e);
+  if (app.playtest) return;
   if (panDrag) {
     const mpp = (2 * top.scale) / canvas.clientHeight;
     top.cx -= (e.clientX - panDrag.x) * mpp;
@@ -197,6 +198,7 @@ canvas.addEventListener('pointermove', (e) => {
 
 canvas.addEventListener('pointerdown', (e) => {
   updatePointer(e);
+  if (app.playtest) return;
   if (e.button === 1 || e.button === 2) {
     if (app.topView) { panDrag = { x: e.clientX, y: e.clientY }; canvas.setPointerCapture(e.pointerId); }
     return;
@@ -345,6 +347,7 @@ window.addEventListener('keydown', (e) => {
     return;
   }
   if (document.querySelector('dialog[open]')) return;
+  if (app.playtest) return; // клавиши прогулки — в playtest-mode.js
   const ctrl = e.ctrlKey || e.metaKey;
   const code = e.code;
   if (ctrl) {
