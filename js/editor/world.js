@@ -4,7 +4,7 @@ import * as THREE from 'three';
 import { CSS2DObject } from 'three/addons/renderers/CSS2DRenderer.js';
 import { MAX_TERRAIN_SIDE, Terrain } from '../terrain.js';
 import { applyTransform, buildObjectMesh } from '../objects.js';
-import { buildNote, buildPath, buildWall, buildZone, disposeVisual, labelOf, paintOverlay } from '../annotations.js';
+import { buildContour, buildNote, buildPath, buildWall, buildZone, disposeVisual, labelOf, paintOverlay } from '../annotations.js';
 import { centroid, r2 } from '../geom.js';
 import { History } from '../history.js';
 import * as io from '../io.js';
@@ -22,12 +22,13 @@ import { updateOrtho } from './view.js';
 import { minimap } from './view2d-mode.js';
 import { renderLayerPalette } from './layers.js';
 import { updateHeightInfo } from './world-settings.js';
+import { CONTOUR_COLOR, cview, resetContourCache, syncContours } from './contours-mode.js';
 
 // ======================= История / автосохранение =======================
 export const history = new History(
   () => ({
     terrain: app.world.terrain.snapshot(),
-    layers: JSON.stringify({ ...Object.fromEntries(io.LAYER_KEYS.map((k) => [k, app.world[k]])), scatter: app.world.scatter ?? {}, groups: app.world.groups ?? [] }),
+    layers: JSON.stringify({ ...Object.fromEntries(io.LAYER_KEYS.map((k) => [k, app.world[k]])), contours: app.world.contours ?? [], scatter: app.world.scatter ?? {}, groups: app.world.groups ?? [] }),
   }),
   (snap) => {
     const T = app.world.terrain;
@@ -37,13 +38,15 @@ export const history = new History(
       T.customLayers = structuredClone(snap.terrain.customLayers ?? []);
       T._colorsFromLayers();
       T.splat.set(snap.terrain.splat);
+      T.base = snap.terrain.base ? snap.terrain.base.slice() : null;
       T.refreshAll();
     } else {
       // undo/redo расширения карты — другой размер террейна
       swapTerrain(new Terrain({ ...snap.terrain, cell: T.cell, maxHeight: snap.terrain.maxHeight ?? T.maxHeight }));
     }
     renderLayerPalette();
-    Object.assign(app.world, JSON.parse(snap.layers));
+    Object.assign(app.world, { contours: [] }, JSON.parse(snap.layers));
+    resetContourCache(); // рельеф уже из снимка — пересчитывать нечего
     rebuildAll();
     selectMany([...app.selection].filter((id) => findEnt(id) && !isHidden(id) && !isLocked(id)));
   }
@@ -51,6 +54,7 @@ export const history = new History(
 
 export let saveTimer = null;
 export function markDirty() {
+  syncContours(); // горизонтали поменялись — рельеф под ними пересчитывается
   minimap.invalidate();
   clearTimeout(saveTimer);
   saveTimer = setTimeout(autosaveNow, 700);
@@ -78,6 +82,8 @@ export function setWorld(w) {
   app.world = w;
   app.world.groups ??= [];
   app.world.underlay ??= null;
+  app.world.contours ??= [];
+  resetContourCache();
   registerCatalog();
   scene.add(app.world.terrain.mesh);
   app.world.terrain.setGrid($('#opt-grid').checked);
@@ -167,7 +173,7 @@ export function nextId(prefix) {
 export function idPrefix({ type, e }) {
   // префаб из каталога: "prefab:barn_a" → id "barn_a_01" (id — только латиница, цифры и _)
   const obj = String(e.preset).replace(/^prefab:/, '').toLowerCase().replace(/[^a-z0-9_]+/g, '_').replace(/^_+|_+$/g, '') || 'prefab';
-  return { object: obj, wall: e.type, zone: `zone_${e.kind}`, path: e.kind, note: 'note' }[type];
+  return { object: obj, wall: e.type, zone: `zone_${e.kind}`, path: e.kind, note: 'note', contour: 'contour' }[type];
 }
 
 export function noteAnchor(n) {
@@ -194,6 +200,7 @@ export function buildVis(type, e) {
     if (type === 'wall') g = buildWall(e, T);
     else if (type === 'zone') g = buildZone(e, T);
     else if (type === 'path') g = buildPath(e, T);
+    else if (type === 'contour') g = buildContour(e, T, CONTOUR_COLOR, app.world.contours.indexOf(e) * 2.4); // ≈137° — подписи вразброс
     else {
       g = buildNote(e, noteAnchor(e));
       const card = g.children.find((c) => c.isCSS2DObject);
@@ -208,7 +215,7 @@ export function buildVis(type, e) {
   }
   g.userData.entId = e.id;
   g.userData.type = type;
-  g.visible = !groupOf(e)?.hidden;
+  g.visible = !groupOf(e)?.hidden && (type !== 'contour' || cview.on);
   vis.set(e.id, g);
   markLabels(g, app.selection.has(e.id));
   return g;
@@ -252,7 +259,9 @@ export function rebuildAll() {
 
 /** После изменения рельефа: стены, зоны и пути заново «ложатся» на землю. */
 export function rebuildDraped() {
-  for (const key of ['walls', 'zones', 'paths']) for (const e of app.world[key]) { removeVis(e.id); buildVis(key === 'walls' ? 'wall' : key === 'zones' ? 'zone' : 'path', e); }
+  for (const [type, key] of [['wall', 'walls'], ['zone', 'zones'], ['path', 'paths'], ['contour', 'contours']]) {
+    for (const e of app.world[key] ?? []) { removeVis(e.id); buildVis(type, e); }
+  }
   scatterView.rebuild(app.world); // деревья заново встают на рельеф
   updateHandles();
   if (app.selection.size) updateSelBox();

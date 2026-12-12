@@ -54,6 +54,14 @@ WebGL: `bash tests/mk_smoke.sh`.
   Arena (team-versus-team combat), Mountain pass (linear level), or from an empty map.
 - **Terrain:** Raise, Lower, Smooth, Flatten, Noise and Paint brushes. 8 built-in surface layers plus your own
   (“＋ Custom layer”: name and color, stored in the world, exported to `world.json`, Unity and Godot).
+- **Contours (lasso, H):** the Lasso brush (7) outlines an area — freehand by dragging, or by points with clicks
+  (press 7 again to switch; close with a click on the first point, Enter or a double-click) — and turns it into a contour — a plateau at the chosen
+  level with a transition around it: smooth, straight, convex, concave or cliff, with its width, outside or inside
+  the outline. H toggles the contour view: terrain isolines plus the contour outlines. Contours stay editable — drag
+  the outline or its points, change the level or the transition, and the terrain is recomputed; deleting a contour
+  restores the terrain that was under it. Select two neighbor contours (one inside the other) with Shift+click to
+  add intermediate contours between them: the count or the step, and the spacing — even, denser at the outer or the
+  inner one, or in the middle. Contours are saved in the project file; exports get the resulting terrain.
 - **Terrain heights:** the “Terrain heights…” dialog in the World panel sets the height ceiling, raises or
   lowers the whole terrain and scales the relief; objects and notes can stay on the ground. Undoable.
 - **Objects:** 22 presets (blockout, buildings, vegetation, rocks, props, gameplay), G/R/S gizmo, snapping to the grid and to the ground.
@@ -169,6 +177,7 @@ js/brief.js       brief.md generator
 js/zip.js         minimal ZIP writer
 js/gltf.js        glTF 2.0 / GLB writer and the blockout export
 js/terrain.js     heightmap, brushes, raycast
+js/contours.js    contours: terrain from nested outlines, intermediates, isolines
 js/scatter.js     scatter: data, brush, instancing
 js/carve.js       carving roads and rivers into the terrain, grades
 js/objects.js     blockout models of presets, transforms
@@ -179,7 +188,8 @@ js/main.js        entry point: interface language, startup, window.ws for debugg
 js/editor/        the app itself: state.js (shared state), scene.js (Three.js setup), world.js (history,
                   autosave, entities), selection.js, operations.js, tools.js, input.js, view.js,
                   view2d-mode.js (no-WebGL mode, minimap), files.js (save/export/new world), panels:
-                  left-panel.js, groups.js, underlay.js, prefabs.js, scene-list.js, inspector.js
+                  left-panel.js, groups.js, underlay.js, prefabs.js, scene-list.js, inspector.js,
+                  playtest-mode.js (walk mode), contours-mode.js (lasso and contours)
 js/i18n.js        interface translation: t(), tn(), browser language, switcher
 js/locales/en.js  English dictionary (the key is the Russian phrase from the code)
 tests/unit/        unit tests (geom, terrain and carving, io, brief, zip, history, schema, translation, templates, glTF); tests/unit.html runs them in a browser

@@ -10,11 +10,13 @@ export const LEGACY_PREVIEWS_KEY = 'worldsketch.catalog-previews.v1';
 export const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
 // Сущности мира: тип → коллекция в world.
-export const LAYERS = { object: 'objects', wall: 'walls', zone: 'zones', path: 'paths', note: 'notes' };
+export const LAYERS = { object: 'objects', wall: 'walls', zone: 'zones', path: 'paths', note: 'notes', contour: 'contours' };
 export const DRAW_TOOLS = ['wall', 'zone', 'path'];
+/** Сущности из точек (вершины тянутся мышью): линии, зоны и горизонтали. */
+export const PTS_TYPES = [...DRAW_TOOLS, 'contour'];
 export const ptsOf = (type, e) => (type === 'zone' ? e.polygon : e.points);
-export const isClosed = (type, e) => type === 'zone' || !!e.closed;
-export const minPts = (type) => (type === 'zone' ? 3 : 2);
+export const isClosed = (type, e) => type === 'zone' || type === 'contour' || !!e.closed;
+export const minPts = (type) => (type === 'zone' || type === 'contour' ? 3 : 2);
 
 // Сообщение в строке состояния; гаснет само.
 let toastTimer = null;

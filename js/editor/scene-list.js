@@ -6,6 +6,7 @@ import { t as tr } from '../i18n.js';
 import { app } from './state.js';
 import { $, LAYERS, esc } from './common.js';
 import { groupOf } from './groups.js';
+import { CONTOUR_COLOR, cview } from './contours-mode.js';
 
 // ======================= Список сцены =======================
 function entColor(type, e) {
@@ -13,6 +14,7 @@ function entColor(type, e) {
   if (type === 'wall') return WALL_BY_ID[e.type]?.color;
   if (type === 'zone') return ZONE_BY_ID[e.kind]?.color;
   if (type === 'path') return pathColor(e);
+  if (type === 'contour') return CONTOUR_COLOR;
   return '#ffd84a';
 }
 
@@ -26,15 +28,15 @@ export function renderSceneList() {
   for (const k of Object.keys(KINDS).concat(Object.keys(byKind).filter((k) => !KINDS[k]))) {
     if (byKind[k]?.length) groups.push([KINDS[k]?.label ?? k, 'object', byKind[k]]);
   }
-  for (const [title, type] of [[tr('Стены'), 'wall'], [tr('Зоны'), 'zone'], [tr('Пути'), 'path'], [tr('Заметки'), 'note']]) {
-    const list = app.world[LAYERS[type]].filter(match);
+  for (const [title, type] of [[tr('Стены'), 'wall'], [tr('Зоны'), 'zone'], [tr('Пути'), 'path'], [tr('Заметки'), 'note'], [tr('Горизонтали'), 'contour']]) {
+    const list = (app.world[LAYERS[type]] ?? []).filter((e) => match(e) && (type !== 'contour' || cview.on));
     if (list.length) groups.push([title, type, list]);
   }
   let html = '';
   for (const [title, type, list] of groups) {
     html += `<div class="list-kind">${title} (${list.length})</div>`;
     for (const e of list) {
-      const desc = e.name || e.note || e.text || '';
+      const desc = e.name || e.note || e.text || (type === 'contour' ? `${e.level} ${tr('м')}` : '');
       const g = groupOf(e);
       html += `<div class="list-item${app.selection.has(e.id) ? ' selected' : ''}${g?.hidden ? ' is-hidden' : ''}" data-id="${esc(e.id)}">` +
         `<span class="swatch" style="background:${entColor(type, e) ?? '#f0f'}"></span>` +

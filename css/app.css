@@ -57,6 +57,18 @@ html, body { margin: 0; height: 100%; background: var(--bg); overflow: hidden; }
 .menu-pop .chk { padding: 5px 9px; border-radius: 4px; }
 .menu-pop .chk:hover { background: #3a414d; }
 
+/* Горизонтали и лассо */
+#terrain-panel.lasso .slider, #terrain-panel.lasso .brush-hint { display: none; }
+#lasso-opts label { display: block; margin: 4px 0; }
+.lasso-mode { flex-wrap: nowrap; margin: 0 0 6px; }
+.lasso-mode button { flex: 1; }
+#lasso-opts select, #lasso-opts .lasso-level input { width: 100%; }
+#lasso-opts .lasso-level input { margin-top: 2px; font-size: 14px; font-weight: 600; }
+.contour-view { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 8px 0 4px; white-space: nowrap; }
+.contour-view label { margin: 0 !important; }
+.contour-view select { width: auto !important; }
+.obj-label.contour-label { color: #ffd9b0; border-color: #ff9f43; }
+
 /* Прогулка */
 button.play { background: #24563a; border-color: #3ccf6a; }
 button.play:hover { background: #2d6b48; }

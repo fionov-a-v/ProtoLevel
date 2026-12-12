@@ -15,6 +15,7 @@ import { snapXZ } from './tools.js';
 import { pointerInside } from './input.js';
 import { updateOrtho } from './view.js';
 import { drawPlaytest2D } from './playtest-mode.js';
+import { contourStep2D, drawContours2D } from './contours-mode.js';
 
 // ======================= 2D-режим (без WebGL) =======================
 const view2dCtx = app.mode2d ? canvas.getContext('2d') : null;
@@ -35,7 +36,7 @@ export function draw2D() {
   ctx.fillRect(0, 0, w, h);
   const T = app.world.terrain, b = T.bounds;
   ctx.imageSmoothingEnabled = kv < 6;
-  ctx.drawImage(terrainBase(T).canvas, X(b.minX), Y(b.maxZ), T.sizeX * kv, T.sizeZ * kv);
+  ctx.drawImage(terrainBase(T, { step: contourStep2D() }).canvas, X(b.minX), Y(b.maxZ), T.sizeX * kv, T.sizeZ * kv);
   const ul = underlayDrawable();
   if (ul) {
     const [x0, z0, x1, z1] = ul.rect;
@@ -53,6 +54,7 @@ export function draw2D() {
   ctx.strokeStyle = 'rgba(201,206,216,0.8)'; ctx.lineWidth = 1.5;
   ctx.strokeRect(X(b.minX), Y(b.maxZ), T.sizeX * kv, T.sizeZ * kv);
   drawEntities(ctx, app.world, { X, Y, k: kv, labels: false, hidden: hiddenIds() });
+  drawContours2D(ctx, X, Y);
 
   // выделение
   ctx.lineCap = 'round'; ctx.lineJoin = 'round';
@@ -75,7 +77,7 @@ export function draw2D() {
       pts.forEach(([x, z], i) => (i ? ctx.lineTo(X(x), Y(z)) : ctx.moveTo(X(x), Y(z))));
       if (isClosed(f.type, e)) ctx.closePath();
       ctx.setLineDash([6, 4]);
-      ctx.lineWidth = Math.max(2, ((e.width || e.thickness || 0) * kv) + 4);
+      ctx.lineWidth = Math.max(2, ((f.type === 'contour' ? 0 : e.width || e.thickness || 0) * kv) + 4); // у горизонтали width — ширина склона
       ctx.globalAlpha = 0.55;
       ctx.stroke();
       ctx.globalAlpha = 1;

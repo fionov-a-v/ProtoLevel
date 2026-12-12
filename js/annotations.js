@@ -167,6 +167,25 @@ export function buildZone(zn, terrain, { ghost = false } = {}) {
   return group;
 }
 
+/**
+ * Горизонталь: замкнутый контур по рельефу и подпись уровня. labelAngle — с какой стороны контура подпись
+ * (у вложенных горизонталей — с разных сторон, чтобы подписи не наезжали друг на друга).
+ */
+export function buildContour(c, terrain, color, labelAngle = 0) {
+  const group = new THREE.Group();
+  if (c.points.length >= 2) group.add(drapedLine(c.points, c.points.length >= 3, terrain, 0.3, lineMat(color, 3)));
+  if (c.points.length >= 3) {
+    const [cx, cz] = labelPoint(c.points);
+    const dx = Math.sin(labelAngle), dz = Math.cos(labelAngle);
+    const [x, z] = c.points.reduce((a, p) => ((p[0] - cx) * dx + (p[1] - cz) * dz > (a[0] - cx) * dx + (a[1] - cz) * dz ? p : a));
+    const label = makeLabel(`${c.level} ${t('м')}`, 'obj-label contour-label');
+    label.element.title = c.id;
+    label.position.set(x, terrain.heightAt(x, z) + 0.8, -z);
+    group.add(label);
+  }
+  return group;
+}
+
 export function buildNote(n, anchor) {
   const group = new THREE.Group();
   const el = document.createElement('div');

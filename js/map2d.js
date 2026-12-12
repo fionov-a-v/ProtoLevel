@@ -190,11 +190,11 @@ export function shadeTerrain(t) {
 }
 
 /** Изолинии (marching squares) в координатах X(x), Y(z). Возвращает шаг изолиний, м. */
-export function drawContours(ctx, t, X, Y, { alpha = 1 } = {}) {
+export function drawContours(ctx, t, X, Y, { alpha = 1, step: fixed = null } = {}) {
   const resX = t.resX, resZ = t.resZ, H = t.heights, b = t.bounds;
   const st = t.stats();
   const range = st.max - st.min;
-  const step = range > 120 ? 20 : range > 50 ? 10 : range > 12 ? 5 : range > 4 ? 2 : 1;
+  const step = fixed ?? (range > 120 ? 20 : range > 50 ? 10 : range > 12 ? 5 : range > 4 ? 2 : 1);
   if (range > 0.5) {
     for (let lv = Math.ceil(st.min / step) * step; lv <= st.max; lv += step) {
       const major = lv % (step * 5) === 0;

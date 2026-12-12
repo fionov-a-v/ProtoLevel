@@ -5,6 +5,7 @@ import { t as tr } from '../i18n.js';
 import { app } from './state.js';
 import { $, toast } from './common.js';
 import { history, markDirty, rebuildAll } from './world.js';
+import { resetContourCache } from './contours-mode.js';
 
 const dlg = $('#dlg-heights');
 const form = dlg.querySelector('form');
@@ -74,6 +75,10 @@ dlg.addEventListener('close', () => {
   const before = o.follow ? [...app.world.objects, ...app.world.notes].map((e) => t.heightAt(e.pos[0], e.pos[2])) : null;
   t.maxHeight = o.maxHeight;
   for (let i = 0; i < t.heights.length; i++) t.heights[i] = mapHeight(t.heights[i], st.min, o);
+  // горизонтали и высоты под ними — так же, как рельеф (пересчитывать не нужно)
+  if (t.base) for (let i = 0; i < t.base.length; i++) if (!Number.isNaN(t.base[i])) t.base[i] = mapHeight(t.base[i], st.min, o);
+  for (const c of app.world.contours ?? []) c.level = r2(mapHeight(c.level, st.min, o));
+  resetContourCache();
   if (o.follow) {
     [...app.world.objects, ...app.world.notes].forEach((e, i) => {
       e.pos[1] = r2(Math.max(0, e.pos[1] + t.heightAt(e.pos[0], e.pos[2]) - before[i]));

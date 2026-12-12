@@ -11,19 +11,22 @@ import { vis } from './scene.js';
 import { $, LAYERS, esc, toast } from './common.js';
 import { renderSceneList } from './scene-list.js';
 import { renderInspector } from './inspector.js';
+import { cview } from './contours-mode.js';
 
 // ======================= Группы =======================
 // world.groups = [{ id, name, hidden, locked }], у сущности — поле group (id группы).
 const groupById = (gid) => (gid ? app.world.groups.find((g) => g.id === gid) ?? null : null);
 export function groupOf(e) { return e?.group ? groupById(e.group) : null; }
-export function isHidden(id) { return !!groupOf(findEnt(id)?.e)?.hidden; }
+/** Скрыт ли элемент: его группа скрыта или это горизонталь при выключенном показе горизонталей. */
+export function isHidden(id) { const f = findEnt(id); return !!groupOf(f?.e)?.hidden || (f?.type === 'contour' && !cview.on); }
 export function isLocked(id) { return !!groupOf(findEnt(id)?.e)?.locked; }
 /** Set id скрытых сущностей (или null, если скрытых групп нет). */
 export function hiddenIds() {
-  if (!app.world?.groups?.some((g) => g.hidden)) return null;
+  const offContours = !cview.on && app.world?.contours?.length;
+  if (!app.world?.groups?.some((g) => g.hidden) && !offContours) return null;
   const hid = new Set(app.world.groups.filter((g) => g.hidden).map((g) => g.id));
   const out = new Set();
-  for (const key of Object.values(LAYERS)) for (const e of app.world[key]) if (hid.has(e.group)) out.add(e.id);
+  for (const key of Object.values(LAYERS)) for (const e of app.world[key]) if (hid.has(e.group) || (offContours && key === 'contours')) out.add(e.id);
   return out;
 }
 function membersOf(gid) {

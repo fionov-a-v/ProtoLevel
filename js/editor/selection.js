@@ -4,7 +4,7 @@ import * as THREE from 'three';
 import { readTransform } from '../objects.js';
 import { distToPolyline, pointInPolygon, polygonArea, segmentsOf } from '../geom.js';
 import { app, state } from './state.js';
-import { $, DEG, DRAW_TOOLS, isClosed, ptsOf } from './common.js';
+import { $, DEG, PTS_TYPES, isClosed, ptsOf } from './common.js';
 import { isHidden, isLocked } from './groups.js';
 import { renderSceneList } from './scene-list.js';
 import { refreshInspectorValues, renderInspector } from './inspector.js';
@@ -106,7 +106,7 @@ export function updateHandles() {
     return;
   }
   const f = findEnt(app.selectedId);
-  if (!f || isMulti() || state.tool !== 'select' || !DRAW_TOOLS.includes(f.type) || isLocked(f.e.id)) return;
+  if (!f || isMulti() || state.tool !== 'select' || !PTS_TYPES.includes(f.type) || isLocked(f.e.id)) return;
   const pts = ptsOf(f.type, f.e);
   pts.forEach((p, i) => add(p, app.activeVertex?.index === i ? hMatActive : hMat, { index: i }));
   segmentsOf(pts, isClosed(f.type, f.e)).forEach(([a, b], i) => add([(a[0] + b[0]) / 2, (a[1] + b[1]) / 2], hMatMid, { insert: i + 1, mid: true }));
@@ -155,6 +155,7 @@ export function pickAny() {
   const ok = (e) => !isHidden(e.id) && !isLocked(e.id);
   for (const e of app.world.paths.filter(ok)) { const d = distToPolyline(p, e.points, e.closed) - (e.width || 0) / 2; if (d < bd) { bd = d; best = e.id; } }
   for (const e of app.world.walls.filter(ok)) { const d = distToPolyline(p, e.points, e.closed) - e.thickness / 2; if (d < bd) { bd = d; best = e.id; } }
+  for (const e of (app.world.contours ?? []).filter(ok)) { const d = distToPolyline(p, e.points, true); if (d < bd) { bd = d; best = e.id; } }
   if (best) return best;
   let za = Infinity;
   for (const e of app.world.zones.filter(ok)) {

@@ -33,14 +33,16 @@ export function webglAvailable() {
   }
 }
 
-const baseCache = new WeakMap(); // terrain → { ver, canvas, k, time }
+const baseCache = new WeakMap(); // terrain → Map(шаг изолиний → { ver, canvas, k, time })
 
 /**
  * Отмывка рельефа с изолиниями на весь террейн (север вверху), k пикселей на метр.
  * Пересчитывается, когда меняется terrain.version, но не чаще раза в minInterval мс (во время мазка кистью).
  */
-export function terrainBase(t, { maxPx = 2048, minInterval = 300 } = {}) {
-  let c = baseCache.get(t);
+export function terrainBase(t, { maxPx = 2048, minInterval = 300, step = null } = {}) {
+  let byStep = baseCache.get(t);
+  if (!byStep) baseCache.set(t, (byStep = new Map()));
+  let c = byStep.get(step);
   const now = performance.now();
   if (c && (c.ver === t.version || now - c.time < minInterval)) return c;
   const k = Math.min(4, maxPx / Math.max(t.sizeX, t.sizeZ));
@@ -51,9 +53,9 @@ export function terrainBase(t, { maxPx = 2048, minInterval = 300 } = {}) {
   ctx.imageSmoothingEnabled = true;
   ctx.drawImage(shadeTerrain(t), 0, 0, cv.width, cv.height);
   const b = t.bounds;
-  drawContours(ctx, t, (x) => (x - b.minX) * k, (z) => (b.maxZ - z) * k, { alpha: 0.8 });
+  drawContours(ctx, t, (x) => (x - b.minX) * k, (z) => (b.maxZ - z) * k, { alpha: step ? 1 : 0.8, step });
   c = { ver: t.version, canvas: cv, k, time: now };
-  baseCache.set(t, c);
+  byStep.set(step, c);
   return c;
 }
 

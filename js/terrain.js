@@ -57,6 +57,8 @@ export class Terrain {
     this.heights = o.heights ?? new Float32Array(n).fill(o.baseHeight ?? 5);
     this.splat = o.splat ?? new Uint8Array(n);
     if (this.heights.length !== n || this.splat.length !== n) throw new Error(t('Размер данных рельефа не совпадает с размером карты'));
+    // высоты без влияния горизонталей (NaN — точка не под горизонталями); null — горизонталей не было, см. js/contours.js
+    this.base = o.base?.length === n ? o.base : null;
     this.customLayers = normalizeCustomLayers(o.customLayers);
     this._colorsFromLayers();
 
@@ -324,6 +326,7 @@ export class Terrain {
     const resX = this.resX + addX, resZ = this.resZ + addZ;
     const heights = new Float32Array(resX * resZ);
     const splat = new Uint8Array(resX * resZ);
+    const base = this.base ? new Float32Array(resX * resZ).fill(NaN) : null;
     for (let iz = 0; iz < resZ; iz++) {
       const sz = Math.min(Math.max(iz - offZ, 0), this.resZ - 1);
       const insideZ = iz - offZ >= 0 && iz - offZ < this.resZ;
@@ -333,13 +336,14 @@ export class Terrain {
         const si = sz * this.resX + sx, di = iz * resX + ix;
         heights[di] = this.heights[si];
         splat[di] = inside ? this.splat[si] : 0;
+        if (base && inside) base[di] = this.base[si];
       }
     }
     return new Terrain({
       cell: this.cell, maxHeight: this.maxHeight, customLayers: this.customLayers,
       sizeX: this.sizeX + addX * this.cell, sizeZ: this.sizeZ + addZ * this.cell,
       x0: this.x0 - offX * this.cell, z0: this.z0 - offZ * this.cell,
-      heights, splat,
+      heights, splat, base,
     });
   }
 
@@ -348,6 +352,7 @@ export class Terrain {
     return {
       x0: this.x0, z0: this.z0, sizeX: this.sizeX, sizeZ: this.sizeZ, maxHeight: this.maxHeight,
       customLayers: structuredClone(this.customLayers), heights: this.heights.slice(), splat: this.splat.slice(),
+      base: this.base ? this.base.slice() : null,
     };
   }
   sameShape(s) { return s.x0 === this.x0 && s.z0 === this.z0 && s.sizeX === this.sizeX && s.sizeZ === this.sizeZ; }

@@ -27,6 +27,7 @@ import {
   updateRulerInfo,
 } from './tools.js';
 import { setTopView, updateOrtho } from './view.js';
+import { cview, lassoActive, lassoDblClick, lassoKey, lassoMove, lassoOpts, lassoUp, scheduleContourSync, setContourView, setLassoMode, startLasso } from './contours-mode.js';
 
 // ======================= Рамка выбора =======================
 export const raycaster = new THREE.Raycaster();
@@ -103,7 +104,7 @@ export function updateHover() {
     ? `X ${app.hit.x.toFixed(1)}   Z ${app.hit.z.toFixed(1)}   ${tr('высота {h} м', { h: app.hit.y.toFixed(2) })}   ${app.world.terrain.layers[app.world.terrain.layerAt(app.hit.x, app.hit.z)]?.label ?? ''}`
     : '—';
 
-  brushRing.visible = (state.tool === 'terrain' || state.tool === 'scatter') && !!app.hit;
+  brushRing.visible = ((state.tool === 'terrain' && state.brush !== 'lasso') || state.tool === 'scatter') && !!app.hit;
   if (brushRing.visible) {
     const p = ringGeo.attributes.position.array;
     const rad = state.tool === 'scatter' ? state.scatterRadius : state.radius;
@@ -144,6 +145,7 @@ canvas.addEventListener('pointermove', (e) => {
   if (stroke) stroke.invert = e.shiftKey;
   if (boxSel) { boxSel.x1 = e.clientX; boxSel.y1 = e.clientY; updateBoxEl(); return; }
   updateHover();
+  if (lassoActive()) { lassoMove(); return; }
   if (state.tool === 'ruler' && !ruler.done && ruler.active) {
     ruler.cursor = app.hit ? (({ x, z }) => [r2(x), r2(z)])(snapXZ(app.hit.x, app.hit.z)) : null;
     updateRuler();
@@ -163,6 +165,7 @@ canvas.addEventListener('pointermove', (e) => {
       ptsOf(f.type, f.e)[vdrag.index] = [r2(x), r2(z)];
       delete f.e.carved; // путь сдвинут — старая врезка уже не под ним
       rebuildVis(app.selectedId);
+      if (f.type === 'contour') scheduleContourSync(); // рельеф следует за контуром
       updateHandles();
       refreshInspectorValues();
     }
@@ -187,6 +190,7 @@ canvas.addEventListener('pointermove', (e) => {
           delete f.e.carved;
         }
         rebuildVis(it.id);
+        if (f.type === 'contour') scheduleContourSync();
       }
       updateSelBox();
       updateHandles();
@@ -229,6 +233,7 @@ canvas.addEventListener('pointerdown', (e) => {
     }
     case 'terrain': {
       if (!app.hit) return;
+      if (state.brush === 'lasso') { if (startLasso()) canvas.setPointerCapture(e.pointerId); return; } // от руки — с захватом, по точкам — щелчками
       if (e.altKey && state.brush === 'flatten') {
         state.flattenHeight = r2(app.hit.y);
         state.flattenFixed = true;
@@ -287,11 +292,13 @@ canvas.addEventListener('pointerdown', (e) => {
 });
 
 canvas.addEventListener('dblclick', () => {
+  if (state.tool === 'terrain' && lassoDblClick()) return;
   if (app.draft) finishDraft();
   if (state.tool === 'ruler' && ruler.active) { ruler.finish(); updateRuler(); }
 });
 
 window.addEventListener('pointerup', () => {
+  if (lassoActive()) lassoUp();
   if (stroke) { stroke = null; rebuildDraped(); markDirty(); }
   if (scatterStroke) {
     if (!scatterStroke.changed) history.discard();
@@ -350,6 +357,7 @@ window.addEventListener('keydown', (e) => {
   if (app.playtest) return; // клавиши прогулки — в playtest-mode.js
   const ctrl = e.ctrlKey || e.metaKey;
   const code = e.code;
+  if (!ctrl && lassoKey(code)) { e.preventDefault(); return; } // Enter/Esc для горизонтали из лассо
   if (ctrl) {
     if (code === 'KeyZ') { e.preventDefault(); e.shiftKey ? redo() : undo(); }
     else if (code === 'KeyY') { e.preventDefault(); redo(); }
@@ -392,8 +400,14 @@ window.addEventListener('keydown', (e) => {
       return;
     }
   }
-  const digit = code.match(/^Digit([1-6])$/);
-  if (digit) { setBrush(BRUSHES[+digit[1] - 1].id); return; }
+  const digit = code.match(/^Digit([1-7])$/);
+  if (digit) {
+    const id = BRUSHES[+digit[1] - 1].id;
+    // 7 ещё раз при открытом лассо — переключить обводку: от руки ↔ по точкам
+    if (id === 'lasso' && state.tool === 'terrain' && state.brush === 'lasso') setLassoMode(lassoOpts.mode === 'points' ? 'free' : 'points');
+    else setBrush(id);
+    return;
+  }
   switch (code) {
     case 'KeyV': setTool('select'); break;
     case 'KeyB': setTool('terrain'); break;
@@ -405,6 +419,7 @@ window.addEventListener('keydown', (e) => {
     case 'KeyL': setTool('scatter'); break;
     case 'KeyM': setTool('ruler'); break;
     case 'KeyT': setTopView(!app.topView); break;
+    case 'KeyH': setContourView(!cview.on); break;
     case 'BracketLeft':
       if (state.tool === 'scatter') setScatterRadius(state.scatterRadius - (state.scatterRadius > 10 ? 2 : 1));
       else setRadius(state.radius - (state.radius > 10 ? 2 : 1));

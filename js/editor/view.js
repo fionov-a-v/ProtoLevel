@@ -18,6 +18,7 @@ import { isHidden, isLocked } from './groups.js';
 import { stroke, updateHover } from './input.js';
 import { draw2D, updateMinimap } from './view2d-mode.js';
 import { updatePlaytest } from './playtest-mode.js';
+import { updateIsolines } from './contours-mode.js';
 
 // ======================= Вид =======================
 export function setTopView(on) {
@@ -191,6 +192,7 @@ function frame() {
   }
   if (app.playtest) updatePlaytest(dt);
   else if (!app.topView) orbit.update();
+  updateIsolines();
   // заметки, привязанные к объектам, следуют за ними
   for (const n of app.world.notes) {
     if (!n.attachedTo) continue;

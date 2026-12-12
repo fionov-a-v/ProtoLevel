@@ -11,9 +11,11 @@ import { app } from './state.js';
 import { allIds, findEnt, history, markDirty, rebuildDraped, rebuildVis } from './world.js';
 import { deleteSelected, dropToGround, duplicateSelected, focusSelected, renameEntity } from './operations.js';
 import { isMulti, select, selectedEnts, updateGizmo, updateHandles } from './selection.js';
-import { $, DRAW_TOOLS, esc, minPts, toast } from './common.js';
+import { $, PTS_TYPES, esc, minPts, toast } from './common.js';
 import { applyGroupVisibility, createGroup, groupFromSelection, isLocked, renderGroups } from './groups.js';
 import { renderSceneList } from './scene-list.js';
+import { SIDES, TRANSITIONS, TRANSITION_BY_ID } from '../contours.js';
+import { CONTOUR_COLOR, bindIntermediates, contourInfo, intermediatesHtml } from './contours-mode.js';
 
 // ======================= Инспектор =======================
 const F = {
@@ -44,6 +46,9 @@ const SPECS = {
     { t: 'info', get: gradeInfo, when: (e) => e.kind === 'road' || e.kind === 'river' },
     { row: [['width', 'Ширина, м', 0.5]] }, { f: 'closed', t: 'bool', l: 'Замкнутый (петля)' }, { t: 'info', get: lenInfo }, // i18n-key
     { f: 'points', t: 'points', l: 'Точки: x, z (по строке, по направлению)' }, F.refs, F.tags, F.note], // i18n-key
+  contour: [F.id, F.name, F.group, { row: [['level', 'Уровень, м', 0.5], ['width', 'Ширина перехода, м', 0.5]] }, // i18n-key
+    { f: 'transition', t: 'select', l: 'Переход', options: TRANSITIONS }, { f: 'side', t: 'select', l: 'Склон', options: SIDES }, // i18n-key
+    { t: 'info', get: (e) => contourInfo(e) }, { f: 'points', t: 'points', l: 'Точки: x, z (по строке)' }, F.note], // i18n-key
   note: [F.id, { f: 'text', t: 'text', l: 'Текст заметки', rows: 6, ph: 'Что здесь должно быть / происходить' }, // i18n-key
     { f: 'attachedTo', t: 'attach', l: 'Относится к' }, F.group, // i18n-key
     { t: 'info', get: (e) => tr('Точка: {p}', { p: e.pos.join(', ') }) }],
@@ -65,12 +70,16 @@ function secTitle(sec, type) {
   if (sec === 'points') return tr('Точки текстом');
   return tr('Для ИИ: теги и заметка');
 }
-const TYPE_LABEL = { object: 'Объект', wall: 'Стена', zone: 'Зона', path: 'Путь', note: 'Заметка' }; // i18n-key
+const TYPE_LABEL = { object: 'Объект', wall: 'Стена', zone: 'Зона', path: 'Путь', note: 'Заметка', contour: 'Горизонталь' }; // i18n-key
 
 function headOf({ type, e }) {
   if (type === 'object') { const p = PRESET_BY_ID[e.preset]; return [p?.color, p?.label ?? e.preset, KINDS[e.kind]?.label ?? e.kind, p?.description]; }
   if (type === 'wall') { const t = WALL_BY_ID[e.type]; return [t.color, t.label, tr('стена'), t.description]; }
   if (type === 'zone') { const t = ZONE_BY_ID[e.kind]; return [t.color, t.label, tr('зона'), t.description]; }
+  if (type === 'contour') {
+    return [CONTOUR_COLOR, tr('Горизонталь {h} м', { h: e.level }), TRANSITION_BY_ID[e.transition].label.toLowerCase(),
+      tr('Внутри контура рельеф на этом уровне, вокруг — переход. Тяни контур или точки — рельеф пересчитается. Две соседние горизонтали (Shift+клик) — промежуточные между ними.')];
+  }
   if (type === 'path') {
     const t = PATH_BY_ID[e.kind], sf = e.kind === 'road' ? SURFACE_BY_ID[e.surface] : null;
     return [pathColor(e), sf ? `${t.label}: ${sf.label.toLowerCase()}` : t.label, tr('путь'), sf ? sf.description : t.description];
@@ -128,7 +137,9 @@ function renderMultiInspector(body) {
       <button data-act="dup" title="Ctrl+D">${tr('Дублировать')}</button>
       <button data-act="del" class="danger" title="Del">${tr('Удалить')}</button>
     </div>
+    ${intermediatesHtml(ents)}
     <div class="multi-list">${ents.map((f) => `<span class="chip" data-id="${esc(f.e.id)}">${esc(f.e.id)}</span>`).join('')}</div>`;
+  bindIntermediates(ents);
   const sel = $('#multi-group');
   sel.value = gids.size > 1 ? '__keep' : [...gids][0];
   sel.addEventListener('change', () => {
@@ -169,7 +180,7 @@ export function renderInspector() {
     ${desc ? `<div class="hint insp-desc">${esc(desc)}</div>` : ''}
     <div class="btns insp-btns">${btns}</div>
     ${sectionsHtml(f)}
-    ${DRAW_TOOLS.includes(f.type) ? `<div class="hint">${tr('Тяни линию/зону — двигается целиком; тяни белые точки — вершины; серая точка-середина добавляет вершину; Del удаляет выбранную вершину.')}</div>` : ''}`;
+    ${PTS_TYPES.includes(f.type) ? `<div class="hint">${tr('Тяни линию/зону — двигается целиком; тяни белые точки — вершины; серая точка-середина добавляет вершину; Del удаляет выбранную вершину.')}</div>` : ''}`;
   refreshInspectorValues();
 }
 
@@ -262,6 +273,7 @@ $('#inspector-body').addEventListener('change', (ev) => {
       if (f === 'height') num = Math.max(0.1, num);
       if (f === 'thickness') num = Math.max(0.02, num);
       if (f === 'width') num = Math.max(0, num);
+      if (f === 'level') num = Math.min(app.world.terrain.maxHeight, Math.max(0, num));
       if (f === 'rotY') num = ((num % 360) + 360) % 360;
       if (f.includes('.')) { const [a, i] = f.split('.'); e[a][+i] = r2(num); } else e[f] = r2(num);
       break;

@@ -53,6 +53,7 @@
           <label class="chk"><input type="checkbox" id="opt-labels" checked> Подписи</label>
           <label class="chk"><input type="checkbox" id="opt-grid" checked> Сетка</label>
           <label class="chk"><input type="checkbox" id="opt-minimap" checked> Миникарта</label>
+          <label class="chk" title="Изолинии рельефа и горизонтали-контуры (H)"><input type="checkbox" id="opt-contours"> Горизонтали</label>
         </div>
       </div>
     </div>
@@ -126,7 +127,33 @@
         <div class="hint">Без галочки — высота в точке начала мазка. Alt+клик — взять высоту.</div>
       </div>
       <div id="paint-opts" class="sub"><div class="layers" id="layers"></div><div id="layer-edit" class="layer-edit" hidden></div></div>
-      <div class="hint">Shift — обратное действие. <kbd>[</kbd> <kbd>]</kbd> или Ctrl+колесо — радиус.</div>
+      <div id="lasso-opts" class="sub" style="display:none">
+        <div id="lasso-pending" hidden>
+          <div class="kind-title sub-title">Новая горизонталь <b id="lasso-id"></b></div>
+          <label class="lasso-level">Уровень, м <input type="number" id="lasso-level" step="0.5"></label>
+          <div class="hint" id="lasso-range"></div>
+        </div>
+        <div class="btns lasso-mode" id="lasso-mode" role="group" aria-label="Обводка">
+          <button data-mode="free" title="Ведите мышью с зажатой кнопкой (7 — переключить)">✎ От руки</button>
+          <button data-mode="points" title="Щелчками по точкам, без зажатой кнопки (7 — переключить)">⬠ По точкам</button>
+        </div>
+        <label>Переход <select id="lasso-transition"></select></label>
+        <div class="pt-grid">
+          <label title="Насколько далеко тянется склон от контура">Ширина, м<input type="number" id="lasso-width" min="0" step="0.5"></label>
+          <label>Склон<select id="lasso-side"></select></label>
+        </div>
+        <div class="btns" id="lasso-btns" hidden><button id="lasso-apply" class="accent">Применить</button><button id="lasso-cancel">Отмена</button></div>
+        <div class="hint" id="lasso-hint"></div>
+        <div class="contour-view">
+          <label class="chk"><input type="checkbox" id="contour-show"> Горизонтали <kbd>H</kbd></label>
+          <label>шаг <select id="contour-step">
+            <option value="auto">авто</option><option value="0.5">0.5 м</option><option value="1">1 м</option><option value="2">2 м</option>
+            <option value="5">5 м</option><option value="10">10 м</option><option value="20">20 м</option>
+          </select></label>
+        </div>
+        <div class="hint">Горизонтали правятся инструментом «Выбор»: тяни контур или его точки, уровень и переход — в свойствах. Две соседние горизонтали (Shift+клик) — промежуточные между ними.</div>
+      </div>
+      <div class="hint brush-hint">Shift — обратное действие. <kbd>[</kbd> <kbd>]</kbd> или Ctrl+колесо — радиус.</div>
     </section>
 
     <section id="objects-panel" data-panel-for="objects">
@@ -309,7 +336,8 @@
       <tr><td>Двойной клик / Enter</td><td>завершить стену, зону, путь</td></tr>
       <tr><td>Backspace (при рисовании)</td><td>убрать последнюю точку</td></tr>
       <tr><td>＋ на конце выбранного пути или стены</td><td>продлить линию от этого конца (или начните рисовать тот же вид от конца)</td></tr>
-      <tr><td><kbd>1</kbd>…<kbd>6</kbd></td><td>кисти рельефа</td></tr>
+      <tr><td><kbd>1</kbd>…<kbd>7</kbd></td><td>кисти рельефа (7 — лассо: обвести область, задать уровень и переход; 7 ещё раз — от руки / по точкам)</td></tr>
+      <tr><td><kbd>H</kbd></td><td>горизонтали: изолинии рельефа и контуры; две соседние (Shift+клик) — промежуточные между ними</td></tr>
       <tr><td><kbd>[</kbd> <kbd>]</kbd></td><td>радиус кисти</td></tr>
       <tr><td><kbd>G</kbd> <kbd>R</kbd> <kbd>S</kbd></td><td>двигать / вращать / масштаб</td></tr>
       <tr><td><kbd>Q</kbd> <kbd>E</kbd></td><td>поворот на 15°</td></tr>

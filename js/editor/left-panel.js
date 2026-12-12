@@ -18,6 +18,7 @@ import { applyUnderlay, loadUnderlayFile, renderUnderlayPanel } from './underlay
 import { loadCatalog, registerCatalog, renderPrefabPanel } from './prefabs.js';
 import { renderSceneList } from './scene-list.js';
 import { initMenus, initTabs } from './menus.js';
+import { initContoursUi } from './contours-mode.js';
 
 // ======================= Левая панель =======================
 export function buildLeftPanel() {
@@ -53,6 +54,7 @@ export function buildLeftPanel() {
   document.querySelectorAll('[data-tool]').forEach((b) => b.addEventListener('click', () => setTool(b.dataset.tool)));
   document.querySelectorAll('.rail-btn[data-panel]').forEach((b) => b.addEventListener('click', () => openPanel(b.dataset.panel)));
   initMenus();
+  initContoursUi();
   initTabs();
 
   $('#brush-radius').addEventListener('input', (e) => setRadius(+e.target.value));

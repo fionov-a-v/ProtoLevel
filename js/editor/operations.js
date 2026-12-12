@@ -6,7 +6,7 @@ import { r2 } from '../geom.js';
 import * as io from '../io.js';
 import { t as tr } from '../i18n.js';
 import { app, state } from './state.js';
-import { $, DRAW_TOOLS, LAYERS, minPts, ptsOf, toast } from './common.js';
+import { $, PTS_TYPES, LAYERS, minPts, ptsOf, toast } from './common.js';
 import { isLocked } from './groups.js';
 import { refreshInspectorValues } from './inspector.js';
 import { orbit, persp, top } from './scene.js';
@@ -56,7 +56,7 @@ export function placeNote() {
 export function deleteSelected() {
   const f = findEnt(app.selectedId);
   if (!f) return;
-  if (!isMulti() && app.activeVertex && app.activeVertex.id === app.selectedId && DRAW_TOOLS.includes(f.type)) {
+  if (!isMulti() && app.activeVertex && app.activeVertex.id === app.selectedId && PTS_TYPES.includes(f.type)) {
     const pts = ptsOf(f.type, f.e);
     if (pts.length <= minPts(f.type)) { toast(tr('Минимум {n} точки — удалите объект целиком кнопкой «Удалить»', { n: minPts(f.type) }), true); return; }
     history.record();
@@ -188,7 +188,7 @@ export function pasteClipboard() {
   else { tx = c.cx + 5; tz = c.cz; }
   const items = [];
   for (const { type, e } of c.items) {
-    const norm = io.NORMALIZE[LAYERS[type]];
+    const norm = io.NORMALIZE_ALL[LAYERS[type]];
     if (norm) items.push({ type, e: norm(structuredClone(e)) });
   }
   if (!items.length) return;
@@ -299,7 +299,7 @@ export function focusSelected() {
   }
   if (mb) { /* span уже посчитан */ }
   else if (f?.type === 'object') span = Math.max(...f.e.size);
-  else if (f && DRAW_TOOLS.includes(f.type)) {
+  else if (f && PTS_TYPES.includes(f.type)) {
     const pts = ptsOf(f.type, f.e);
     const xs = pts.map((p) => p[0]), zs = pts.map((p) => p[1]);
     span = Math.max(Math.max(...xs) - Math.min(...xs), Math.max(...zs) - Math.min(...zs));

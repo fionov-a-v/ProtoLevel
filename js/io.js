@@ -1,5 +1,6 @@
 import { Terrain } from './terrain.js';
 import { normalizeScatter, scatterCount } from './scatter.js';
+import { normalizeContour } from './contours.js';
 import { t as tr } from './i18n.js';
 import { PRESET_BY_ID, layersOf, KINDS, SCHEMA_VERSION, WALL_TYPES, ZONE_KINDS, PATH_KINDS, WALL_BY_ID, ZONE_BY_ID, PATH_BY_ID, ROAD_SURFACES, SURFACE_BY_ID } from './catalog.js';
 
@@ -57,6 +58,49 @@ function u16LEToHeights(bytes, maxHeight) {
   const out = new Float32Array(n);
   const k = maxHeight / 65535;
   for (let i = 0; i < n; i++) out[i] = dv.getUint16(i * 2, true) * k;
+  return out;
+}
+
+/**
+ * Высоты рельефа без горизонталей (terrain.base) — только прямоугольник, где они есть: 16 бит, 65535 — «нет».
+ * null — горизонтали рельеф не меняли.
+ */
+export function encodeBase(t) {
+  const B = t.base;
+  if (!B) return null;
+  let ix0 = Infinity, iz0 = Infinity, ix1 = -1, iz1 = -1;
+  for (let iz = 0; iz < t.resZ; iz++) {
+    for (let ix = 0; ix < t.resX; ix++) {
+      if (Number.isNaN(B[iz * t.resX + ix])) continue;
+      if (ix < ix0) ix0 = ix; if (ix > ix1) ix1 = ix; if (iz < iz0) iz0 = iz; if (iz > iz1) iz1 = iz;
+    }
+  }
+  if (ix1 < 0) return null;
+  const w = ix1 - ix0 + 1, h = iz1 - iz0 + 1;
+  const dv = new DataView(new ArrayBuffer(w * h * 2));
+  const k = 65534 / t.maxHeight;
+  for (let iz = 0; iz < h; iz++) {
+    for (let ix = 0; ix < w; ix++) {
+      const v = B[(iz0 + iz) * t.resX + ix0 + ix];
+      dv.setUint16((iz * w + ix) * 2, Number.isNaN(v) ? 65535 : Math.max(0, Math.min(65534, Math.round(v * k))), true);
+    }
+  }
+  return { box: [ix0, iz0, w, h], encoding: 'u16le-base64', data: bytesToBase64(new Uint8Array(dv.buffer)) };
+}
+function decodeBase(b, resX, resZ, maxHeight) {
+  if (!b?.box || !b.data) return null;
+  const [ix0, iz0, w, h] = b.box.map(Number);
+  const bytes = base64ToBytes(b.data);
+  if (bytes.byteLength !== w * h * 2 || ix0 < 0 || iz0 < 0 || ix0 + w > resX || iz0 + h > resZ) return null;
+  const dv = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const out = new Float32Array(resX * resZ).fill(NaN);
+  const k = maxHeight / 65534;
+  for (let iz = 0; iz < h; iz++) {
+    for (let ix = 0; ix < w; ix++) {
+      const v = dv.getUint16((iz * w + ix) * 2, true);
+      if (v !== 65535) out[(iz0 + iz) * resX + ix0 + ix] = v * k;
+    }
+  }
   return out;
 }
 
@@ -159,6 +203,8 @@ function normalizeUnderlay(u) {
 }
 export const NORMALIZE = { objects: normalizeObject, walls: normalizeWall, zones: normalizeZone, paths: normalizePath, notes: normalizeNote };
 export const LAYER_KEYS = Object.keys(NORMALIZE);
+/** Сущности редактора: слои мира и горизонтали (горизонтали — только в проекте, не в world.json). */
+export const NORMALIZE_ALL = { ...NORMALIZE, contours: normalizeContour };
 
 export function emptyWorld({ name = tr('Новый мир'), size = 256, sizeX = size, sizeZ = size, baseHeight = 5, maxHeight = 60 } = {}) {
   return {
@@ -166,6 +212,7 @@ export function emptyWorld({ name = tr('Новый мир'), size = 256, sizeX =
     terrain: new Terrain({ sizeX, sizeZ, cell: 1, maxHeight, baseHeight }),
     objects: [],
     walls: [], zones: [], paths: [], notes: [],
+    contours: [],
     scatter: {},
     groups: [],
     underlay: null,
@@ -189,9 +236,11 @@ export function serializeProject(world) {
       ...(t.customLayers?.length ? { customLayers: t.customLayers } : {}),
       heights: { encoding: 'u16le-base64', data: bytesToBase64(heightsToU16LE(t)) },
       splat: { encoding: 'u8-base64', data: bytesToBase64(t.splat) },
+      ...(world.contours?.length && t.base ? { base: encodeBase(t) } : {}),
     },
     objects: world.objects,
     walls: world.walls, zones: world.zones, paths: world.paths, notes: world.notes,
+    ...(world.contours?.length ? { contours: world.contours } : {}),
     scatter: world.scatter ?? {},
     groups: world.groups ?? [],
     ...(world.underlay ? { underlay: world.underlay } : {}),
@@ -213,6 +262,7 @@ export function deserializeProject(json) {
     heights: u16LEToHeights(base64ToBytes(tj.heights.data), tj.maxHeight),
     splat: base64ToBytes(tj.splat.data),
   });
+  terrain.base = decodeBase(tj.base, terrain.resX, terrain.resZ, terrain.maxHeight);
   const layers = Object.fromEntries(LAYER_KEYS.map((k) => [k, (json[k] ?? []).map(NORMALIZE[k])]));
   const underlay = normalizeUnderlay(json.underlay);
   if (underlay && !underlay.rect) { const b = terrain.bounds; underlay.rect = [b.minX, b.minZ, b.maxX, b.maxZ]; }
@@ -220,6 +270,7 @@ export function deserializeProject(json) {
     name: json.name ?? tr('Мир'),
     terrain,
     ...layers,
+    contours: (Array.isArray(json.contours) ? json.contours : []).map(normalizeContour).filter((c) => c.points.length >= 3),
     scatter: normalizeScatter(json.scatter),
     groups: normalizeGroups(json.groups, layers),
     underlay,
