@@ -22,7 +22,7 @@ import {
   placeNote, placeObject, rotateSelected,
 } from './operations.js';
 import {
-  addDraftPoint, cancelDraft, cancelPlacement, finishDraft, renderScatterCounts, scatterAt, setBrush,
+  addDraftPoint, cancelDraft, cancelPlacement, finishDraft, openPanel, renderScatterCounts, scatterAt, setBrush,
   setRadius, setScatterRadius, setTool, snapXZ, updateDraftPreview, updateModeHint, updateRuler,
   updateRulerInfo,
 } from './tools.js';
@@ -380,13 +380,21 @@ window.addEventListener('keydown', (e) => {
       if (!app.draft.points.length) cancelDraft(); else { updateDraftPreview(); updateHandles(); }
       e.preventDefault(); return;
     }
-    if (code === 'Escape') { cancelDraft(); updateModeHint(); e.preventDefault(); return; }
+    if (code === 'Escape') {
+      // отмена продления — назад к выбору той же линии
+      const ext = app.draft.extend;
+      cancelDraft();
+      if (ext) { setTool('select'); select(ext.id); } else updateModeHint();
+      e.preventDefault();
+      return;
+    }
   }
   const digit = code.match(/^Digit([1-6])$/);
   if (digit) { setBrush(BRUSHES[+digit[1] - 1].id); return; }
   switch (code) {
     case 'KeyV': setTool('select'); break;
     case 'KeyB': setTool('terrain'); break;
+    case 'KeyO': openPanel('objects'); break;
     case 'KeyW': setTool('wall'); break;
     case 'KeyZ': setTool('zone'); break;
     case 'KeyP': setTool('path'); break;

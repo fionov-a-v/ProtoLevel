@@ -14,7 +14,6 @@ import { isMulti, select, selectedEnts, updateGizmo, updateHandles } from './sel
 import { $, DRAW_TOOLS, esc, minPts, toast } from './common.js';
 import { applyGroupVisibility, createGroup, groupFromSelection, isLocked, renderGroups } from './groups.js';
 import { renderSceneList } from './scene-list.js';
-import { startExtend } from './tools.js';
 
 // ======================= Инспектор =======================
 const F = {
@@ -49,6 +48,23 @@ const SPECS = {
     { f: 'attachedTo', t: 'attach', l: 'Относится к' }, F.group, // i18n-key
     { t: 'info', get: (e) => tr('Точка: {p}', { p: e.pos.join(', ') }) }],
 };
+// Свойства разбиты на разделы: основное видно всегда, остальные сворачиваются (состояние запоминается).
+const SEC_KEY = 'protolevel.inspector-sections.v1';
+const SEC_DEFAULT = { shape: true, points: false, ai: false };
+let secOpen = { ...SEC_DEFAULT };
+try { Object.assign(secOpen, JSON.parse(localStorage.getItem(SEC_KEY) ?? '{}')); } catch { /* по умолчанию */ }
+function secOf(s) {
+  if (s === F.tags || s === F.refs || s === F.note) return 'ai';
+  if (s.t === 'points') return 'points';
+  if (s.row) return /^(pos|size|rotY)/.test(s.row[0][0]) ? 'shape' : 'main';
+  if (s.t === 'bool' || s.get === lenInfo) return 'shape';
+  return 'main';
+}
+function secTitle(sec, type) {
+  if (sec === 'shape') return type === 'object' ? tr('Положение и размер') : tr('Форма');
+  if (sec === 'points') return tr('Точки текстом');
+  return tr('Для ИИ: теги и заметка');
+}
 const TYPE_LABEL = { object: 'Объект', wall: 'Стена', zone: 'Зона', path: 'Путь', note: 'Заметка' }; // i18n-key
 
 function headOf({ type, e }) {
@@ -142,9 +158,6 @@ export function renderInspector() {
     `<button data-act="focus" title="F">${tr('Показать')}</button>`,
     f.type === 'path' && ['road', 'river'].includes(f.e.kind)
       ? `<button data-act="carve" title="${f.e.kind === 'river' ? tr('Вырыть русло: уровень воды не растёт по течению, плавные берега') : tr('Выровнять рельеф под дорогой: ровное полотно, уклон не круче нормы покрытия, плавные откосы')}">${tr('Врезать в рельеф')}</button>` : '',
-    (f.type === 'path' || f.type === 'wall') && !f.e.closed
-      ? `<button data-act="extend-end" title="${tr('Добавить точки после последней. Или начните рисовать этот же вид от конца линии.')}">${tr('Продлить с конца')}</button>` +
-        `<button data-act="extend-start" title="${tr('Добавить точки перед первой')}">${tr('Продлить с начала')}</button>` : '',
     f.type !== 'note' ? `<button data-act="dup" title="Ctrl+D">${tr('Дублировать')}</button>` : '',
     `<button data-act="del" class="danger" title="Del">${tr('Удалить')}</button>`,
   ].join('');
@@ -154,11 +167,35 @@ export function renderInspector() {
     <div class="insp-head"><span class="swatch" style="background:${color}"></span>${esc(label)}
       <span class="muted">· ${esc(sub || tr(TYPE_LABEL[f.type]))}</span></div>
     ${desc ? `<div class="hint insp-desc">${esc(desc)}</div>` : ''}
-    ${SPECS[f.type].map((s, i) => fieldHtml(s, i, f.e)).join('')}
-    ${DRAW_TOOLS.includes(f.type) ? `<div class="hint">${tr('Тяни линию/зону — двигается целиком; тяни белые точки — вершины; серая точка-середина добавляет вершину; Del удаляет выбранную вершину.')}</div>` : ''}
-    <div class="btns">${btns}</div>`;
+    <div class="btns insp-btns">${btns}</div>
+    ${sectionsHtml(f)}
+    ${DRAW_TOOLS.includes(f.type) ? `<div class="hint">${tr('Тяни линию/зону — двигается целиком; тяни белые точки — вершины; серая точка-середина добавляет вершину; Del удаляет выбранную вершину.')}</div>` : ''}`;
   refreshInspectorValues();
 }
+
+const HALF = new Set(['id', 'str', 'group', 'select', 'attach']);
+function sectionsHtml({ type, e }) {
+  const by = { main: [], shape: [], points: [], ai: [] };
+  SPECS[type].forEach((s, i) => {
+    const h = fieldHtml(s, i, e);
+    if (!h) return;
+    const sec = secOf(s);
+    // короткие поля основного раздела (ID, название, группа, тип) — по два в ряд
+    by[sec].push(sec === 'main' ? `<div class="${HALF.has(s.t) ? 'half' : 'full'}">${h}</div>` : h);
+  });
+  const filled = !!(e.note || e.tags?.length || e.refs?.length);
+  return `<div class="insp-grid">${by.main.join('')}</div>` + ['shape', 'points', 'ai'].filter((k) => by[k].length).map((k) =>
+    `<details class="insp-sec" data-sec="${k}"${secOpen[k] ? ' open' : ''}>` +
+    `<summary${k === 'ai' && filled ? ' class="filled"' : ''}>${secTitle(k, type)}</summary>${by[k].join('')}</details>`).join('');
+}
+
+// открытый/свёрнутый раздел запоминается для всех элементов
+$('#inspector-body').addEventListener('toggle', (ev) => {
+  const d = ev.target.closest?.('details[data-sec]');
+  if (!d) return;
+  secOpen[d.dataset.sec] = d.open;
+  try { localStorage.setItem(SEC_KEY, JSON.stringify(secOpen)); } catch { /* только на сессию */ }
+}, true);
 
 function getVal(e, f) {
   if (f.includes('.')) { const [a, i] = f.split('.'); return e[a][+i]; }
@@ -259,7 +296,6 @@ $('#inspector-body').addEventListener('click', (e) => {
   if (!b) return;
   ({
     ground: dropToGround, focus: focusSelected, dup: duplicateSelected, carve: carveSelected, 'group-new': groupFromSelection,
-    'extend-end': () => startExtend(app.selectedId, false), 'extend-start': () => startExtend(app.selectedId, true),
     del: () => { app.activeVertex = null; deleteSelected(); },
   })[b.dataset.act]?.();
 });

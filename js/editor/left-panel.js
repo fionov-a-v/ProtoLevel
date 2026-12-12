@@ -3,7 +3,7 @@
 import { BRUSHES, KINDS, PRESETS } from '../catalog.js';
 import { t as tr } from '../i18n.js';
 import { app, state } from './state.js';
-import { DRAW_DEFS, cancelPlacement, renderDrawPanel, renderScatterCounts, renderScatterHeights, renderScatterPanel, setScatterHeight, setBrush, setRadius, setScatterRadius, setTool, startPlacement, updateDraftPreview, updateModeHint } from './tools.js';
+import { DRAW_DEFS, cancelPlacement, openPanel, renderDrawPanel, renderScatterCounts, renderScatterHeights, renderScatterPanel, setScatterHeight, setBrush, setRadius, setScatterRadius, setTool, startPlacement, updateDraftPreview, updateModeHint } from './tools.js';
 import { applySnapSettings } from './input.js';
 import { extendMap, history, markDirty, rebuildAll } from './world.js';
 import { focusSelected } from './operations.js';
@@ -17,6 +17,7 @@ import { groupAction, groupFromSelection } from './groups.js';
 import { applyUnderlay, loadUnderlayFile, renderUnderlayPanel } from './underlay.js';
 import { loadCatalog, registerCatalog, renderPrefabPanel } from './prefabs.js';
 import { renderSceneList } from './scene-list.js';
+import { initMenus, initTabs } from './menus.js';
 
 // ======================= Левая панель =======================
 export function buildLeftPanel() {
@@ -27,9 +28,10 @@ export function buildLeftPanel() {
   const byKind = {};
   for (const p of PRESETS) (byKind[p.kind] ??= []).push(p);
   $('#palette').innerHTML = Object.entries(byKind).map(([k, list]) =>
-    `<div class="kind-title">${KINDS[k]?.label ?? k}</div><div class="presets">` +
+    `<div class="kind-group"><div class="kind-title">${KINDS[k]?.label ?? k}</div><div class="presets">` +
     list.map((p) => `<button class="preset-btn" data-preset="${p.id}" title="${esc(p.description)}"><span class="swatch" style="background:${p.color}"></span>${p.label}</button>`).join('') +
-    '</div>').join('');
+    '</div></div>').join('');
+  $('#preset-filter').addEventListener('input', filterPalette);
   $('#palette').addEventListener('click', (e) => {
     const b = e.target.closest('[data-preset]');
     if (!b) return;
@@ -49,6 +51,9 @@ export function buildLeftPanel() {
   });
 
   document.querySelectorAll('[data-tool]').forEach((b) => b.addEventListener('click', () => setTool(b.dataset.tool)));
+  document.querySelectorAll('.rail-btn[data-panel]').forEach((b) => b.addEventListener('click', () => openPanel(b.dataset.panel)));
+  initMenus();
+  initTabs();
 
   $('#brush-radius').addEventListener('input', (e) => setRadius(+e.target.value));
   $('#brush-strength').addEventListener('input', (e) => { state.strength = +e.target.value; $('#strength-val').textContent = state.strength.toFixed(2); });
@@ -178,6 +183,21 @@ export function buildLeftPanel() {
     select(it.dataset.id, { toggle: e.shiftKey || e.ctrlKey || e.metaKey });
   });
   $('#scene-list').addEventListener('dblclick', (e) => { const it = e.target.closest('[data-id]'); if (it) { select(it.dataset.id); focusSelected(); } });
+}
+
+/** Поиск по встроенным объектам: название, id, описание, категория. */
+function filterPalette() {
+  const q = $('#preset-filter').value.trim().toLowerCase();
+  for (const grp of $('#palette').querySelectorAll('.kind-group')) {
+    let any = false;
+    for (const b of grp.querySelectorAll('[data-preset]')) {
+      const p = PRESETS.find((x) => x.id === b.dataset.preset);
+      const hit = !q || [p.label, p.id, p.description, KINDS[p.kind]?.label].some((s) => s?.toLowerCase().includes(q));
+      b.hidden = !hit;
+      any ||= hit;
+    }
+    grp.hidden = !any;
+  }
 }
 
 // палитра слоёв окраски — в layers.js (свои слои мира)

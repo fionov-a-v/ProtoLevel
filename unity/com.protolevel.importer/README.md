@@ -19,7 +19,7 @@ from git: a read-only package does not work without them.
 
 ## Importing
 
-1. In the ProtoLevel editor, click **Export .zip**.
+1. In the ProtoLevel editor, choose **Export → Archive .zip**.
 2. In Unity, open **Tools → ProtoLevel → Import World…**.
 3. Pick the `.zip`, an unpacked folder or a `world.json`. The window shows the world size and the number of objects.
 4. Click **Import into the open scene**.

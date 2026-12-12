@@ -141,4 +141,6 @@ export function renderGroups() {
       `<button class="ico" data-gact="ungroup" title="${tr('Расформировать группу (элементы останутся)')}">×</button></div>`;
   });
   el.innerHTML = rows.join('') || `<div class="hint">${tr('Групп нет. Выберите элементы и нажмите «＋ Из выбранного».')}</div>`;
+  const cnt = $('#group-count');
+  if (cnt) cnt.textContent = rows.length ? `· ${rows.length}` : '';
 }

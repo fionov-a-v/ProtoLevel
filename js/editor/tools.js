@@ -121,7 +121,7 @@ function finishExtend() {
   const { id, atStart, base } = app.draft.extend;
   const f = findEnt(id);
   const added = app.draft.points.length - base;
-  if (!f || added <= 0) { cancelDraft(); updateModeHint(); return; }
+  if (!f || added <= 0) { cancelDraft(); setTool('select'); if (f) select(id); return; }
   history.record();
   const pts = app.draft.points.map((p) => [...p]);
   if (atStart) pts.reverse();
@@ -143,16 +143,31 @@ export function cancelDraft() {
 }
 
 // ======================= Инструменты =======================
-export function setTool(tool) {
+/**
+ * Какую панель слева показать: у каждого инструмента своя; «Объекты» и «Мир» — панели при инструменте «Выбор».
+ * Подсвечивается кнопка панели в полосе слева.
+ */
+export function showPanel(panel) {
+  state.panel = panel;
+  for (const s of document.querySelectorAll('[data-panel-for]')) s.hidden = !s.dataset.panelFor.split(' ').includes(panel);
+  for (const b of document.querySelectorAll('.rail-btn')) b.classList.toggle('active', (b.dataset.tool ?? b.dataset.panel) === panel);
+  $('#left-scroll').scrollTop = 0;
+}
+
+/** Панель «Объекты» или «Мир» из полосы слева (инструмент — «Выбор»). */
+export function openPanel(panel) {
+  if (state.tool === 'place' && panel === 'objects') return;
+  setTool('select', { panel });
+}
+
+export function setTool(tool, { panel } = {}) {
   if (app.draft && tool !== app.draft.type) {
     if (app.draft.points.length >= minPts(app.draft.type)) finishDraft(); else cancelDraft();
   }
   if (tool !== 'place') cancelPlacement(false);
   if (tool !== 'ruler' && state.tool === 'ruler') { ruler.clear(); updateRulerInfo(null); }
   state.tool = tool;
-  document.querySelectorAll('[data-tool]').forEach((b) => b.classList.toggle('active', b.dataset.tool === tool));
-  $('#terrain-panel').classList.toggle('inactive', tool !== 'terrain');
-  $('#scatter-panel').classList.toggle('inactive', tool !== 'scatter');
+  showPanel(panel ?? (tool === 'place' ? 'objects' : tool));
   canvas.style.cursor = ['wall', 'zone', 'path', 'note', 'place', 'ruler'].includes(tool) ? 'crosshair' : '';
   brushRing.visible = false;
   renderDrawPanel();
@@ -180,9 +195,7 @@ export function setRadius(r) {
 export function startPlacement(presetId) {
   setTool('place');
   state.placePreset = presetId;
-  document.querySelectorAll('[data-tool]').forEach((b) => b.classList.remove('active'));
   document.querySelectorAll('[data-preset]').forEach((b) => b.classList.toggle('active', b.dataset.preset === presetId));
-  $('#terrain-panel').classList.add('inactive');
   const p = PRESET_BY_ID[presetId];
   app.ghost = buildObjectMesh({ id: '__ghost', preset: presetId, pos: [0, 0, 0], rotY: state.ghostRot, size: p.size }, { ghost: true });
   app.ghost.visible = false;
@@ -195,7 +208,8 @@ export function cancelPlacement(backToSelect = true) {
   if (app.ghost) { scene.remove(app.ghost); app.ghost = null; }
   state.placePreset = null;
   document.querySelectorAll('[data-preset]').forEach((b) => b.classList.remove('active'));
-  if (backToSelect && state.tool === 'place') setTool('select');
+  // после расстановки панель «Объекты» остаётся — можно сразу взять следующий предмет
+  if (backToSelect && state.tool === 'place') setTool('select', { panel: 'objects' });
 }
 
 export function snapXZ(x, z) {
@@ -209,10 +223,14 @@ export const DRAW_DEFS = {
   path: { title: 'Тип пути', list: PATH_KINDS, key: 'pathKind' }, // i18n-key
 };
 export function renderDrawPanel() {
-  const panel = $('#draw-panel');
   const def = DRAW_DEFS[state.tool];
-  if (!def && state.tool !== 'note') { panel.style.display = 'none'; return; }
-  panel.style.display = '';
+  if (!def && state.tool !== 'note' && state.tool !== 'ruler') return;
+  if (state.tool === 'ruler') {
+    $('#draw-title').textContent = tr('Линейка');
+    $('#draw-options').innerHTML = '';
+    $('#draw-hint').textContent = tr('Клики — точки ломаной; на каждом отрезке — длина, азимут и перепад высот, в углах — углы поворота. Двойной клик или Enter — закончить, Esc — сбросить.');
+    return;
+  }
   if (state.tool === 'note') {
     $('#draw-title').textContent = tr('Заметка');
     $('#draw-options').innerHTML = '';
@@ -250,6 +268,7 @@ export function updateModeHint() {
   t += app.topView ? tr(' · Вид сверху: ПКМ/СКМ — сдвиг, колесо — зум') : tr(' · ПКМ — вращать, СКМ — сдвиг, колесо — зум');
   if (app.mode2d) t = tr('2D-режим · ') + t;
   $('#mode-hint').textContent = t;
+  $('#mode-hint').title = t; // подсказка в одну строку, целиком — при наведении
 }
 
 // ======================= Разброс =======================

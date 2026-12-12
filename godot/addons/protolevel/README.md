@@ -18,7 +18,7 @@ saved scene loads back.
 
 ## Import
 
-1. In ProtoLevel, click **Export .zip**.
+1. In ProtoLevel, choose **Export → Archive .zip**.
 2. In Godot, choose Project → Tools → **ProtoLevel: Import World…** and pick `<name>_export.zip`. You can also pick
    an unpacked export folder, or a single `world.json`. Without `terrain_height.raw`, the terrain is built from the
    coarse 8 m grid in `world.json`.

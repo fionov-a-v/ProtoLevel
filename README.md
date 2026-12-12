@@ -47,17 +47,20 @@ WebGL: `bash tests/mk_smoke.sh`.
 
 ## Features
 
+- **Interface:** a tool strip on the left (Select, Objects, Terrain, Wall, Zone, Path, Scatter, Note, Ruler, World) and
+  next to it the settings of the current tool only. The top bar has the File, Export and Show menus. On the right are
+  the Scene and Groups tabs and the properties of the selection, split into collapsible sections.
 - **World templates:** the New world dialog can start from a ready example: Riverside village (open world),
   Arena (team-versus-team combat), Mountain pass (linear level), or from an empty map.
 - **Terrain:** Raise, Lower, Smooth, Flatten, Noise and Paint brushes. 8 built-in surface layers plus your own
   (“＋ Custom layer”: name and color, stored in the world, exported to `world.json`, Unity and Godot).
-- **Terrain heights:** the “Terrain heights…” dialog in the Map size section sets the height ceiling, raises or
+- **Terrain heights:** the “Terrain heights…” dialog in the World panel sets the height ceiling, raises or
   lowers the whole terrain and scales the relief; objects and notes can stay on the ground. Undoable.
 - **Objects:** 22 presets (blockout, buildings, vegetation, rocks, props, gameplay), G/R/S gizmo, snapping to the grid and to the ground.
 - **Walls (W):** wall, half wall, fence, cliff, invisible boundary; drawn as polylines that follow the terrain.
 - **Zones (Z):** area, combat, safe, trigger, spawn zone, quest, restricted; highlighted right on the ground.
 - **Paths (P):** player route, patrol, arrow, road, river; the direction is shown with arrows. A path or a wall can be
-  extended: start drawing the same kind from its end, or use **Extend from end / start** in the inspector.
+  extended: select it and click the **＋** icon at either end, or start drawing the same kind from its end.
 - **Scatter (L):** a brush that plants forests, bushes and rocks by the thousand. Set the density, the height range in meters
   for each kind (say, trees 6–12 m), and keep plants off roads, water and steep slopes. Shift erases.
 - **Carving into the terrain:** the **Carve into terrain** button on a road levels the roadbed and limits the grade by
@@ -65,7 +68,7 @@ WebGL: `bash tests/mk_smoke.sh`.
   riverbed where the water never flows uphill. The inspector shows the road's current grade.
 - **Road surfaces:** asphalt, gravel, dirt, trail. Chosen while drawing or in the properties; sets the color and width.
 - **Extending the map:** start small (64 m). Move the camera to the edge, and a “＋128 m” button appears there. There
-  are also N/S/W/E buttons in the Map size section. The edge terrain continues, objects keep their coordinates, and the
+  are also N/S/W/E buttons in the World panel. The edge terrain continues, objects keep their coordinates, and the
   extension can be undone. The limit is 1024 m per side.
 - **Notes (N):** sticky notes in the world; clicking an object attaches the note to it.
 - **Shape editing:** drag points with the mouse, a gray midpoint adds a vertex, Del removes one; drag the whole shape;
@@ -84,15 +87,15 @@ WebGL: `bash tests/mk_smoke.sh`.
 - **Ruler (M):** clicks add points. Each segment shows its length, bearing, height difference and grade; vertices show
   angles. The status bar shows the total length in a straight line and along the ground.
 - **Minimap:** in the bottom-right corner of the viewport; the frame shows what the camera sees; click or drag to move the camera.
-- **Underlay:** a PNG/JPG (a plan, a sketch, a screenshot) draped over the terrain and the top view. Opacity and bounds
+- **Underlay:** a PNG/JPG (a plan, a sketch, a screenshot) draped over the terrain and the top view (World panel). Opacity and bounds
   are adjustable (by default it stretches over the whole map). Stored in the project, not exported.
 - **2D mode without WebGL:** if the browser provides no WebGL (or the URL has `?2d`), the editor works in a top view on
   Canvas 2D. Selection, dragging, drawing walls, zones and paths, brushes, scatter, the ruler and export all work as usual.
 - **Camera:** 3D view and top view (T), id labels, a 1 m and 10 m grid, a compass.
 - **Saving and history:** undo/redo, autosave in the browser, project to a file.
-- **Export .zip:** `brief.md` (the world in words), `world.json` (exact data), `topdown.png` (top-down map with
+- **Export → Archive .zip:** `brief.md` (the world in words), `world.json` (exact data), `topdown.png` (top-down map with
   coordinates and ids), `terrain_height.raw`.
-- **Export .glb:** the blockout as one glTF 2.0 file; see [glTF / GLB](#gltf--glb-blender-godot-unreal) below.
+- **Export → Model .glb:** the blockout as one glTF 2.0 file; see [glTF / GLB](#gltf--glb-blender-godot-unreal) below.
 - **Copy for AI:** brief.md + world.json to the clipboard, ready to paste into a chat.
 - **2D map:** view topdown.png right in the editor.
 - **Importing `world.json` back:** an AI can change the world, and you open the result in the editor.
@@ -122,7 +125,7 @@ node's `protolevel` metadata.
 
 ## glTF / GLB (Blender, Godot, Unreal)
 
-**Export .glb** in the top bar writes `<name>_blockout.glb`: one glTF 2.0 file that any engine or DCC tool opens
+**Export → Model .glb** in the top bar writes `<name>_blockout.glb`: one glTF 2.0 file that any engine or DCC tool opens
 (Godot imports it as a scene, Blender via File → Import → glTF, Unreal via Import).
 
 ```

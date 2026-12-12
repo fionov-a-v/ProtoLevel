@@ -26,6 +26,7 @@ export const state = {
   scatterSlope: true,
   extendStep: 128,
   minimap: true,
+  panel: 'select',          // панель слева: инструмент, 'objects' или 'world'
 };
 
 /** Изменяемое состояние сессии. */

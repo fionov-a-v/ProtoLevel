@@ -24,16 +24,22 @@
   <header id="topbar">
     <div class="brand">ProtoLevel</div>
     <input id="world-name" class="name-input" title="Название мира" spellcheck="false">
-    <div class="group">
-      <button data-cmd="new" title="Новый мир">Новый</button>
-      <button data-cmd="open" title="Открыть проект (.protolevel.json) или world.json (заменит объекты)">Открыть</button>
-      <button data-cmd="save" title="Сохранить проект (Ctrl+S)">Сохранить</button>
+    <div class="menu">
+      <button class="menu-btn" aria-haspopup="menu" aria-expanded="false">Файл ▾</button>
+      <div class="menu-pop" role="menu" hidden>
+        <button role="menuitem" data-cmd="new" title="Новый мир">Новый мир…</button>
+        <button role="menuitem" data-cmd="open" title="Открыть проект (.protolevel.json) или world.json (заменит объекты)">Открыть…</button>
+        <button role="menuitem" data-cmd="save" title="Сохранить проект (Ctrl+S)">Сохранить проект <kbd>Ctrl+S</kbd></button>
+      </div>
     </div>
-    <div class="group">
-      <button data-cmd="export-zip" class="accent" title="ZIP: brief.md, world.json, topdown.png, terrain_height.raw">Экспорт .zip</button>
-      <button data-cmd="export-glb" title="Блокаут в glTF (.glb): Blender, Godot, Unreal и другие движки">Экспорт .glb</button>
-      <button data-cmd="copy-ai" title="Скопировать brief.md + world.json в буфер — для вставки в чат с ИИ">Копировать для ИИ</button>
-      <button data-cmd="map" title="Карта сверху (topdown.png)">Карта 2D</button>
+    <div class="menu">
+      <button class="menu-btn accent" aria-haspopup="menu" aria-expanded="false">Экспорт ▾</button>
+      <div class="menu-pop" role="menu" hidden>
+        <button role="menuitem" data-cmd="export-zip" title="ZIP: brief.md, world.json, topdown.png, terrain_height.raw">Архив .zip<small>для ИИ, Unity и Godot</small></button>
+        <button role="menuitem" data-cmd="export-glb" title="Блокаут в glTF (.glb): Blender, Godot, Unreal и другие движки">Модель .glb<small>Blender, Godot, Unreal</small></button>
+        <button role="menuitem" data-cmd="copy-ai" title="Скопировать brief.md + world.json в буфер — для вставки в чат с ИИ">Копировать для ИИ<small>brief.md и world.json в буфер обмена</small></button>
+        <button role="menuitem" data-cmd="map" title="Карта сверху (topdown.png)">Карта сверху<small>topdown.png</small></button>
+      </div>
     </div>
     <div class="group">
       <button data-cmd="undo" title="Отменить (Ctrl+Z)">↶</button>
@@ -41,37 +47,59 @@
     </div>
     <div class="group">
       <button data-cmd="view" id="btn-view" title="Переключить вид (T)">Вид: 3D</button>
-      <label class="chk"><input type="checkbox" id="opt-labels" checked> Подписи</label>
-      <label class="chk"><input type="checkbox" id="opt-grid" checked> Сетка</label>
-      <label class="chk"><input type="checkbox" id="opt-minimap" checked> Миникарта</label>
+      <div class="menu">
+        <button class="menu-btn" aria-haspopup="menu" aria-expanded="false" title="Что показывать на карте">Показать ▾</button>
+        <div class="menu-pop" role="menu" hidden>
+          <label class="chk"><input type="checkbox" id="opt-labels" checked> Подписи</label>
+          <label class="chk"><input type="checkbox" id="opt-grid" checked> Сетка</label>
+          <label class="chk"><input type="checkbox" id="opt-minimap" checked> Миникарта</label>
+        </div>
+      </div>
     </div>
     <div class="spacer"></div>
     <select id="lang-select" title="Язык интерфейса" aria-label="Язык интерфейса"></select>
     <button data-cmd="help" title="Горячие клавиши">?</button>
   </header>
 
+  <nav id="rail" aria-label="Инструменты">
+    <button class="rail-btn" data-tool="select" title="Выбор: двигать, поворачивать, менять свойства (V)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3l12 9-5.5 1.2L15 19l-2.4 1.1-2.6-5.9L6 18z"/></svg><span>Выбор</span></button>
+    <button class="rail-btn" data-panel="objects" title="Объекты: дома, деревья, укрытия, префабы Unity (O)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l8 4.5v9L12 21l-8-4.5v-9z"/><path d="M4 7.5l8 4.5 8-4.5M12 12v9"/></svg><span>Объекты</span></button>
+    <button class="rail-btn" data-tool="terrain" title="Кисти рельефа и покраска (B)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 19l7-11 4 6 2.5-3.5L22 19z"/></svg><span>Рельеф</span></button>
+    <button class="rail-btn" data-tool="wall" title="Стены, заборы, обрывы, границы (W)"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="6" width="18" height="12" rx="1"/><path d="M3 10h18M3 14h18M9 6v4M15 6v4M6 10v4M12 10v4M18 10v4M9 14v4M15 14v4"/></svg><span>Стена</span></button>
+    <button class="rail-btn" data-tool="zone" title="Зоны: бой, спавн, квест, триггер (Z)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7l7-3 9 4-2 11-12-1z" stroke-dasharray="3 2.2"/></svg><span>Зона</span></button>
+    <button class="rail-btn" data-tool="path" title="Пути: дороги, реки, маршруты, патрули (P)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 19c0-7 14-5 14-13"/><path d="M15.5 7.5L19 5l1.5 4"/><circle cx="5" cy="19" r="1.6"/></svg><span>Путь</span></button>
+    <button class="rail-btn" data-tool="scatter" title="Разброс: лес, кусты, камни (L)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 3l-4.5 8h9z"/><path d="M8 11v4"/><path d="M17 8l-4 7h8z"/><path d="M17 15v4"/><path d="M3 20h18"/></svg><span>Разброс</span></button>
+    <button class="rail-btn" data-tool="note" title="Заметки для ИИ и команды (N)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h14v10l-6 6H5z"/><path d="M13 20v-6h6"/></svg><span>Заметка</span></button>
+    <button class="rail-btn" data-tool="ruler" title="Расстояние, азимут, перепад высот, углы (M)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 16L16 3l5 5L8 21z"/><path d="M7 12l2 2M10 9l2 2M13 6l2 2"/></svg><span>Линейка</span></button>
+    <div class="rail-spacer"></div>
+    <button class="rail-btn" data-panel="world" title="Мир: размер карты, высоты рельефа, подложка"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3.5 3.5 3.5 14.5 0 18M12 3c-3.5 3.5-3.5 14.5 0 18"/></svg><span>Мир</span></button>
+  </nav>
+
   <aside id="left">
-    <section>
-      <h3>Инструмент</h3>
-      <div class="tool-row">
-        <button class="tool" data-tool="select">Выбор <kbd>V</kbd></button>
-        <button class="tool" data-tool="terrain">Рельеф <kbd>B</kbd></button>
-        <button class="tool" data-tool="wall">Стена <kbd>W</kbd></button>
-        <button class="tool" data-tool="zone">Зона <kbd>Z</kbd></button>
-        <button class="tool" data-tool="path">Путь <kbd>P</kbd></button>
-        <button class="tool" data-tool="note">Заметка <kbd>N</kbd></button>
-        <button class="tool" data-tool="scatter">Разброс <kbd>L</kbd></button>
-        <button class="tool" data-tool="ruler" title="Расстояние, азимут, перепад высот, углы">Линейка <kbd>M</kbd></button>
-      </div>
+    <div id="left-scroll">
+    <section id="select-panel" data-panel-for="select">
+      <h3>Выбор</h3>
+      <table class="keys compact">
+        <tr><td>Клик</td><td>выбрать; Shift/Ctrl+клик — добавить</td></tr>
+        <tr><td>Shift+рамка</td><td>выбрать областью</td></tr>
+        <tr><td>Ctrl+A</td><td>выбрать всё видимое</td></tr>
+        <tr><td>Перетаскивание</td><td>двигать выбранное</td></tr>
+        <tr><td><kbd>Q</kbd> <kbd>E</kbd></td><td>поворот на 15°</td></tr>
+        <tr><td><kbd>End</kbd></td><td>опустить на землю</td></tr>
+        <tr><td>Ctrl+D</td><td>дублировать</td></tr>
+        <tr><td>Ctrl+C / Ctrl+V</td><td>копировать / вставить под курсором</td></tr>
+        <tr><td><kbd>Del</kbd></td><td>удалить</td></tr>
+      </table>
+      <div class="hint">У линий и зон: тяни белые точки — вершины, серая точка-середина добавляет вершину.</div>
     </section>
 
-    <section id="draw-panel" style="display:none">
+    <section id="draw-panel" data-panel-for="wall zone path note ruler">
       <h3 id="draw-title"></h3>
       <div id="draw-options" class="presets"></div>
       <div id="draw-hint" class="hint"></div>
     </section>
 
-    <section id="scatter-panel" class="inactive">
+    <section id="scatter-panel" data-panel-for="scatter">
       <h3>Разброс: лес, кусты, камни</h3>
       <div id="scatter-presets" class="presets"></div>
       <label class="slider"><span>Радиус <b id="scatter-radius-val"></b> м</span>
@@ -85,7 +113,7 @@
       <div class="hint">ЛКМ — сажать (досаживает до плотности), Shift — стирать выбранное. <kbd>[</kbd> <kbd>]</kbd> или Ctrl+колесо — радиус.</div>
     </section>
 
-    <section id="terrain-panel">
+    <section id="terrain-panel" data-panel-for="terrain">
       <h3>Кисть рельефа</h3>
       <div class="brush-grid" id="brushes"></div>
       <label class="slider"><span>Радиус <b id="radius-val"></b> м</span>
@@ -101,8 +129,9 @@
       <div class="hint">Shift — обратное действие. <kbd>[</kbd> <kbd>]</kbd> или Ctrl+колесо — радиус.</div>
     </section>
 
-    <section>
+    <section id="objects-panel" data-panel-for="objects">
       <h3>Объекты</h3>
+      <input id="preset-filter" type="search" placeholder="Поиск: дом, дерево, укрытие…" aria-label="Поиск объектов">
       <div id="palette"></div>
       <div id="prefab-panel">
         <div class="kind-title">Префабы Unity <span id="prefab-count" class="muted"></span></div>
@@ -116,35 +145,8 @@
       <div class="hint">Выбери предмет → клик по земле. <kbd>Q</kbd>/<kbd>E</kbd> — поворот, <kbd>Esc</kbd> — закончить.</div>
     </section>
 
-    <section>
-      <h3>Опции</h3>
-      <label class="chk"><input type="checkbox" id="opt-snap" checked> Привязка к сетке (1 м, 15°)</label>
-      <label class="chk"><input type="checkbox" id="opt-ground" checked> Прилипать к земле</label>
-    </section>
-
-    <section id="underlay-panel">
-      <h3>Подложка</h3>
-      <div class="info" id="underlay-name">Нет подложки</div>
-      <button id="underlay-load" title="PNG или JPG: план, скетч, скриншот карты. Ложится на рельеф и в вид сверху.">Загрузить картинку…</button>
-      <div id="underlay-opts" style="display:none">
-        <label class="chk"><input type="checkbox" id="underlay-visible" checked> Показать</label>
-        <label class="slider"><span>Непрозрачность <b id="underlay-opacity-val">60</b>%</span>
-          <input type="range" id="underlay-opacity" min="0.05" max="1" step="0.05" value="0.6"></label>
-        <div class="urect">
-          <label>X запад<input type="number" data-urect="0" step="1"></label>
-          <label>X восток<input type="number" data-urect="2" step="1"></label>
-          <label>Z юг<input type="number" data-urect="1" step="1"></label>
-          <label>Z север<input type="number" data-urect="3" step="1"></label>
-        </div>
-        <div class="btns"><button id="underlay-fit" title="Растянуть картинку по текущим границам карты">По границам карты</button>
-          <button id="underlay-remove" class="danger">Убрать</button></div>
-        <div class="hint">Подложка хранится в проекте, в экспорт для ИИ и Unity не попадает.</div>
-      </div>
-      <input type="file" id="underlay-file" accept="image/png,image/jpeg,image/webp,image/gif" hidden>
-    </section>
-
-    <section>
-      <h3>Размер карты</h3>
+    <section id="world-panel" data-panel-for="world">
+      <h3>Размер и высоты</h3>
       <div class="info" id="map-size-info"></div>
       <div class="info" id="map-height-info"></div>
       <button id="world-heights" title="Потолок высоты, сдвиг всего рельефа вверх/вниз, масштаб перепадов">Высоты рельефа…</button>
@@ -165,6 +167,31 @@
       </div>
       <div class="hint">Подойди камерой к краю карты — там появится кнопка «＋». Объекты остаются на своих координатах.</div>
     </section>
+    <section id="underlay-panel" data-panel-for="world">
+      <h3>Подложка</h3>
+      <div class="info" id="underlay-name">Нет подложки</div>
+      <button id="underlay-load" title="PNG или JPG: план, скетч, скриншот карты. Ложится на рельеф и в вид сверху.">Загрузить картинку…</button>
+      <div id="underlay-opts" style="display:none">
+        <label class="chk"><input type="checkbox" id="underlay-visible" checked> Показать</label>
+        <label class="slider"><span>Непрозрачность <b id="underlay-opacity-val">60</b>%</span>
+          <input type="range" id="underlay-opacity" min="0.05" max="1" step="0.05" value="0.6"></label>
+        <div class="urect">
+          <label>X запад<input type="number" data-urect="0" step="1"></label>
+          <label>X восток<input type="number" data-urect="2" step="1"></label>
+          <label>Z юг<input type="number" data-urect="1" step="1"></label>
+          <label>Z север<input type="number" data-urect="3" step="1"></label>
+        </div>
+        <div class="btns"><button id="underlay-fit" title="Растянуть картинку по текущим границам карты">По границам карты</button>
+          <button id="underlay-remove" class="danger">Убрать</button></div>
+        <div class="hint">Подложка хранится в проекте, в экспорт для ИИ и Unity не попадает.</div>
+      </div>
+      <input type="file" id="underlay-file" accept="image/png,image/jpeg,image/webp,image/gif" hidden>
+    </section>
+    </div>
+    <div id="left-foot">
+      <label class="chk" title="Привязка к сетке: 1 м, поворот по 15°"><input type="checkbox" id="opt-snap" checked> Привязка 1 м</label>
+      <label class="chk" title="Объекты и заметки ставятся на землю"><input type="checkbox" id="opt-ground" checked> К земле</label>
+    </div>
   </aside>
 
   <main id="viewport"><div style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:#ff8a80;font:600 16px system-ui;text-align:center;padding:20px;pointer-events:none">Тестовая страница без 3D-рендера (заглушка WebGL).<br>Сам редактор: http://127.0.0.1:5173/</div>
@@ -175,14 +202,17 @@
   </main>
 
   <aside id="right">
-    <section id="groups-section">
-      <h3>Группы <button id="group-new" class="mini" title="Создать группу из выбранных элементов">＋ Из выбранного</button></h3>
-      <div id="group-list"></div>
-    </section>
-    <section class="scene-section">
-      <h3>Сцена <span id="obj-count" class="muted"></span></h3>
+    <div class="tabs" role="tablist">
+      <button class="tab active" role="tab" data-tab="scene" aria-selected="true">Сцена <span id="obj-count" class="muted"></span></button>
+      <button class="tab" role="tab" data-tab="groups" aria-selected="false">Группы <span id="group-count" class="muted"></span></button>
+    </div>
+    <section class="scene-section" data-tab-for="scene">
       <input id="scene-filter" placeholder="Фильтр: ID, тег, заметка">
       <div id="scene-list"></div>
+    </section>
+    <section id="groups-section" data-tab-for="groups" hidden>
+      <div class="groups-bar"><button id="group-new" title="Создать группу из выбранных элементов">＋ Из выбранного</button></div>
+      <div id="group-list"></div>
     </section>
     <section id="inspector">
       <h3>Свойства</h3>
@@ -238,7 +268,7 @@
       <tr><td>СКМ / Shift+ПКМ</td><td>панорама</td></tr>
       <tr><td>Колесо</td><td>зум</td></tr>
       <tr><td><kbd>T</kbd></td><td>вид 3D ↔ сверху</td></tr>
-      <tr><td><kbd>V</kbd> / <kbd>B</kbd></td><td>выбор / рельеф</td></tr>
+      <tr><td><kbd>V</kbd> / <kbd>O</kbd> / <kbd>B</kbd></td><td>выбор / объекты / рельеф</td></tr>
       <tr><td><kbd>W</kbd> <kbd>Z</kbd> <kbd>P</kbd> <kbd>N</kbd></td><td>стена / зона / путь / заметка</td></tr>
       <tr><td><kbd>L</kbd></td><td>разброс: лес, кусты, камни (Shift — стирать)</td></tr>
       <tr><td><kbd>M</kbd></td><td>линейка: клики — точки, двойной клик — закончить, Esc — сбросить</td></tr>
@@ -247,6 +277,7 @@
       <tr><td>Ctrl+A</td><td>выбрать всё видимое</td></tr>
       <tr><td>Двойной клик / Enter</td><td>завершить стену, зону, путь</td></tr>
       <tr><td>Backspace (при рисовании)</td><td>убрать последнюю точку</td></tr>
+      <tr><td>＋ на конце выбранного пути или стены</td><td>продлить линию от этого конца (или начните рисовать тот же вид от конца)</td></tr>
       <tr><td><kbd>1</kbd>…<kbd>6</kbd></td><td>кисти рельефа</td></tr>
       <tr><td><kbd>[</kbd> <kbd>]</kbd></td><td>радиус кисти</td></tr>
       <tr><td><kbd>G</kbd> <kbd>R</kbd> <kbd>S</kbd></td><td>двигать / вращать / масштаб</td></tr>

@@ -18,7 +18,7 @@ Window → Package Manager → «+» → **Add package from git URL…** →
 
 ## Импорт
 
-1. В редакторе ProtoLevel нажмите «Экспорт .zip».
+1. В редакторе ProtoLevel выберите «Экспорт → Архив .zip».
 2. В Unity откройте **Tools → ProtoLevel → Import World…**.
 3. Выберите `.zip`, распакованную папку или `world.json`. Окно покажет размер мира и число объектов. Интерфейс импортёра — на английском, как и сам Unity.
 4. Нажмите **Import into the open scene**.

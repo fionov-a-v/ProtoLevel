@@ -11,8 +11,10 @@ import { showError } from './errors.js';
 import {
   canvas, handlesGroup, labelRenderer, orbit, ortho, persp, scene, tc, top, viewport, vis,
 } from './scene.js';
-import { DIR_LABEL, extendMap, noteAnchor } from './world.js';
-import { updateModeHint } from './tools.js';
+import { DIR_LABEL, extendMap, findEnt, noteAnchor } from './world.js';
+import { startExtend, updateModeHint } from './tools.js';
+import { isMulti } from './selection.js';
+import { isHidden, isLocked } from './groups.js';
 import { stroke, updateHover } from './input.js';
 import { draw2D, updateMinimap } from './view2d-mode.js';
 
@@ -122,6 +124,54 @@ function updateEdgeButtons() {
   }
 }
 
+// ======================= Значки «＋» на концах выбранного пути или стены — продлить =======================
+const extBtns = [true, false].map((atStart) => {
+  const wrap = document.createElement('div');
+  wrap.className = 'ext-wrap';
+  const el = document.createElement('button');
+  el.className = 'ext-btn';
+  el.textContent = '＋';
+  el.addEventListener('pointerdown', (e) => e.stopPropagation());
+  el.addEventListener('click', (e) => { e.stopPropagation(); if (app.selectedId) startExtend(app.selectedId, atStart); });
+  wrap.append(el);
+  const o = new CSS2DObject(wrap);
+  o.center.set(0.5, 0.5);
+  o.visible = false;
+  scene.add(o);
+  return { o, el, atStart, key: '' };
+});
+const sv = new THREE.Vector3();
+function toScreen(x, y, z) {
+  sv.set(x, y, -z).project(app.camera);
+  return [(sv.x + 1) / 2 * canvas.clientWidth, (1 - sv.y) / 2 * canvas.clientHeight];
+}
+/** Значок стоит у крайней точки, сдвинутый наружу по направлению линии (на экране), чтобы не мешать ручке вершины. */
+function updateExtendButtons() {
+  const f = !app.draft && !stroke && state.tool === 'select' && !isMulti() ? findEnt(app.selectedId) : null;
+  const ok = !!f && (f.type === 'path' || f.type === 'wall') && !f.e.closed && f.e.points.length >= 2 && !isLocked(f.e.id) && !isHidden(f.e.id);
+  const T = app.world.terrain;
+  for (const b of extBtns) {
+    b.o.visible = ok;
+    if (!ok) continue;
+    const pts = f.e.points, n = pts.length;
+    const [p, q] = b.atStart ? [pts[0], pts[1]] : [pts[n - 1], pts[n - 2]];
+    const yp = T.heightAt(p[0], p[1]) + 0.4, yq = T.heightAt(q[0], q[1]) + 0.4;
+    b.o.position.set(p[0], yp, -p[1]);
+    const s0 = toScreen(p[0], yp, p[1]), s1 = toScreen(q[0], yq, q[1]);
+    let dx = s0[0] - s1[0], dy = s0[1] - s1[1];
+    const len = Math.hypot(dx, dy);
+    if (len < 1) { dx = 0; dy = -1; } else { dx /= len; dy /= len; }
+    const tf = `translate(${(dx * 24).toFixed(1)}px, ${(dy * 24).toFixed(1)}px)`;
+    if (b.el.style.transform !== tf) b.el.style.transform = tf;
+    const key = `${f.e.id}|${b.atStart}`;
+    if (b.key !== key) {
+      b.key = key;
+      b.el.title = b.atStart ? tr('Продлить {id} от начала: клики — новые точки, Enter — готово, Esc — отмена', { id: f.e.id })
+        : tr('Продлить {id} от конца: клики — новые точки, Enter — готово, Esc — отмена', { id: f.e.id });
+    }
+  }
+}
+
 // ======================= Цикл =======================
 const clock = new THREE.Clock();
 export function loop() {
@@ -152,6 +202,7 @@ function frame() {
   }
   updateCompass();
   updateEdgeButtons();
+  updateExtendButtons();
   if (app.mode2d) draw2D(); else app.renderer.render(scene, app.camera);
   labelRenderer.render(scene, app.camera);
   updateMinimap();

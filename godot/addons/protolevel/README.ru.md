@@ -18,7 +18,7 @@
 
 ## Импорт
 
-1. В ProtoLevel нажмите **Экспорт .zip**.
+1. В ProtoLevel выберите **Экспорт → Архив .zip**.
 2. В Godot выберите Project → Tools → **ProtoLevel: Import World…** и укажите `<имя>_export.zip`. Подойдёт и
    распакованная папка экспорта или один `world.json`. Без `terrain_height.raw` рельеф строится по грубой сетке
    8 м из `world.json`.
