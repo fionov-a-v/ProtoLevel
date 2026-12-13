@@ -1,8 +1,8 @@
 {
   "name": "com.protolevel.importer",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "displayName": "ProtoLevel Importer",
-  "description": "Imports ProtoLevel world sketches (.zip export / world.json): tiled Terrain with layers, roads, placeholder objects or your prefabs, walls with colliders, trigger zones, paths, notes, groups, prefabs from the catalog; exports a prefab catalog for the editor.",
+  "description": "Supports non-destructive reimport. Imports ProtoLevel world sketches (.zip export / world.json): tiled Terrain with layers, roads, placeholder objects or your prefabs, walls with colliders, trigger zones, paths, notes, groups, prefabs from the catalog; exports a prefab catalog for the editor.",
   "unity": "2021.3",
   "author": {
     "name": "Fionov A.V.",

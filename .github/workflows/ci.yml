@@ -9,6 +9,16 @@ permissions:
   contents: read
 
 jobs:
+  planner:
+    name: Планировщик реимпорта Unity (.NET)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+      - run: dotnet test unity/tests/Planner.Tests
+
   unit:
     name: Юнит-тесты и MCP-сервер (Node)
     runs-on: ubuntu-latest
@@ -34,6 +44,7 @@ jobs:
       - run: pip install jsonschema
       - name: JSON Schema корректны, примеры им соответствуют
         run: python tests/check_schemas.py
+      - run: python tests/check_unity_meta.py
       - name: Офлайн-кэш (sw.js) знает все файлы редактора
         run: python tests/check_pwa.py
       - name: Перевод интерфейса полный (js/locales/en.js)

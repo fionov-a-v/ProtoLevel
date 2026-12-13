@@ -24,3 +24,6 @@ internal/
 
 # Локальная настройка Claude Code
 .claude/
+
+unity/tests/**/bin/
+unity/tests/**/obj/

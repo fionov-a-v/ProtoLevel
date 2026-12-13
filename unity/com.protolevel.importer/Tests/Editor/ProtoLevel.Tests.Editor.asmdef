@@ -1,0 +1,6 @@
+{
+  "name": "ProtoLevel.Tests.Editor",
+  "references": ["ProtoLevel.Runtime","ProtoLevel.Editor","ProtoLevel.Planner"],
+  "includePlatforms": ["Editor"],
+  "optionalUnityReferences": ["TestAssemblies"]
+}

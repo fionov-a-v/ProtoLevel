@@ -1,0 +1,100 @@
+{
+  "format": "protolevel/world",
+  "name": "Tiny",
+  "terrain": {
+    "size": [
+      64,
+      64
+    ],
+    "resolution": 65,
+    "cell": 1,
+    "heightRange": [
+      0,
+      60
+    ]
+  },
+  "objects": [
+    {
+      "id": "a",
+      "pos": [
+        2,
+        0,
+        1
+      ],
+      "size": [
+        2,
+        2,
+        1
+      ],
+      "group": "g"
+    },
+    {
+      "id": "b",
+      "pos": [
+        5,
+        0,
+        4
+      ]
+    }
+  ],
+  "groups": [
+    {
+      "id": "g",
+      "name": "Village"
+    }
+  ],
+  "walls": [],
+  "zones": [
+    {
+      "id": "z",
+      "kind": "trigger",
+      "polygon": [
+        [
+          0,
+          0
+        ],
+        [
+          6,
+          0
+        ],
+        [
+          4,
+          4
+        ],
+        [
+          0,
+          4
+        ]
+      ]
+    }
+  ],
+  "paths": [
+    {
+      "id": "p",
+      "kind": "road",
+      "width": 2,
+      "points": [
+        [
+          5,
+          6
+        ],
+        [
+          9,
+          9
+        ]
+      ]
+    }
+  ],
+  "notes": [
+    {
+      "id": "n",
+      "text": "Hello",
+      "pos": [
+        1,
+        1,
+        1
+      ],
+      "attachedTo": "a"
+    }
+  ]
+}

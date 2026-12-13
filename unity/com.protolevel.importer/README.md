@@ -22,10 +22,61 @@ from git: a read-only package does not work without them.
 1. In the ProtoLevel editor, choose **Export → Archive .zip**.
 2. In Unity, open **Tools → ProtoLevel → Import World…**.
 3. Pick the `.zip`, an unpacked folder or a `world.json`. The window shows the world size and the number of objects.
-4. Click **Import into the open scene**.
+4. For the first import, choose **Import as a new copy**.
 
-Importing the same world again replaces the previous object and its asset folder. There is also a quick command:
-**Tools → ProtoLevel → Reimport Selected World**.
+## Reimport
+
+In **Tools → ProtoLevel → Import World…**, check **Target world**. The importer prefers the selected world,
+then matches by source file and finally by world name. Pick the root manually for ambiguous matches or renamed worlds.
+
+- **Update existing world** matches entities by ID. Uncheck sections to leave them untouched. **Preview changes…**
+  lists changes, conflicts and removals. Choose **Apply** or **Update world** to proceed.
+  **Tools → ProtoLevel → Reimport Selected World** uses the selected world's source file and import settings
+  (sections, Prefab Map) together with the update policies saved in the window.
+- **Import as a new copy** creates an independent root and asset folder with a suffix such as `_2` or `_3`.
+- **Replace** deletes the selected root and its asset folder after confirmation. Back up your work first.
+
+If both editors moved an object, **Keep Unity** preserves the Unity pose and **Use sketch** applies the exported pose.
+The decision is remembered: the conflict is reported again only after the sketch changes that element once more.
+For moved walls, zones and paths the choice includes geometry. The importer preserves manual names, parents, root scale,
+added children and components, zone events and tag filters. Attach your own content directly to the entity root.
+Sketch data including tags, references and note text comes from the export. Visual changes replace generated children
+and colliders. Edits inside them may be lost. Existing materials and terrain layer textures are reused.
+
+Choose **On reimport → Keep transform** to freeze pose and parent or **Don't touch** to protect a subtree.
+The entity inspector shows the import date; **Compare with source** checks the element against the export.
+The **GameObject → ProtoLevel** menu also supports multiple selections. **Detach** removes the link.
+The next import creates a new object if its ID still exists in the sketch. For removed IDs, choose **Delete**, **Disable**
+or **Keep**. Delete disables objects with user components or children.
+
+**Terrain → Update changed areas** preserves sculpting and paint where the sketch stayed unchanged.
+**Rebuild**, layout or height range changes and missing baseline data trigger a full rebuild.
+When migrating from 0.3.0 choose **Keep Unity** for poses and names and separately **Terrain → Keep** for terrain edits.
+**Scatter → Update** replaces imported scatter as a whole because instances have no IDs. **Keep** skips it.
+Keep `Source~` with the world. Undo restores the scene. The importer keeps earlier snapshots in
+`Temp/ProtoLevelUndo` during the editor session so reimport after Undo or Redo uses the matching baseline.
+Revisions share unchanged terrain maps. If the matching history is missing after a restart, the importer
+uses the scene for entities and the saved `Source~` baseline for terrain. Undo does not restore asset files or mesh edits.
+
+In editor scripts, `Import` requires confirmation before replacing an existing world. Cancellation returns
+`null`. In batch mode a matching world name raises `InvalidOperationException` before the scene or assets change.
+Use `Update` for an existing world or
+`ImportCopy` for an independent copy.
+
+Meshes that are no longer used are deleted by the next update, so Ctrl+Z right after an update restores removed walls
+intact. Meshes referenced by your prefabs or other scenes are never changed or deleted.
+Heightmap changes above resolution 2049 cannot be undone.
+
+### Editor checklist
+
+Run in Unity 2021.3 LTS and Unity 6 with Built-in and URP.
+
+1. Import the riverside village. Move a house, add a Point Light, bind a zone event and replace the grass texture.
+2. In the sketch move that house and another house, remove a fence, add a tree, raise a hill and export to the same file.
+3. Compare **Preview changes…** with the **Reimport Selected World** report. Check the first house conflict, second
+   house pose, light, zone event, grass texture, fence, tree and hill.
+4. Save the scene and repeat. Expect **World is up to date** and a clean scene. Check Ctrl+Z after a separate update.
+5. Import a copy. Cancel and then confirm **Replace** on the test copy. Verify that the original stays intact.
 
 ## What you get in the scene
 
@@ -54,7 +105,7 @@ Assets (TerrainData, layers, materials, meshes) are created in `Assets/ProtoLeve
   Edge tiles are shorter, so the terrain matches the sketch map exactly: 1024×896 m → 2×2 tiles.
   Tiles are placed at the sketch's world coordinates, even when the map corner is negative.
 - ProtoLevel layers become TerrainLayers with a plain color texture. Replace the textures in
-  `Assets/ProtoLevel/<world>/Terrain/*.terrainlayer` with your own: layers are recreated only on reimport.
+  `Assets/ProtoLevel/<world>/Terrain/*.terrainlayer` with your own: existing layers survive updates.
 - Roads are painted on the terrain with a separate layer per surface: `road_asphalt`, `road_gravel`,
   `road_dirt`, `road_trail`. Rivers are painted with the `water` layer and also get a water strip mesh.
   If a river was carved into the terrain in the editor, the water surface is flat and sits inside the riverbed.

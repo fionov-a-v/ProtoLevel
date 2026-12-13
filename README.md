@@ -125,6 +125,8 @@ The format is described in [docs/WORLD_FORMAT.md](docs/WORLD_FORMAT.md); the mac
 
 ## Importing into Unity
 
+Non-destructive reimport updates entities by ID and preserves Unity edits in unchanged terrain areas.
+
 The importer package is [unity/com.protolevel.importer](unity/com.protolevel.importer/README.md) (Unity 2021.3+,
 Built-in/URP/HDRP). To add it: Window → Package Manager → “+” → **Add package from git URL…** →
 `https://github.com/fionov-a-v/ProtoLevel.git?path=/unity/com.protolevel.importer`

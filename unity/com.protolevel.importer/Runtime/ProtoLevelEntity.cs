@@ -3,6 +3,7 @@ using UnityEngine;
 
 namespace ProtoLevel
 {
+    public enum ProtoLevelLock { Update, KeepTransform, DontTouch }
     public enum ProtoLevelEntityType { Object, Wall, Zone, Path, Note }
 
     /// <summary>
@@ -21,6 +22,15 @@ namespace ProtoLevel
         public string[] tags = Array.Empty<string>();
         [Tooltip("Ids of related entities (who patrols, who is in the zone)")] public string[] refs = Array.Empty<string>();
         [TextArea(2, 6)] public string note;
+
+        public ProtoLevelLock lockMode;
+        public ProtoLevelWorld owner;
+        [HideInInspector] public string importedName, visualKey, importedShape, importedData;
+        [HideInInspector] public Vector3 importedPosition;
+        [HideInInspector] public Quaternion importedRotation;
+        [HideInInspector] public Transform importedParent;
+        [HideInInspector] public bool disabledByImporter, retired;
+        [HideInInspector] public System.Collections.Generic.List<UnityEngine.Object> generated = new System.Collections.Generic.List<UnityEngine.Object>();
 
         public bool HasTag(string tag) => Array.IndexOf(tags, tag) >= 0;
     }

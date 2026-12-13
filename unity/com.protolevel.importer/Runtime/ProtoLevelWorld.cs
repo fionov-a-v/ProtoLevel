@@ -7,6 +7,19 @@ namespace ProtoLevel
     [DisallowMultipleComponent]
     public class ProtoLevelWorld : MonoBehaviour
     {
+        [System.Serializable]
+        public class TreePrototypeRef
+        {
+            public TerrainData tile;
+            public GameObject prefab;
+            public int index;
+        }
+
+        public string importerVersion, assetFolder;
+        // Undo возвращает ревизию вместе со сценой. Сами файлы в сцену не сериализуем.
+        [HideInInspector] public string snapshotRevision;
+        [HideInInspector] public string lastOptionsJson, scatterKey, terrainKey;
+        [HideInInspector] public List<TreePrototypeRef> ownTreePrototypes = new List<TreePrototypeRef>();
         public string worldName;
         [Tooltip("File the world was imported from (for reimport)")] public string sourceFile;
         public string importedAt;
@@ -15,11 +28,17 @@ namespace ProtoLevel
         public float maxHeight;
 
         Dictionary<string, ProtoLevelEntity> _byId;
+        int _indexedCount; // число трансформов иерархии, когда строился индекс
 
         public ProtoLevelEntity Find(string id)
         {
             if (string.IsNullOrEmpty(id)) return null;
-            if (_byId == null || (_byId.TryGetValue(id, out var cached) && cached == null)) Rebuild();
+            // Промах пересобирает индекс, только если иерархия с тех пор изменилась (Undo вернул объект,
+            // импорт добавил новые): поиск отсутствующих id в цикле не обходит весь мир на каждом вызове.
+            bool stale = _byId == null || (_byId.TryGetValue(id, out var cached)
+                ? cached == null || cached.id != id || cached.retired
+                : transform.hierarchyCount != _indexedCount);
+            if (stale) Rebuild();
             return _byId.TryGetValue(id, out var e) ? e : null;
         }
 
@@ -45,11 +64,14 @@ namespace ProtoLevel
             return null;
         }
 
-        void Rebuild()
+        public void InvalidateIndex() => _byId = null;
+
+        public void Rebuild()
         {
             _byId = new Dictionary<string, ProtoLevelEntity>();
+            _indexedCount = transform.hierarchyCount;
             foreach (var e in GetComponentsInChildren<ProtoLevelEntity>(true))
-                if (!string.IsNullOrEmpty(e.id)) _byId[e.id] = e;
+                if (!e.retired && !string.IsNullOrEmpty(e.id) && !_byId.ContainsKey(e.id)) _byId[e.id] = e;
         }
 
         void OnDrawGizmosSelected()

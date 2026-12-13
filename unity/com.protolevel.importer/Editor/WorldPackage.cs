@@ -10,6 +10,7 @@ namespace ProtoLevel.Importer
     /// <summary>Содержимое экспорта ProtoLevel: world.json и карты рельефа (из .zip, папки или рядом с world.json).</summary>
     public class WorldPackage
     {
+        internal Dictionary<string, byte[]> files;
         public string sourcePath;
         public Dictionary<string, object> json;
         public byte[] heightRaw;
@@ -91,7 +92,7 @@ namespace ProtoLevel.Importer
                     Debug.LogWarning("ProtoLevel: could not read scatter.json, scatter skipped: " + e.Message);
                 }
             }
-            return new WorldPackage { sourcePath = path, json = root, heightRaw = h, splatRaw = sp, scatter = scatter };
+            return new WorldPackage { files = files, sourcePath = path, json = root, heightRaw = h, splatRaw = sp, scatter = scatter };
         }
 
         static void Keep(Dictionary<string, byte[]> files, string pathOrName, Func<byte[]> read)

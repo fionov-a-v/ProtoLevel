@@ -1,17 +1,27 @@
 using System;
+using ProtoLevel.Planner;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using UnityEditor;
-using UnityEditor.SceneManagement;
 using UnityEngine;
 using UnityEngine.Rendering;
 
 namespace ProtoLevel.Importer
 {
+    public enum TerrainMode { UpdateChangedAreas, Keep, Rebuild }
+    public enum ScatterMode { Update, Keep }
+    public enum ConflictMode { KeepUnity, UseSketch }
+
     [Serializable]
     public class ImportOptions
     {
+        public ConflictMode conflict;
+        public Removal removal;
+        public TerrainMode terrainMode;
+        public ScatterMode scatterMode;
+        public string mapPath, mapGuid;
+        [NonSerialized] public bool? migrationSketchWins;
         public bool terrain = true;
         public bool paintRoads = true;
         public bool objects = true;
@@ -31,7 +41,7 @@ namespace ProtoLevel.Importer
     }
 
     /// <summary>Импорт экспорта ProtoLevel в открытую сцену.</summary>
-    public class ProtoLevelImporter
+    public partial class ProtoLevelImporter
     {
         // слои террейна: 0..7 — встроенные слои ProtoLevel, 8.. — свои слои мира (terrain.layers в world.json),
         // RoadLayerBase.. — покрытия дорог (их рисует импортёр по путям)
@@ -49,7 +59,7 @@ namespace ProtoLevel.Importer
         readonly WorldPackage pkg;
         readonly ImportOptions opt;
         readonly HeightField hf;
-        readonly string assetDir;
+        string assetDir;
         readonly Dictionary<string, Material> mats = new Dictionary<string, Material>();
         readonly Dictionary<Shapes.PartType, Mesh> unitMeshes = new Dictionary<Shapes.PartType, Mesh>();
         readonly List<Mesh> generatedMeshes = new List<Mesh>();
@@ -63,24 +73,8 @@ namespace ProtoLevel.Importer
         Transform groupsParent;
         readonly Dictionary<string, GameObject> prefabCache = new Dictionary<string, GameObject>();
         readonly HashSet<string> missingPrefabs = new HashSet<string>();
-        readonly HashSet<Transform> folders = new HashSet<Transform>(); // папки, созданные импортёром (Group)
         float tileSide;
         public readonly List<string> report = new List<string>();
-
-        public static GameObject Import(string path, ImportOptions options, out List<string> report)
-        {
-            var pkg = WorldPackage.Load(path);
-            var imp = new ProtoLevelImporter(pkg, options);
-            report = imp.report;
-            try
-            {
-                return imp.Run();
-            }
-            finally
-            {
-                EditorUtility.ClearProgressBar();
-            }
-        }
 
         ProtoLevelImporter(WorldPackage pkg, ImportOptions opt)
         {
@@ -113,64 +107,7 @@ namespace ProtoLevel.Importer
                 }
         }
 
-        GameObject Run()
-        {
-            Progress("Preparing", 0);
-            RemovePrevious();
-            if (AssetDatabase.IsValidFolder(assetDir)) AssetDatabase.DeleteAsset(assetDir);
-            EnsureFolder(assetDir);
-            litShader = FindLitShader();
-
-            var root = new GameObject($"ProtoLevel · {pkg.Name}");
-            rootT = root.transform;
-            foreach (var go in pkg.json.Arr("groups"))
-                if (go is Dictionary<string, object> gd && gd.Str("id").Length > 0) groupDefs[gd.Str("id")] = gd;
-            var world = root.AddComponent<ProtoLevelWorld>();
-            world.worldName = pkg.Name;
-            world.sourceFile = pkg.sourcePath;
-            world.importedAt = DateTime.Now.ToString("yyyy-MM-dd HH:mm");
-            world.boundsMin = new Vector2(hf.minX, hf.minZ);
-            world.boundsMax = new Vector2(hf.MaxX, hf.MaxZ);
-            world.maxHeight = hf.maxHeight;
-
-            if (opt.terrain) { Progress("Terrain", 0.1f); BuildTerrain(root.transform); }
-            if (opt.objects) { Progress("Objects", 0.5f); BuildObjects(root.transform); }
-            if (opt.scatter && pkg.scatter != null) { Progress("Scatter: forest, bushes, rocks", 0.6f); BuildScatter(root.transform); }
-            if (opt.walls) { Progress("Walls", 0.65f); BuildWalls(root.transform); }
-            if (opt.zones) { Progress("Zones", 0.75f); BuildZones(root.transform); }
-            if (opt.paths) { Progress("Paths", 0.85f); BuildPaths(root.transform); }
-            if (opt.notes) { Progress("Notes", 0.9f); BuildNotes(root.transform); }
-            RemoveEmptyFolders(root.transform);
-            if (groupRoots.Count > 0) report.Add($"Groups: {groupRoots.Count} (parent objects under Groups).");
-            if (missingPrefabs.Count > 0)
-                report.Add($"Prefabs not found ({missingPrefabs.Count}), placeholders used instead: {string.Join(", ", missingPrefabs)}. " +
-                           "Check that the catalog was exported from this project and the prefabs were not renamed.");
-
-            Progress("Saving assets", 0.95f);
-            SaveMeshes();
-            AssetDatabase.SaveAssets();
-            Undo.RegisterCreatedObjectUndo(root, "Import ProtoLevel");
-            EditorSceneManager.MarkSceneDirty(root.scene);
-            Selection.activeGameObject = root;
-            if (!hf.exact) report.Add("Terrain built from the coarse grid (no terrain_height.raw): low accuracy.");
-            return root;
-        }
-
         static void Progress(string what, float t) => EditorUtility.DisplayProgressBar("ProtoLevel", what, t);
-
-        void RemovePrevious()
-        {
-            // FindObjectsOfTypeAll не устарел ни в одной версии Unity; отбрасываем ассеты и префабы — нужны объекты сцен
-            var existing = Resources.FindObjectsOfTypeAll<ProtoLevelWorld>();
-            foreach (var w in existing)
-                if (w != null && !EditorUtility.IsPersistent(w) && w.gameObject.scene.IsValid() && w.worldName == pkg.Name)
-                {
-                    report.Add($"Previous import of “{w.name}” replaced.");
-                    Undo.DestroyObjectImmediate(w.gameObject);
-                }
-        }
-
-        // ======================= Террейн =======================
 
         void BuildTerrain(Transform root)
         {
@@ -192,15 +129,12 @@ namespace ProtoLevel.Importer
             var roads = opt.paintRoads ? CollectRoadStrokes() : new List<Stroke>();
             foreach (var s in roads) used.Add(s.layer);
             var layerList = new List<int>(used);
-            var slot = new Dictionary<int, int>();
-            for (int i = 0; i < layerList.Count; i++) slot[layerList[i]] = i;
             var terrainLayers = new TerrainLayer[layerList.Count];
             EnsureFolder(assetDir + "/Terrain");
             for (int i = 0; i < layerList.Count; i++) terrainLayers[i] = MakeTerrainLayer(layerList[i]);
 
             Material terrainMat = FindTerrainMaterial();
-            var group = new GameObject("Terrain").transform;
-            group.SetParent(root, false);
+            var group = Group(root, "Terrain");
             var tiles = new Terrain[nx, nz];
             terrainTiles = tiles; tileSide = tile;
             for (int tz = 0; tz < nz; tz++)
@@ -210,29 +144,17 @@ namespace ProtoLevel.Importer
                 float ox = hf.minX + tx * tile, oz = hf.minZ + tz * tile;
                 float tw = TileW(tx), th = TileH(tz);
                 // сначала сохраняем TerrainData ассетом: иначе Unity не сохранит текстуры карты слоёв
-                var td = new TerrainData();
-                AssetDatabase.CreateAsset(td, $"{assetDir}/Terrain/TerrainData_{tx}_{tz}.asset");
-                td.heightmapResolution = res;
-                td.alphamapResolution = alphaRes;
-                td.baseMapResolution = Mathf.Clamp(alphaRes, 16, 1024);
-                td.size = new Vector3(tw, hf.maxHeight, th);
-
-                var heights = new float[res, res];
-                for (int j = 0; j < res; j++)
-                for (int i = 0; i < res; i++)
+                var td = UpdateTile(tx, tz, res, alphaRes, ox, oz, tw, th, terrainLayers, layerList, roads, out var existing);
+                if (existing != null)
                 {
-                    float x = ox + tw * i / (res - 1), z = oz + th * j / (res - 1);
-                    heights[j, i] = Mathf.Clamp01(hf.Sample(x, z) / hf.maxHeight);
+                    tiles[tx, tz] = existing;
+                    continue;
                 }
-                td.SetHeights(0, 0, heights);
-
-                td.terrainLayers = terrainLayers;
-                td.SetAlphamaps(0, 0, Alphamap(ox, oz, tw, th, alphaRes, slot, layerList.Count, roads));
-                EditorUtility.SetDirty(td);
                 var go = Terrain.CreateTerrainGameObject(td);
                 go.name = nx * nz == 1 ? "Terrain" : $"Terrain_{tx}_{tz}";
                 go.transform.SetParent(group, false);
                 go.transform.position = new Vector3(ox, 0, oz);
+                Undo.RegisterCreatedObjectUndo(go, UndoName);
                 var t = go.GetComponent<Terrain>();
                 if (terrainMat != null) t.materialTemplate = terrainMat;
                 t.allowAutoConnect = true;
@@ -241,12 +163,14 @@ namespace ProtoLevel.Importer
                 tiles[tx, tz] = t;
                 if (opt.markStatic) go.isStatic = true;
             }
-            for (int tz = 0; tz < nz; tz++)
-            for (int tx = 0; tx < nx; tx++)
-                tiles[tx, tz].SetNeighbors(
-                    tx > 0 ? tiles[tx - 1, tz] : null, tz < nz - 1 ? tiles[tx, tz + 1] : null,
-                    tx < nx - 1 ? tiles[tx + 1, tz] : null, tz > 0 ? tiles[tx, tz - 1] : null);
-
+            if (rebuild)
+            {
+                for (int tz = 0; tz < nz; tz++)
+                for (int tx = 0; tx < nx; tx++)
+                    tiles[tx, tz].SetNeighbors(
+                        tx > 0 ? tiles[tx - 1, tz] : null, tz < nz - 1 ? tiles[tx, tz + 1] : null,
+                        tx < nx - 1 ? tiles[tx + 1, tz] : null, tz > 0 ? tiles[tx, tz - 1] : null);
+            }
             report.Add(nx * nz == 1
                 ? $"Terrain {sizeX}×{sizeZ} m, heightmap {res}."
                 : $"Terrain {sizeX}×{sizeZ} m: {nx}×{nz} tiles of {tile} m (edge tiles shorter), heightmap {res}.");
@@ -348,6 +272,8 @@ namespace ProtoLevel.Importer
 
         TerrainLayer MakeTerrainLayer(int index)
         {
+            var existing = AssetDatabase.LoadAssetAtPath<TerrainLayer>($"{assetDir}/Terrain/{LayerId(index)}.terrainlayer");
+            if (existing) return existing;
             var baseColor = ProtoLevelPalette.Hex(LayerColor(index), Color.gray);
             const int n = 64;
             int seed = index % 97;
@@ -362,7 +288,10 @@ namespace ProtoLevel.Importer
             }
             tex.SetPixels(px);
             tex.Apply(true);
-            AssetDatabase.CreateAsset(tex, $"{assetDir}/Terrain/{tex.name}.asset");
+            var texPath = $"{assetDir}/Terrain/{tex.name}.asset";
+            var saved = AssetDatabase.LoadAssetAtPath<Texture2D>(texPath);
+            if (saved) { UnityEngine.Object.DestroyImmediate(tex); tex = saved; }
+            else AssetDatabase.CreateAsset(tex, texPath);
             var layer = new TerrainLayer
             {
                 name = LayerId(index),
@@ -380,6 +309,8 @@ namespace ProtoLevel.Importer
             if (GraphicsSettings.currentRenderPipeline == null) return null; // встроенный конвейер — материал по умолчанию
             var sh = Shader.Find("Universal Render Pipeline/Terrain/Lit") ?? Shader.Find("HDRP/TerrainLit");
             if (sh == null) return null;
+            var old = AssetDatabase.LoadAssetAtPath<Material>($"{assetDir}/Terrain/pl_terrain.mat");
+            if (old) return old;
             var m = new Material(sh) { name = "pl_terrain" };
             AssetDatabase.CreateAsset(m, $"{assetDir}/Terrain/pl_terrain.mat");
             return m;
@@ -391,8 +322,6 @@ namespace ProtoLevel.Importer
 
         void BuildObjects(Transform root)
         {
-            var group = Group(root, "Objects");
-            var byKind = new Dictionary<string, Transform>();
             int n = 0, prefabbed = 0;
             foreach (var o in pkg.json.Arr("objects"))
             {
@@ -400,18 +329,10 @@ namespace ProtoLevel.Importer
                 string id = d.Str("id"), presetId = d.Str("preset", "block");
                 presets.TryGetValue(presetId, out var pi);
                 string kind = d.Str("kind", pi?.kind ?? "prop");
-                if (!byKind.TryGetValue(kind, out var parent)) byKind[kind] = parent = Group(group, KindTitle(kind));
-
-                var pos = d.Vec3("pos", Vector3.zero);
-                if (opt.snapObjectsToTerrain) pos.y = Ground(pos.x, pos.z);
                 var size = d.Vec3("size", pi?.size ?? Vector3.one);
-                var go = new GameObject(Label(id, d.Str("name")));
-                go.transform.SetParent(parent, false);
-                go.transform.position = pos;
-                go.transform.rotation = Quaternion.Euler(0, d.Num("rotY"), 0);
-                var e = Entity(go, ProtoLevelEntityType.Object, d, kind);
+                if (!Begin(d, kind, out var go, out var e, out bool visual)) continue;
                 e.preset = presetId;
-
+                if (!visual) continue;
                 var entry = opt.prefabMap != null ? opt.prefabMap.Find(presetId, e.tags) : null;
                 bool gameplayMarker = kind == "gameplay" && presetId != "loot";
                 // префаб из каталога (поле prefab) — ставится напрямую, Prefab Map не нужен
@@ -434,7 +355,7 @@ namespace ProtoLevel.Importer
                     if (gameplayMarker) SetTagRecursive(vis, "EditorOnly"); // маркеры не попадают в билд
                     if (pi?.shape == "lamp") AddLamp(go, size, color);
                 }
-                if (opt.markStatic && !gameplayMarker && kind != "prop") SetStaticRecursive(go);
+                Finish(e, opt.markStatic && !gameplayMarker && kind != "prop");
                 n++;
             }
             report.Add($"Objects: {n}" + (prefabbed > 0 ? $" (prefabs: {prefabbed})" : "") + ".");
@@ -503,14 +424,14 @@ namespace ProtoLevel.Importer
         {
             if (shape == "tree" || shape == "pine" || shape == "lamp")
             {
-                var cc = go.AddComponent<CapsuleCollider>();
+                var cc = Generated<CapsuleCollider>(go);
                 cc.radius = Mathf.Max(0.15f, Mathf.Min(size.x, size.z) * 0.07f);
                 cc.height = size.y;
                 cc.center = new Vector3(0, size.y / 2, 0);
                 return;
             }
             if (shape == "bush" || shape == "spawn" || shape == "flag" || shape == "capsule") return;
-            var bc = go.AddComponent<BoxCollider>();
+            var bc = Generated<BoxCollider>(go);
             bc.size = size;
             bc.center = new Vector3(0, size.y / 2, 0);
         }
@@ -628,7 +549,6 @@ namespace ProtoLevel.Importer
 
         void BuildWalls(Transform root)
         {
-            var group = Group(root, "Walls");
             int n = 0;
             foreach (var o in pkg.json.Arr("walls"))
             {
@@ -640,22 +560,21 @@ namespace ProtoLevel.Importer
                 bool closed = d.Bool("closed");
                 var origin = new Vector3(pts[0].x, Ground(pts[0].x, pts[0].y), pts[0].y);
 
-                var go = new GameObject(Label(d.Str("id"), d.Str("name")));
-                go.transform.SetParent(group, false);
-                go.transform.position = origin;
-                Entity(go, ProtoLevelEntityType.Wall, d, type);
-                var wall = go.AddComponent<ProtoLevelWall>();
+                if (!Begin(d, type, out var go, out var e, out bool visual)) continue;
+                if (KeepLine(e)) continue;
+                var wall = Data<ProtoLevelWall>(go);
                 wall.type = type; wall.height = height; wall.thickness = thick; wall.closed = closed;
                 wall.points = pts.ConvertAll(p => new Vector3(p.x, Ground(p.x, p.y), p.y) - origin).ToArray();
 
+                if (!visual) continue;
                 var mesh = WallMesh(pts, closed, height, thick, origin, $"wall_{d.Str("id")}");
                 if (type != "boundary")
                 {
-                    go.AddComponent<MeshFilter>().sharedMesh = mesh;
-                    go.AddComponent<MeshRenderer>().sharedMaterial = Mat(ProtoLevelPalette.Wall(type));
+                    Generated<MeshFilter>(go).sharedMesh = mesh;
+                    Generated<MeshRenderer>(go).sharedMaterial = Mat(ProtoLevelPalette.Wall(type));
                 }
-                go.AddComponent<MeshCollider>().sharedMesh = mesh;
-                if (opt.markStatic) go.isStatic = true;
+                Generated<MeshCollider>(go).sharedMesh = mesh;
+                Finish(e, opt.markStatic);
                 n++;
             }
             report.Add($"Walls: {n}.");
@@ -704,7 +623,6 @@ namespace ProtoLevel.Importer
 
         void BuildZones(Transform root)
         {
-            var group = Group(root, "Zones");
             int n = 0, triggers = 0;
             foreach (var o in pkg.json.Arr("zones"))
             {
@@ -719,18 +637,17 @@ namespace ProtoLevel.Importer
                 foreach (var p in poly) { float g = Ground(p.x, p.y); gmin = Mathf.Min(gmin, g); gmax = Mathf.Max(gmax, g); }
                 float cy = Ground(c.x, c.y);
 
-                var go = new GameObject(Label(d.Str("id"), d.Str("name")));
-                go.transform.SetParent(group, false);
-                go.transform.position = new Vector3(c.x, cy, c.y);
-                Entity(go, ProtoLevelEntityType.Zone, d, kind);
-                var zone = go.AddComponent<ProtoLevelZone>();
+                if (!Begin(d, kind, out var go, out var e, out bool visual)) continue;
+                if (KeepLine(e)) continue;
+                var zone = Data<ProtoLevelZone>(go);
                 zone.kind = kind;
                 zone.polygon = poly.ConvertAll(p => p - c).ToArray();
 
+                if (!visual) continue;
                 if (opt.zoneTriggers && kind != "area")
                 {
                     // триггер = набор выпуклых призм (по треугольникам многоугольника), общий кинематический Rigidbody
-                    var rb = go.AddComponent<Rigidbody>();
+                    var rb = Generated<Rigidbody>(go);
                     rb.isKinematic = true;
                     rb.useGravity = false;
                     float y0 = gmin - cy - 2, y1 = gmax - cy + 30;
@@ -746,6 +663,7 @@ namespace ProtoLevel.Importer
                         triggers++;
                     }
                 }
+                Finish(e, false);
                 n++;
             }
             report.Add($"Zones: {n}" + (triggers > 0 ? $" (trigger prisms: {triggers})" : "") + ".");
@@ -827,7 +745,6 @@ namespace ProtoLevel.Importer
 
         void BuildPaths(Transform root)
         {
-            var group = Group(root, "Paths");
             int n = 0;
             foreach (var o in pkg.json.Arr("paths"))
             {
@@ -840,14 +757,13 @@ namespace ProtoLevel.Importer
                 bool closed = d.Bool("closed");
                 var origin = new Vector3(pts[0].x, Ground(pts[0].x, pts[0].y), pts[0].y);
 
-                var go = new GameObject(Label(d.Str("id"), d.Str("name")));
-                go.transform.SetParent(group, false);
-                go.transform.position = origin;
-                Entity(go, ProtoLevelEntityType.Path, d, kind);
-                var path = go.AddComponent<ProtoLevelPath>();
+                if (!Begin(d, kind, out var go, out var e, out bool visual)) continue;
+                if (KeepLine(e)) continue;
+                var path = Data<ProtoLevelPath>(go);
                 path.kind = kind; path.surface = surface; path.width = width; path.closed = closed;
                 path.points = pts.ConvertAll(p => new Vector3(p.x, Ground(p.x, p.y), p.y) - origin).ToArray();
 
+                if (!visual) continue;
                 bool ribbon = width > 0 && ((kind == "road" && opt.roadMeshes) || (kind == "river" && opt.riverMeshes));
                 if (ribbon)
                 {
@@ -855,11 +771,12 @@ namespace ProtoLevel.Importer
                     bool carvedRiver = kind == "river" && d.Bool("carved");
                     float lift = carvedRiver ? Mathf.Max(1, width * 0.25f) * 0.8f : kind == "river" ? 0.15f : 0.05f;
                     var mesh = RibbonMesh(pts, closed, width, lift, origin, $"path_{d.Str("id")}", carvedRiver);
-                    go.AddComponent<MeshFilter>().sharedMesh = mesh;
-                    go.AddComponent<MeshRenderer>().sharedMaterial = kind == "river"
+                    Generated<MeshFilter>(go).sharedMesh = mesh;
+                    Generated<MeshRenderer>(go).sharedMaterial = kind == "river"
                         ? Mat(ProtoLevelPalette.Hex("#3f79b5", Color.blue), 0.9f)
                         : Mat(ProtoLevelPalette.Surface(surface));
                 }
+                Finish(e, false);
                 n++;
             }
             report.Add($"Paths: {n}.");
@@ -985,7 +902,7 @@ namespace ProtoLevel.Importer
                     else
                     {
                         if (goGroup == null) goGroup = Group(root, "Scatter");
-                        if (presetGroup == null) presetGroup = Group(goGroup, id);
+                        if (presetGroup == null) presetGroup = Group(goGroup, id, "scatter/" + id);
                         // holder: место, поворот по Y и масштаб в мировых осях; корень префаба сохраняет свой поворот
                         var holder = new GameObject(id).transform;
                         holder.SetParent(presetGroup, false);
@@ -996,6 +913,8 @@ namespace ProtoLevel.Importer
                         go.transform.localPosition = variants[vi].transform.localPosition;
                         go.transform.localRotation = variants[vi].transform.localRotation;
                         if (opt.markStatic) SetStaticRecursive(holder.gameObject);
+                        holder.gameObject.AddComponent<ProtoLevelGenerated>();
+                        Undo.RegisterCreatedObjectUndo(holder.gameObject, UndoName);
                         asObjects++;
                     }
                 }
@@ -1008,12 +927,8 @@ namespace ProtoLevel.Importer
                 for (int tx = 0; tx < nx; tx++)
                 {
                     var t = terrainTiles[tx, tz];
-                    t.terrainData.treePrototypes = protoArr;
-                    t.terrainData.RefreshPrototypes();
-                    t.terrainData.SetTreeInstances((perTile[tx, tz] ?? new List<TreeInstance>()).ToArray(), true);
-                    // меш-деревья без билбордов: рисуем мешами на всей дальности
-                    t.treeDistance = 2000;
-                    t.treeBillboardDistance = 2000;
+                    AppendTrees(t.terrainData, protoArr, perTile[tx, tz]);
+                    if (!updating) t.treeDistance = t.treeBillboardDistance = 2000;
                     EditorUtility.SetDirty(t.terrainData);
                 }
             }
@@ -1051,6 +966,10 @@ namespace ProtoLevel.Importer
         /// <summary>Префаб-заглушка для разброса: один меш (часть формы = подмеш) и коллайдер-ствол.</summary>
         GameObject BlockoutPrefab(string id, string shape, Vector3 size, Color color)
         {
+            string file = $"{assetDir}/Prefabs/{Slug(id)}.prefab";
+            var saved = AssetDatabase.LoadAssetAtPath<GameObject>(file);
+            string key = Key(shape, size, color);
+            if (saved && saved.GetComponent<ProtoLevelScatterStamp>()?.key == key) return saved;
             var tmp = new GameObject("tmp_" + id);
             try
             {
@@ -1066,7 +985,10 @@ namespace ProtoLevel.Importer
                 var mesh = new Mesh { name = $"pl_{id}_scatter" };
                 mesh.CombineMeshes(combine, false, true);
                 mesh.RecalculateBounds();
-                AssetDatabase.CreateAsset(mesh, $"{assetDir}/Prefabs/{Slug(id)}_mesh.asset");
+                string meshPath = $"{assetDir}/Prefabs/{Slug(id)}_mesh.asset";
+                var old = AssetDatabase.LoadAssetAtPath<Mesh>(meshPath);
+                if (old) mesh = Overwrite(old, mesh);
+                else AssetDatabase.CreateAsset(mesh, meshPath);
 
                 var go = new GameObject(id);
                 try
@@ -1085,7 +1007,11 @@ namespace ProtoLevel.Importer
                         cc.radius = Mathf.Min(size.x, size.z) * 0.4f;
                         cc.height = Mathf.Max(size.y, cc.radius * 2); cc.center = new Vector3(0, cc.height / 2, 0);
                     }
-                    return PrefabUtility.SaveAsPrefabAsset(go, $"{assetDir}/Prefabs/{Slug(id)}.prefab");
+                    go.AddComponent<ProtoLevelScatterStamp>().key = key;
+                    // Unity возвращает null для ещё не импортированного префаба внутри пакета изменений.
+                    AssetDatabase.StopAssetEditing();
+                    try { return PrefabUtility.SaveAsPrefabAsset(go, file); }
+                    finally { AssetDatabase.StartAssetEditing(); }
                 }
                 finally
                 {
@@ -1102,22 +1028,17 @@ namespace ProtoLevel.Importer
 
         void BuildNotes(Transform root)
         {
-            var group = Group(root, "Notes");
             int n = 0;
             foreach (var o in pkg.json.Arr("notes"))
             {
                 if (!(o is Dictionary<string, object> d)) continue;
-                string id = d.Str("id");
-                var go = new GameObject(id);
-                go.transform.SetParent(group, false);
-                go.transform.position = d.Vec3("pos", Vector3.zero);
-                go.tag = "EditorOnly";
-                var e = Entity(go, ProtoLevelEntityType.Note, d, "note");
+                if (!Begin(d, "note", out var go, out var e, out bool visual)) continue;
+                if (creating) go.tag = "EditorOnly";
                 e.note = d.Str("text");
-                var note = go.AddComponent<ProtoLevelNote>();
+                var note = Data<ProtoLevelNote>(go);
                 note.text = d.Str("text");
                 note.attachedTo = d.Get("attachedTo") as string;
-                if (!string.IsNullOrEmpty(note.attachedTo) && byId.TryGetValue(note.attachedTo, out var target)) note.target = target;
+                if (visual) Finish(e, false);
                 n++;
             }
             report.Add($"Notes: {n}.");
@@ -1125,25 +1046,6 @@ namespace ProtoLevel.Importer
 
         // ======================= Общее =======================
 
-        ProtoLevelEntity Entity(GameObject go, ProtoLevelEntityType type, Dictionary<string, object> d, string kind)
-        {
-            var e = go.AddComponent<ProtoLevelEntity>();
-            e.id = d.Str("id");
-            e.type = type;
-            e.kind = kind;
-            e.displayName = d.Str("name");
-            e.tags = d.Strings("tags");
-            e.refs = d.Strings("refs");
-            e.note = d.Str("note");
-            e.group = d.Str("group");
-            if (!string.IsNullOrEmpty(e.id)) byId[e.id] = e;
-            // сущность группы — под родительским объектом группы (все папки стоят в нуле, мировая позиция не меняется)
-            var g = GroupRoot(e.group);
-            if (g != null) go.transform.SetParent(g, true);
-            return e;
-        }
-
-        /// <summary>Родительский объект группы ProtoLevel (создаётся при первом обращении) или null.</summary>
         Transform GroupRoot(string gid)
         {
             if (string.IsNullOrEmpty(gid)) return null;
@@ -1151,8 +1053,8 @@ namespace ProtoLevel.Importer
             // группы нет в списке groups (world.json правили руками или ИИ) — родитель с названием = id
             if (!groupDefs.TryGetValue(gid, out var gd)) gd = new Dictionary<string, object>();
             if (groupsParent == null) groupsParent = Group(rootT, "Groups");
-            t = Group(groupsParent, gd.Str("name", gid));
-            var c = t.gameObject.AddComponent<ProtoLevelGroup>();
+            t = Group(groupsParent, gd.Str("name", gid), "group:" + gid);
+            var c = Data<ProtoLevelGroup>(t.gameObject);
             c.id = gid;
             c.displayName = gd.Str("name", gid);
             c.hiddenInEditor = gd.Bool("hiddenInEditor");
@@ -1160,54 +1062,12 @@ namespace ProtoLevel.Importer
             return t;
         }
 
-        /// <summary>
-        /// Убрать пустые папки (например, Objects/Buildings, если все дома ушли в группы).
-        /// Трогает только папки, созданные импортёром: внутрь префабов и объектов не заходит.
-        /// </summary>
-        void RemoveEmptyFolders(Transform root)
-        {
-            for (int i = root.childCount - 1; i >= 0; i--)
-            {
-                var c = root.GetChild(i);
-                if (!folders.Contains(c)) continue;
-                RemoveEmptyFolders(c);
-                if (c.childCount == 0) UnityEngine.Object.DestroyImmediate(c.gameObject);
-            }
-        }
-
-        Transform Group(Transform parent, string name)
-        {
-            var t = new GameObject(name).transform;
-            t.SetParent(parent, false);
-            folders.Add(t);
-            return t;
-        }
-
         static string Label(string id, string name) => string.IsNullOrEmpty(name) ? id : $"{id} · {name}";
 
         Mesh UnitMesh(Shapes.PartType t)
         {
-            if (!unitMeshes.TryGetValue(t, out var m)) unitMeshes[t] = m = Keep(Shapes.BuildUnitMesh(t));
+            if (!unitMeshes.TryGetValue(t, out var m)) unitMeshes[t] = m = Keep(Shapes.BuildUnitMesh(t), "unit_" + t);
             return m;
-        }
-
-        Mesh Keep(Mesh m)
-        {
-            generatedMeshes.Add(m);
-            return m;
-        }
-
-        void SaveMeshes()
-        {
-            if (generatedMeshes.Count == 0) return;
-            // главный объект файла — контейнер; меши — его вложенные ассеты
-            string path = $"{assetDir}/Meshes.asset";
-            var bundle = ScriptableObject.CreateInstance<ProtoLevelMeshBundle>();
-            bundle.name = "Meshes";
-            bundle.meshes = generatedMeshes.ToArray();
-            AssetDatabase.CreateAsset(bundle, path);
-            foreach (var m in generatedMeshes) AssetDatabase.AddObjectToAsset(m, bundle);
-            EditorUtility.SetDirty(bundle);
         }
 
         static Shader FindLitShader()
@@ -1225,6 +1085,8 @@ namespace ProtoLevel.Importer
         {
             string key = ColorUtility.ToHtmlStringRGB(c) + (smoothness > 0.5f ? "_wet" : "");
             if (mats.TryGetValue(key, out var m)) return m;
+            m = AssetDatabase.LoadAssetAtPath<Material>($"{assetDir}/Materials/pl_{key}.mat");
+            if (m) return mats[key] = m;
             m = new Material(litShader) { name = "pl_" + key, color = c, enableInstancing = true };
             if (m.HasProperty("_BaseColor")) m.SetColor("_BaseColor", c);
             if (m.HasProperty("_Smoothness")) m.SetFloat("_Smoothness", smoothness);
@@ -1264,7 +1126,7 @@ namespace ProtoLevel.Importer
 
         static void EnsureFolder(string path)
         {
-            if (AssetDatabase.IsValidFolder(path)) return;
+            if (Directory.Exists(path) || AssetDatabase.IsValidFolder(path)) return;
             string parent = Path.GetDirectoryName(path)?.Replace('\\', '/');
             if (!string.IsNullOrEmpty(parent) && !AssetDatabase.IsValidFolder(parent)) EnsureFolder(parent);
             AssetDatabase.CreateFolder(parent, Path.GetFileName(path));

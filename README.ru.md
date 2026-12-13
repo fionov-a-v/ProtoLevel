@@ -104,6 +104,8 @@ python3 serve.py
 
 ## Импорт в Unity
 
+Неразрушающий повторный импорт обновляет мир по id и сохраняет ручные изменения Unity в неизменённых участках террейна.
+
 Пакет импортёра — [unity/com.protolevel.importer](unity/com.protolevel.importer/README.ru.md) (Unity 2021.3+, Built-in/URP/HDRP).
 Подключение: Window → Package Manager → «+» → **Add package from git URL…** →
 `https://github.com/fionov-a-v/ProtoLevel.git?path=/unity/com.protolevel.importer`

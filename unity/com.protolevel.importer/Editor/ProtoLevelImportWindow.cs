@@ -1,4 +1,6 @@
 using System;
+using System.Linq;
+using ProtoLevel.Planner;
 using System.Collections.Generic;
 using System.IO;
 using UnityEditor;
@@ -18,6 +20,27 @@ namespace ProtoLevel.Importer
         string info = "";
         string lastReport = "";
         Vector2 scroll;
+        enum Mode { UpdateExistingWorld, Replace, ImportAsANewCopy }
+        Mode mode;
+        ProtoLevelWorld target;
+        bool multiple, quick;
+
+        // Мир для обновления: выделенный, иначе по исходному файлу, иначе по названию
+        void Match(WorldPackage pkg)
+        {
+            multiple = false;
+            target = Selection.activeGameObject ? Selection.activeGameObject.GetComponentInParent<ProtoLevelWorld>(true) : null;
+            if (!target || EditorUtility.IsPersistent(target))
+            {
+                var worlds = Resources.FindObjectsOfTypeAll<ProtoLevelWorld>().Where(w => w.gameObject.scene.isLoaded &&
+                    !EditorUtility.IsPersistent(w)).ToList();
+                var matches = worlds.Where(w => w.sourceFile == sourcePath).ToList();
+                if (matches.Count == 0) matches = worlds.Where(w => w.worldName == pkg.Name).ToList();
+                multiple = matches.Count > 1;
+                target = matches.Count == 1 ? matches[0] : null;
+            }
+            mode = target || multiple ? Mode.UpdateExistingWorld : Mode.ImportAsANewCopy;
+        }
 
         [MenuItem("Tools/ProtoLevel/Import World…", false, 0)]
         public static void Open()
@@ -38,7 +61,20 @@ namespace ProtoLevel.Importer
             }
             var w = CreateInstance<ProtoLevelImportWindow>();
             w.LoadPrefs();
+            // Разделы, Prefab Map и прочее — как при прошлом импорте этого мира; политики обновления — из окна
+            var last = ProtoLevelImporter.LastOptions(world);
+            if (last != null)
+            {
+                last.conflict = w.opt.conflict;
+                last.removal = w.opt.removal;
+                last.terrainMode = w.opt.terrainMode;
+                last.scatterMode = w.opt.scatterMode;
+                w.opt = last;
+            }
             w.sourcePath = world.sourceFile;
+            w.target = world;
+            w.mode = Mode.UpdateExistingWorld;
+            w.quick = true;
             w.DoImport();
             DestroyImmediate(w);
         }
@@ -82,6 +118,7 @@ namespace ProtoLevel.Importer
             try
             {
                 var pkg = WorldPackage.Load(sourcePath);
+                Match(pkg);
                 var hf = HeightField.From(pkg);
                 var s = pkg.json.Obj("summary");
                 info = $"“{pkg.Name}”: {hf.SizeX}×{hf.SizeZ} m, X {hf.minX}…{hf.MaxX}, Z {hf.minZ}…{hf.MaxZ}\n" +
@@ -168,16 +205,37 @@ namespace ProtoLevel.Importer
                 EditorGUILayout.HelpBox("The asset folder must start with Assets/", MessageType.Warning);
 
             EditorGUILayout.Space();
-            using (new EditorGUI.DisabledScope(string.IsNullOrEmpty(sourcePath) || !opt.outputFolder.StartsWith("Assets")))
+            mode = (Mode)EditorGUILayout.Popup("Mode", (int)mode, new[] { "Update existing world", "Replace", "Import as a new copy" });
+            if (mode != Mode.ImportAsANewCopy)
             {
-                if (GUILayout.Button("Import into the open scene", GUILayout.Height(32)))
+                var selected = (ProtoLevelWorld)EditorGUILayout.ObjectField("Target world", target, typeof(ProtoLevelWorld), true);
+                if (selected != target) opt.migrationSketchWins = null;
+                target = selected && selected.gameObject.scene.isLoaded ? selected : null;
+                if (multiple && !target) EditorGUILayout.HelpBox("Several worlds match — pick one", MessageType.Warning);
+            }
+            if (mode == Mode.UpdateExistingWorld)
+            {
+                opt.conflict = (ConflictMode)EditorGUILayout.EnumPopup("Changed in both", opt.conflict);
+                opt.removal = (Removal)EditorGUILayout.EnumPopup("Removed from sketch", opt.removal);
+                opt.terrainMode = (TerrainMode)EditorGUILayout.EnumPopup("Terrain", opt.terrainMode);
+                opt.scatterMode = (ScatterMode)EditorGUILayout.EnumPopup("Scatter", opt.scatterMode);
+                EditorGUILayout.HelpBox("Unchecked sections stay unchanged. Use On reimport to protect individual elements.", MessageType.Info);
+            }
+            using (new EditorGUI.DisabledScope(string.IsNullOrEmpty(sourcePath) || !opt.outputFolder.StartsWith("Assets") ||
+                (!target && mode != Mode.ImportAsANewCopy)))
+            {
+                if (mode == Mode.UpdateExistingWorld && GUILayout.Button("Preview changes…"))
                 {
-                    EditorApplication.delayCall += DoImport; // не посреди разметки OnGUI
+                    EditorApplication.delayCall += Preview; // модальное окно — не посреди разметки OnGUI
+                    GUIUtility.ExitGUI();
+                }
+                if (GUILayout.Button(mode == Mode.UpdateExistingWorld ? "Update world" :
+                    mode == Mode.Replace ? "Replace world" : "Import as a new copy", GUILayout.Height(32)))
+                {
+                    EditorApplication.delayCall += DoImport;
                     GUIUtility.ExitGUI();
                 }
             }
-            EditorGUILayout.HelpBox("Importing the same world again replaces the previous “ProtoLevel · …” object and its asset folder. " +
-                                    "Make your own changes outside that object or in prefabs.", MessageType.None);
             if (!string.IsNullOrEmpty(lastReport)) EditorGUILayout.HelpBox(lastReport, MessageType.Info);
 
             EditorGUILayout.Space();
@@ -192,12 +250,32 @@ namespace ProtoLevel.Importer
             EditorGUILayout.EndScrollView();
         }
 
-        void DoImport()
+        void Preview()
         {
-            SavePrefs();
             try
             {
-                var root = ProtoLevelImporter.Import(sourcePath, opt, out var report);
+                if (target && ProtoLevelImporter.ChooseMigration(target, opt))
+                    ReimportPreviewWindow.Open(ProtoLevelImporter.Plan(sourcePath, target, opt), DoImport);
+            }
+            catch (Exception ex) { EditorUtility.DisplayDialog("Preview failed", ex.Message, "OK"); }
+        }
+
+        void DoImport()
+        {
+            // быстрый реимпорт идёт с настройками мира — общие настройки окна ими не затираем
+            if (!quick) SavePrefs();
+            try
+            {
+                if (mode != Mode.ImportAsANewCopy && !target) return;
+
+                var root = ProtoLevelImporter.Execute(sourcePath, mode == Mode.ImportAsANewCopy ? null : target,
+                    opt, mode == Mode.Replace, out var report);
+                if (!root) return;
+                target = root.GetComponent<ProtoLevelWorld>();
+                mode = Mode.UpdateExistingWorld;
+                if (quick && report.Any(line => line.StartsWith("Remove ") || line.StartsWith("Disable ") ||
+                    line.Contains("changed in Unity and sketch") || line.Contains("Type changed")))
+                    EditorUtility.DisplayDialog("ProtoLevel", string.Join("\n", report), "OK");
                 lastReport = $"Done: {root.name}\n" + string.Join("\n", report);
                 Repaint();
                 Debug.Log("ProtoLevel: " + lastReport, root);
@@ -208,6 +286,7 @@ namespace ProtoLevel.Importer
                 Debug.LogException(e);
                 EditorUtility.DisplayDialog("ProtoLevel", "Import failed: " + e.Message, "OK");
             }
+            finally { opt.migrationSketchWins = null; }
         }
 
         static int ScatterCount(WorldPackage pkg)

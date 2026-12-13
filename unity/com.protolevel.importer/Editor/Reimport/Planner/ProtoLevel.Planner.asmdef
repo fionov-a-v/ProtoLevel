@@ -1,0 +1,5 @@
+{
+  "name": "ProtoLevel.Planner",
+  "includePlatforms": ["Editor"],
+  "noEngineReferences": true
+}
