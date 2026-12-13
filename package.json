@@ -6,6 +6,7 @@
   "type": "module",
   "engines": { "node": ">=22" },
   "scripts": {
-    "test": "node --import ./tests/node-setup.mjs tests/run-node.mjs"
+    "test": "node --import ./tests/node-setup.mjs tests/run-node.mjs && node --import ./tests/node-setup.mjs tests/mcp-e2e.mjs",
+    "mcp": "node mcp/server.mjs"
   }
 }

@@ -10,7 +10,7 @@ permissions:
 
 jobs:
   unit:
-    name: Юнит-тесты (Node)
+    name: Юнит-тесты и MCP-сервер (Node)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7

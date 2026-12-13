@@ -13,6 +13,7 @@ import './gltf.test.js';
 import './layers.test.js';
 import './playtest.test.js';
 import './contours.test.js';
+import './ai-ops.test.js';
 
 export { run } from './harness.js';
 export { sampleWorld } from './fixtures.js';

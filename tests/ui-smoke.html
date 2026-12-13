@@ -59,6 +59,19 @@
       </div>
     </div>
     <div class="spacer"></div>
+    <div class="menu mcp-menu">
+      <button class="menu-btn" id="mcp-btn" data-state="off" aria-haspopup="dialog" aria-expanded="false" title="Связь с ИИ-агентами (MCP): Claude и другие читают и меняют мир вживую"><span class="mcp-dot" aria-hidden="true"></span>ИИ ▾</button>
+      <div class="menu-pop mcp-pop" role="dialog" aria-label="Связь с ИИ-агентами (MCP)" hidden>
+        <div class="mcp-head">Связь с ИИ-агентами (MCP)</div>
+        <div class="mcp-state" id="mcp-state" role="status">Не подключено</div>
+        <label class="mcp-field">Адрес MCP-сервера <input id="mcp-url" spellcheck="false" placeholder="ws://127.0.0.1:5183/mcp"></label>
+        <label class="chk"><input type="checkbox" id="mcp-auto"> Подключаться при запуске</label>
+        <button id="mcp-connect" class="mcp-connect" data-keep>Подключить</button>
+        <div class="mcp-sub">Последние действия ИИ (щелчок — показать)</div>
+        <div class="mcp-log" id="mcp-log"></div>
+        <small class="mcp-help">Сервер запускает приложение ИИ (Claude Desktop, Claude Code): <code>node mcp/server.mjs</code> — настройка в README.</small>
+      </div>
+    </div>
     <select id="lang-select" title="Язык интерфейса" aria-label="Язык интерфейса"></select>
     <button data-cmd="help" title="Горячие клавиши">?</button>
   </header>

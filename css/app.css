@@ -57,6 +57,32 @@ html, body { margin: 0; height: 100%; background: var(--bg); overflow: hidden; }
 .menu-pop .chk { padding: 5px 9px; border-radius: 4px; }
 .menu-pop .chk:hover { background: #3a414d; }
 
+/* Связь с ИИ (MCP) */
+#mcp-btn { display: inline-flex; align-items: center; gap: 6px; }
+.mcp-dot { width: 8px; height: 8px; border-radius: 50%; background: #5b6270; flex: none; transition: background .2s, box-shadow .2s; }
+#mcp-btn[data-state="connecting"] .mcp-dot, #mcp-btn[data-state="retry"] .mcp-dot { background: #d9a43a; }
+#mcp-btn[data-state="standby"] .mcp-dot { background: #7d8fb0; }
+#mcp-btn[data-state="on"] .mcp-dot { background: #4cc46a; }
+#mcp-btn.busy .mcp-dot { box-shadow: 0 0 0 4px rgba(76, 196, 106, .35); }
+.mcp-pop { left: auto; right: 0; width: 330px; gap: 6px; padding: 10px; }
+.mcp-head { font-weight: 600; }
+.mcp-state { color: var(--muted); line-height: 1.35; }
+.mcp-field { display: flex; flex-direction: column; gap: 3px; color: var(--muted); }
+.mcp-field input { width: 100%; }
+.mcp-pop .chk { padding: 2px 0; }
+.mcp-pop .mcp-connect { align-items: center; padding: 6px 9px; background: var(--accent-2); border-color: var(--accent); color: #fff; }
+.mcp-pop .mcp-connect:hover, .mcp-pop .mcp-connect:focus-visible { background: var(--accent); border-color: var(--accent); }
+.mcp-sub { color: var(--muted); font-size: 11px; margin-top: 4px; }
+.mcp-log { max-height: 220px; overflow-y: auto; display: flex; flex-direction: column; gap: 1px; border-top: 1px solid var(--line); padding-top: 4px; }
+.mcp-pop .mcp-entry { flex-direction: row; align-items: baseline; gap: 6px; padding: 3px 6px; white-space: nowrap; overflow: hidden; }
+.mcp-pop .mcp-entry:disabled { opacity: 1; cursor: default; }
+.mcp-entry time { color: var(--muted); font-size: 11px; font-variant-numeric: tabular-nums; }
+.mcp-entry span { color: var(--muted); overflow: hidden; text-overflow: ellipsis; }
+.mcp-entry.err b { color: var(--danger); }
+.mcp-empty { color: var(--muted); font-size: 12px; padding: 4px 0; }
+.mcp-help { color: var(--muted); font-size: 11px; line-height: 1.35; }
+.mcp-help code { font-size: 11px; }
+
 /* Горизонтали и лассо */
 #terrain-panel.lasso .slider, #terrain-panel.lasso .brush-hint { display: none; }
 #lasso-opts label { display: block; margin: 4px 0; }

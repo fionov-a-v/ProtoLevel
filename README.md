@@ -31,7 +31,7 @@ If something goes wrong, the error is shown in a red box in the bottom-right cor
 ## Tests
 
 - **In the browser:** run `python3 serve.py` and open http://127.0.0.1:5173/tests/unit.html.
-- **In Node 22+:** `npm test` (no dependencies, no `npm install` needed).
+- **In Node 22+:** `npm test`: the unit tests and an end-to-end test of the MCP server (no dependencies, no `npm install` needed).
 - **glTF:** `npm i --no-save gltf-validator@2.0.0-dev.3.10 && node --import ./tests/node-setup.mjs tests/validate_gltf.mjs`:
   the `.glb` export of every template passes the official Khronos glTF Validator.
 - **Schemas:** `python3 tests/check_schemas.py` (needs `pip install jsonschema`).
@@ -114,6 +114,8 @@ WebGL: `bash tests/mk_smoke.sh`.
 - **Copy for AI:** brief.md + world.json to the clipboard, ready to paste into a chat.
 - **2D map:** view topdown.png right in the editor.
 - **Importing `world.json` back:** an AI can change the world, and you open the result in the editor.
+- **AI agents live (MCP):** Claude and other agents read and edit the open world directly, and each edit is one Ctrl+Z
+  step; see [AI agents](#ai-agents-claude-and-others-edit-the-world-mcp) below.
 - **English and Russian interface:** a switcher in the top bar (by default it follows the browser language);
   brief.md, the export README and the explanations in world.json are written in the interface language (keys and ids
   in the data don't depend on it).
@@ -162,6 +164,57 @@ ProtoLevel · <world name>   extras: format, bounds, groups
 - **Terrain:** up to 513 vertices per side; larger maps are thinned out (a 1024 m map exports with a 2 m step).
   For the exact heightmap use `terrain_height.raw` from the .zip export.
 
+## AI agents: Claude and others edit the world (MCP)
+
+ProtoLevel includes an [MCP](https://modelcontextprotocol.io) server. Claude Desktop, Claude Code and other MCP clients
+read and edit the open world directly: they place houses, draw roads, zones and walls, shape hills and pits, and plant
+forests. Every edit appears in the editor right away and is one Ctrl+Z step. The server needs only Node.js 22+
+(no `npm install`).
+
+1. **Add the server to your AI app.** In **Claude Code**:
+
+   ```bash
+   claude mcp add protolevel -- node /path/to/ProtoLevel/mcp/server.mjs
+   ```
+
+   In **Claude Desktop**: Settings → Developer → Edit Config, then add to `claude_desktop_config.json`
+   (on Windows, write the path as `C:\\path\\to\\ProtoLevel\\mcp\\server.mjs`):
+
+   ```json
+   { "mcpServers": { "protolevel": { "command": "node", "args": ["/path/to/ProtoLevel/mcp/server.mjs"] } } }
+   ```
+
+   Other clients: stdio transport, command `node`, argument: the path to `mcp/server.mjs`.
+2. **Connect the editor:** in the top bar click **AI ▾ → Connect**. This works from the online demo, from `serve.py` and
+   from any local address; tick “Connect on startup” to reconnect automatically. When the demo runs over https, the
+   browser may ask for permission to access the local network: allow it. Another way is to open http://127.0.0.1:5183/,
+   where the server serves the editor itself and the page connects on its own. Keep in mind that the browser keeps a
+   separate autosave for every address: to continue an existing world there, move it with File → Save / Open.
+3. **Ask**, for example: “Look at my world and add a small village by the road, with a watchtower on the hill”.
+
+The AI gets these tools:
+
+- reading: `get_status`, `get_brief`, `get_catalog`, `get_world_json`, `find_entities`, `get_entities`, `sample_terrain`
+  (heights, slopes, surface), and with the editor only, `get_map_image` (topdown.png), `get_selection` (what you
+  selected) and `show_entities` (select and frame for you);
+- editing: `place_objects`, `draw_wall`, `draw_zone`, `draw_path` (roads and rivers can be carved into the terrain),
+  `add_note`, `create_group`, `update_entities`, `move_entities`, `delete_entities`, `carve_path`, `shape_terrain`
+  (a contour: plateau, hill or pit that stays editable), `paint_terrain`, `scatter`, `clear_scatter`.
+
+Every call is checked before it changes anything: an unknown preset or a point outside the map returns a clear error and
+leaves the world as it was. Objects standing on the ground stay on it when a contour or a carved road changes the
+terrain under them. The editor's **AI ▾** menu lists the recent AI edits; click one to select and show it.
+
+**Without the editor:** `node mcp/server.mjs --project world.protolevel.json` edits a saved project file directly.
+Each edit is written to the file at once (atomically); there is no undo and no map image. While an editor tab is
+connected, calls go to the editor and the file is left alone.
+
+Options: `--port N` (default 5183), `--no-static` (do not serve the editor), `--allow-origin URL` (accept editor
+connections from one more site). The server listens on 127.0.0.1 only, accepts the editor only from local pages and
+the official demo, and serves only the editor's files. With several editor tabs open, calls go to the most recently
+connected one. If two AI apps start the server at the same time, the second one waits for the port and explains why in
+its answers.
+
 ## Project layout
 
 ```
@@ -189,11 +242,14 @@ js/editor/        the app itself: state.js (shared state), scene.js (Three.js se
                   autosave, entities), selection.js, operations.js, tools.js, input.js, view.js,
                   view2d-mode.js (no-WebGL mode, minimap), files.js (save/export/new world), panels:
                   left-panel.js, groups.js, underlay.js, prefabs.js, scene-list.js, inspector.js,
-                  playtest-mode.js (walk mode), contours-mode.js (lasso and contours)
+                  playtest-mode.js (walk mode), contours-mode.js (lasso and contours), mcp-link.js (AI agent link)
+js/ai/            world operations and tool descriptions for AI agents, shared by the editor and the MCP server
+mcp/              MCP server (Node 22, no dependencies): stdio for the AI app, WebSocket to the editor tab
 js/i18n.js        interface translation: t(), tn(), browser language, switcher
 js/locales/en.js  English dictionary (the key is the Russian phrase from the code)
 tests/unit/        unit tests (geom, terrain and carving, io, brief, zip, history, schema, translation, templates, glTF); tests/unit.html runs them in a browser
 tests/run-node.mjs   runs the unit tests in Node (npm test)
+tests/mcp-e2e.mjs    end-to-end test of the MCP server: project file, editor tab, security (npm test)
 tests/check_*.py     schema, offline cache and translation completeness checks for CI
 tests/ui-smoke.html  the same editor with a stub renderer, to exercise the 3D code path where there is no WebGL
 tests/mk_smoke.sh    rebuilds ui-smoke.html from index.html (run after editing index.html)

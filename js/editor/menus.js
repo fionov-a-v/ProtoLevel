@@ -25,8 +25,8 @@ function toggleMenu(m) {
 export function initMenus() {
   for (const m of document.querySelectorAll('.menu')) {
     m.querySelector('.menu-btn').addEventListener('click', () => toggleMenu(m));
-    // команда выбрана — меню закрывается; флажки («Показать») оставляют его открытым
-    m.querySelector('.menu-pop').addEventListener('click', (e) => { if (e.target.closest('button')) closeMenus(); });
+    // команда выбрана — меню закрывается; флажки («Показать») и кнопки с data-keep оставляют его открытым
+    m.querySelector('.menu-pop').addEventListener('click', (e) => { if (e.target.closest('button:not([data-keep])')) closeMenus(); });
     // открытое меню переключается наведением на соседнее, как в настольных программах
     m.addEventListener('pointerenter', () => { if (document.querySelector('.menu.open') && !m.classList.contains('open')) toggleMenu(m); });
   }

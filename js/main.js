@@ -20,6 +20,7 @@ import { setBrush, setRadius, setTool } from './editor/tools.js';
 import { applySnapSettings } from './editor/input.js';
 import { loop, resize, setTopView } from './editor/view.js';
 import { jumpTo } from './editor/view2d-mode.js';
+import { initMcpLink, mcpLink } from './editor/mcp-link.js';
 
 // Язык интерфейса: статичную разметку переводим сразу, остальное переводится при отрисовке (tr()).
 // Смена языка — через перезагрузку: проект в автосохранении, так проще и надёжнее, чем перерисовывать всё.
@@ -71,6 +72,7 @@ function boot() {
     document.body.classList.add('mode-2d');
     toast(tr('2D-режим: {reason}. Вид сверху, все инструменты работают.', { reason: app.mode2dReason }), false, true);
   } else if (w) toast(tr('Восстановлен автосейв «{name}»', { name: w.name }));
+  initMcpLink();
   loop();
 }
 
@@ -82,5 +84,5 @@ window.ws = {
   get world() { return app.world; }, get selectedId() { return app.selectedId; }, get selection() { return [...app.selection]; }, io,
   get top() { return top; }, setTopView,
   get renderer() { return app.renderer; }, scene, get camera() { return app.camera; },
-  buildBrief: () => buildBrief(app.world), renderTopdown: () => renderTopdown(app.world), aiText,
+  buildBrief: () => buildBrief(app.world), renderTopdown: () => renderTopdown(app.world), aiText, mcp: mcpLink,
 };
