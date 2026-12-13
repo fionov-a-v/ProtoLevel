@@ -11,6 +11,36 @@ and the whole blockout exports to glTF (`.glb`) for Blender, Godot, Unreal and o
 **Try it without installing:** https://fionov-a-v.github.io/ProtoLevel/. The editor can be installed as an app
 (the install icon in the address bar); after the first visit it works offline.
 
+## Demos
+
+### Riverside village · 15 s
+
+[![A riverside village takes shape with a road, houses, a fence and woodland](docs/media/village.webp)](https://fionov-a-v.github.io/ProtoLevel/)
+
+### Contours, river and road · 17 s
+
+Trace a plateau with the lasso and raise it to 15 m. Carve a riverbed and grade the slope for a gravel road.
+
+![Editing a contour and carving a river and road into the terrain](docs/media/terrain.webp)
+
+### Combat zone and player route · 13 s
+
+Outline the center of the arena, draw a route around cover and check it from another angle.
+
+![The red combat zone and the green player route across the arena](docs/media/arena.webp)
+
+### Import into Unity · 14 s
+
+See the terrain, paths, buildings and forest appear layer by layer in Unity 6.
+
+![A 14-second tour from ProtoLevel to Unity showing terrain, paths, buildings and forest](docs/media/unity.webp)
+
+### From village sketch to cartoon world in Unity · 25 s
+
+The AI conversation is scripted. The Unity 6 import and update are real. The designer reroutes the road and moves two cottages in ProtoLevel, then asks Pip to update the Unity scene. The custom artwork stays in place.
+
+![A village sketch becomes a cartoon scene in Unity, then the road and two cottages move](docs/media/storybook.webp)
+
 ## Run it locally
 
 No build and no internet needed: Three.js is included in the project (`vendor/three`).
@@ -124,6 +154,8 @@ The format is described in [docs/WORLD_FORMAT.md](docs/WORLD_FORMAT.md); the mac
 [schemas/world.schema.json](schemas/world.schema.json).
 
 ## Importing into Unity
+
+Export the village from the first demo as a ZIP and open it via **Tools → ProtoLevel → Import World…**.
 
 Non-destructive reimport updates entities by ID and preserves Unity edits in unchanged terrain areas.
 

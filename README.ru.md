@@ -11,6 +11,36 @@
 **Попробовать без установки:** https://fionov-a-v.github.io/ProtoLevel/ — редактор можно установить как приложение
 (значок установки в адресной строке), после первого открытия он работает без интернета.
 
+## Демонстрации
+
+### Деревня у реки · 15 с
+
+[![Как на берегу реки появляются дорога, дома, ограда и лес](docs/media/village.webp)](https://fionov-a-v.github.io/ProtoLevel/)
+
+### Горизонтали, река и дорога · 17 с
+
+Обводим площадку лассо и поднимаем её до 15 м. Врезаем русло реки и выравниваем склон под гравийную дорогу.
+
+![Редактирование горизонтали и врезка реки и дороги в рельеф](docs/media/terrain.webp)
+
+### Зона боя и маршрут игрока · 13 с
+
+Обводим центр арены, прокладываем маршрут в обход укрытий и проверяем его под другим углом.
+
+![Зона боя выделена красным, маршрут игрока показан зелёной стрелкой](docs/media/arena.webp)
+
+### Импорт в Unity · 14 с
+
+В Unity 6 по очереди появляются рельеф, дороги, постройки и лес.
+
+![Из ProtoLevel в Unity за 14 секунд — террейн, пути, постройки и лес](docs/media/unity.webp)
+
+### From village sketch to cartoon world in Unity · 25 s
+
+The AI conversation is scripted. The Unity 6 import and update are real. The designer reroutes the road and moves two cottages in ProtoLevel, then asks Pip to update the Unity scene. The custom artwork stays in place.
+
+![A village sketch becomes a cartoon scene in Unity, then the road and two cottages move](docs/media/storybook.webp)
+
 ## Запуск у себя
 
 Сборка и интернет не нужны: Three.js лежит в проекте (`vendor/three`).
@@ -103,6 +133,8 @@ python3 serve.py
 Формат описан в [docs/WORLD_FORMAT.ru.md](docs/WORLD_FORMAT.ru.md), машиночитаемая схема — [schemas/world.schema.json](schemas/world.schema.json).
 
 ## Импорт в Unity
+
+Экспортируем деревню из первого ролика в ZIP и открываем архив через **Tools → ProtoLevel → Import World…**.
 
 Неразрушающий повторный импорт обновляет мир по id и сохраняет ручные изменения Unity в неизменённых участках террейна.
 
