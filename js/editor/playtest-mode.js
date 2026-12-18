@@ -6,7 +6,7 @@ import { DEFAULT_CHARACTER, PlayWorld, Walker, formatTime, routeLength3D } from 
 import { t as tr } from '../i18n.js';
 import { app } from './state.js';
 import { $, esc, toast } from './common.js';
-import { canvas, orbit, persp, scene, tc, top } from './scene.js';
+import { canvas, orbit, persp, scene, tc, top, vis } from './scene.js';
 import { hiddenIds } from './groups.js';
 import { select } from './selection.js';
 import { setTool, showPanel, updateModeHint } from './tools.js';
@@ -91,6 +91,14 @@ function startPoint() {
   return { x: orbit.target.x, z: -orbit.target.z, yaw: Math.atan2(d.x, -d.z) };
 }
 
+// Сфера старта попадает прямо в камеру. Восстанавливаем только то, что скрыли сами.
+function updateStartMarker(p, id) {
+  if (p.hiddenMarker) p.hiddenMarker.visible = true;
+  const marker = id && id !== VIEW_START && !app.mode2d && vis.get(id);
+  p.hiddenMarker = marker?.visible ? marker : null;
+  if (p.hiddenMarker) p.hiddenMarker.visible = false;
+}
+
 export function startPlaytest() {
   if (app.playtest) return;
   if (app.draft) setTool('select');
@@ -108,6 +116,7 @@ export function startPlaytest() {
       top: { ...top },
     },
   };
+  updateStartMarker(app.playtest, $('#pt-start').value);
   if (app.topView && !app.mode2d) setTopView(false);
   orbit.enabled = false;
   tc.detach();
@@ -136,6 +145,7 @@ export function stopPlaytest() {
   keys.clear();
   looking = null;
   app.playtest = null;
+  updateStartMarker(p);
   if (playerMesh) { scene.remove(playerMesh); playerMesh.geometry.dispose(); playerMesh.material.dispose(); playerMesh = null; }
   tc.enabled = true;
   persp.near = p.saved.near;
@@ -156,6 +166,7 @@ export function stopPlaytest() {
 function restart() {
   const p = app.playtest;
   p.start = startPoint();
+  updateStartMarker(p, $('#pt-start').value);
   p.walker.reset(p.start.x, p.start.z, p.start.yaw, p.start.y);
   p.facing2d = p.start.yaw;
   p.t = 0;

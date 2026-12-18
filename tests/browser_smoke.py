@@ -115,6 +115,26 @@ def editor_checks(browser, base, path, lang, templates):
         check(r['error'] is None, f'{path} [{lang}]: шаблон {tpl}: {(r["error"] or "")[:300]}')
         check(tpl == 'empty' or r['objects'] >= 10, f'{path} [{lang}]: шаблон {tpl}: в списке сцены {r["objects"]} элементов')
         print(f'    {tpl}: {r["status"]}')
+    if path == '/tests/ui-smoke.html':
+        states = page.evaluate("""async () => {
+          const { vis } = await import('/js/editor/scene.js');
+          const click = id => document.getElementById(id).click();
+          click('btn-play');
+          const sel = document.getElementById('pt-start');
+          const marker = vis.get(sel.value);
+          const result = [marker.visible];
+          click('pt-restart');
+          result.push(marker.visible);
+          for (const index of [sel.options.length - 1, 0]) {
+            sel.selectedIndex = index;
+            sel.dispatchEvent(new Event('change'));
+            result.push(marker.visible);
+          }
+          click('pt-stop');
+          result.push(marker.visible);
+          return result;
+        }""")
+        check(states == [False, False, True, False, True], f'Видимость маркера старта: {states}')
     check(not errors, f'{path} [{lang}]: ошибки JS: {errors[:5]}')
     page.context.close()
 
