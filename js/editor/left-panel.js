@@ -1,6 +1,7 @@
 // Левая панель: инструменты, кисти, слои, пресеты объектов, стены/зоны/пути, разброс.
 
 import { BRUSHES, KINDS, PRESETS } from '../catalog.js';
+import { parseExtendAmount } from '../terrain.js';
 import { t as tr } from '../i18n.js';
 import { app, state } from './state.js';
 import { DRAW_DEFS, cancelPlacement, openPanel, renderDrawPanel, renderScatterCounts, renderScatterHeights, renderScatterPanel, setScatterHeight, setBrush, setRadius, setScatterRadius, setTool, startPlacement, updateDraftPreview, updateModeHint } from './tools.js';
@@ -64,7 +65,13 @@ export function buildLeftPanel() {
   $('#opt-snap').addEventListener('change', (e) => { state.snap = e.target.checked; applySnapSettings(); });
   $('#opt-ground').addEventListener('change', (e) => { state.ground = e.target.checked; });
   $('#opt-grid').addEventListener('change', (e) => app.world.terrain.setGrid(e.target.checked));
-  $('#opt-extend-step').addEventListener('change', (e) => { state.extendStep = +e.target.value; });
+  // Шаг для кнопок С/Ю/З/В: одна из кнопок 128/256/512 или своё число в поле (оно важнее, пока не пустое)
+  const stepBtns = [...document.querySelectorAll('#extend-steps [data-step]')];
+  const stepInput = $('#extend-custom');
+  const markStep = () => { for (const b of stepBtns) b.classList.toggle('active', !stepInput.value && +b.dataset.step === state.extendStep); };
+  for (const b of stepBtns) b.addEventListener('click', () => { state.extendStep = +b.dataset.step; stepInput.value = ''; markStep(); });
+  stepInput.addEventListener('input', markStep);
+  const panelStep = () => (stepInput.value.trim() ? parseExtendAmount(stepInput.value) : state.extendStep);
   renderScatterPanel();
   setScatterRadius(state.scatterRadius);
   $('#scatter-presets').addEventListener('click', (e) => {
@@ -98,7 +105,7 @@ export function buildLeftPanel() {
   });
   $('#scatter-avoid').addEventListener('change', (e) => { state.scatterAvoid = e.target.checked; });
   $('#scatter-slope').addEventListener('change', (e) => { state.scatterSlope = e.target.checked; });
-  for (const b of document.querySelectorAll('[data-extend]')) b.addEventListener('click', () => extendMap(b.dataset.extend));
+  for (const b of document.querySelectorAll('[data-extend]')) b.addEventListener('click', () => extendMap(b.dataset.extend, panelStep()));
   $('#opt-labels').addEventListener('change', (e) => labelRenderer.domElement.classList.toggle('hide-labels', !e.target.checked));
   $('#world-name').addEventListener('change', (e) => { app.world.name = e.target.value.trim() || tr('Мир'); markDirty(); });
 

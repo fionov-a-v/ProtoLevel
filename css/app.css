@@ -272,13 +272,30 @@ textarea.mono { font-family: ui-monospace, monospace; font-size: 12px; }
 .extend-grid [data-extend="west"] { grid-area: w; }
 .extend-grid [data-extend="east"] { grid-area: e; }
 .extend-grid [data-extend="south"] { grid-area: s; }
-.edge-btn {
-  pointer-events: auto; cursor: pointer; white-space: nowrap;
-  padding: 6px 12px; border-radius: 999px; border: 2px dashed #8fd3ff;
+.extend-steps { display: flex; gap: 4px; margin: 6px 0; }
+.extend-steps button { padding: 5px 7px; }
+.extend-steps input { flex: 1; min-width: 0; }
+.extend-steps input:invalid { border-color: var(--danger); }
+.extend-steps input, .edge-ext input { -moz-appearance: textfield; appearance: textfield; }
+.extend-steps input::-webkit-inner-spin-button, .extend-steps input::-webkit-outer-spin-button,
+.edge-ext input::-webkit-inner-spin-button, .edge-ext input::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
+/* У края карты: «＋ 128 256 512 [введите] м →» */
+.edge-ext {
+  pointer-events: auto; display: flex; align-items: center; gap: 3px; white-space: nowrap;
+  padding: 3px 10px 3px 8px; border-radius: 999px; border: 2px dashed #8fd3ff;
   background: rgba(20, 40, 60, 0.85); color: #dff3ff; font: 600 13px/1 system-ui, sans-serif;
   box-shadow: 0 2px 8px rgba(0, 0, 0, 0.4);
 }
-.edge-btn:hover { background: #2a6a9a; border-style: solid; }
+.edge-ext:hover, .edge-ext:focus-within { border-style: solid; }
+.edge-ext button { padding: 4px 7px; border-radius: 999px; border: 1px solid transparent; background: transparent; color: inherit; font: inherit; }
+.edge-ext button:hover { background: #2a6a9a; border-color: #8fd3ff; }
+.edge-ext input { width: 64px; padding: 3px 7px; border-radius: 999px; border: 1px solid #4d7a99; background: rgba(0, 0, 0, 0.35);
+  color: #fff; font: 500 12px/1.2 system-ui, sans-serif; }
+.edge-ext input::placeholder { color: #9cc3dd; }
+.edge-ext input:focus { border-color: #8fd3ff; }
+.edge-ext input:invalid { border-color: var(--danger); }
+.edge-ext .edge-plus { font-size: 15px; margin-right: 1px; }
+.edge-ext .edge-unit { margin-left: 2px; }
 /* «＋» на концах выбранного пути или стены */
 .ext-wrap { pointer-events: none; }
 .ext-btn { pointer-events: auto; width: 24px; height: 24px; padding: 0; border-radius: 50%; border: 2px solid #8fd3ff;

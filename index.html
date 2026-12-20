@@ -219,14 +219,12 @@
       <div class="info" id="map-size-info"></div>
       <div class="info" id="map-height-info"></div>
       <button id="world-heights" title="Потолок высоты, сдвиг всего рельефа вверх/вниз, масштаб перепадов">Высоты рельефа…</button>
-      <div class="size-row">
-        <label for="opt-extend-step">Шаг расширения</label>
-        <select id="opt-extend-step">
-          <option value="32">32 м</option>
-          <option value="64">64 м</option>
-          <option value="128" selected>128 м</option>
-          <option value="256">256 м</option>
-        </select>
+      <div class="size-row"><label for="extend-custom">Шаг расширения, м</label></div>
+      <div class="extend-steps" id="extend-steps">
+        <button type="button" data-step="128" class="active">128</button>
+        <button type="button" data-step="256">256</button>
+        <button type="button" data-step="512">512</button>
+        <input type="number" id="extend-custom" min="1" max="10000" step="1" placeholder="введите" title="Своё число метров (1–10000) для кнопок С/Ю/З/В">
       </div>
       <div class="extend-grid">
         <button data-extend="north" title="Продлить на север (+Z)">↑ С</button>

@@ -105,9 +105,10 @@ WebGL: `bash tests/mk_smoke.sh`.
   surface (asphalt 8 %, gravel 12 %, dirt 15 %, trail 30 %), with smooth slopes on the sides. On a river it digs a
   riverbed where the water never flows uphill. The inspector shows the road's current grade.
 - **Road surfaces:** asphalt, gravel, dirt, trail. Chosen while drawing or in the properties; sets the color and width.
-- **Extending the map:** start small (64 m). Move the camera to the edge, and a “＋128 m” button appears there. There
-  are also N/S/W/E buttons in the World panel. The edge terrain continues, objects keep their coordinates, and the
-  extension can be undone. The limit is 1024 m per side.
+- **Extending the map:** start small (64 m). Move the camera to the edge, and “＋ 128 256 512 [custom] m” appears
+  there: click a number, or type your own whole number of meters (up to 10 000) and press Enter. The N/S/W/E buttons
+  in the World panel use the same steps. The edge terrain continues, objects keep their coordinates, and the extension
+  can be undone. The map size has no fixed limit; very large maps are limited by the browser's memory.
 - **Notes (N):** sticky notes in the world; clicking an object attaches the note to it.
 - **Shape editing:** drag points with the mouse, a gray midpoint adds a vertex, Del removes one; drag the whole shape;
   points can also be edited as text in the inspector.

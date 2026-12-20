@@ -1,5 +1,5 @@
 import { test, eq, near, ok } from './harness.js';
-import { Terrain } from '../../js/terrain.js';
+import { MAX_EXTEND, Terrain, parseExtendAmount } from '../../js/terrain.js';
 import { carvePath, maxGrade, gradeLimit, MAX_GRADE, riverDepth } from '../../js/carve.js';
 
 function slope(grade, { sizeX = 80, sizeZ = 20, base = 5 } = {}) {
@@ -32,6 +32,23 @@ test('terrain: расширение на запад сдвигает угол, �
   near(e.heightAt(3, 2), t.heightAt(3, 2), 1e-6, 'старые координаты — те же высоты');
   near(e.heightAt(-8, 2), t.heightAt(0, 2), 1e-6, 'новая полоса продолжает край');
   eq(e.layerAt(-8, 2), 0);
+});
+
+test('terrain: карта растёт за 1024 м, шаг до 10000 м', () => {
+  const t = slope(0, { sizeX: 1024, sizeZ: 2 });
+  const e = t.extended('east', 10000);
+  eq(e.sizeX, 11024);
+  eq(e.resX, 11025);
+  eq(e.bounds.maxX, 11024);
+  near(e.heightAt(11000, 1), t.heightAt(1024, 1), 1e-6, 'новая полоса продолжает край');
+});
+
+test('terrain: шаг расширения из поля ввода', () => {
+  eq(MAX_EXTEND, 10000);
+  eq(parseExtendAmount('300'), 300);
+  eq(parseExtendAmount(' 10000 '), 10000);
+  eq(parseExtendAmount('1'), 1);
+  for (const bad of ['', '0', '10001', '-5', '12.5', '1e3', 'abc', null, undefined]) eq(parseExtendAmount(bad), null, `«${bad}»`);
 });
 
 test('carve: лимиты уклона по покрытию', () => {

@@ -24,7 +24,7 @@ export const state = {
   scatterHeights: {},       // { [presetId]: [мин, макс] } — высота экземпляров разброса, м
   scatterAvoid: true,
   scatterSlope: true,
-  extendStep: 128,
+  extendStep: 128,          // шаг расширения для кнопок С/Ю/З/В панели «Мир», м
   minimap: true,
   panel: 'select',          // панель слева: инструмент, 'objects' или 'world'
 };

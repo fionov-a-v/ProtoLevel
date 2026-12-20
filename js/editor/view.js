@@ -2,7 +2,7 @@
 
 import * as THREE from 'three';
 import { CSS2DObject } from 'three/addons/renderers/CSS2DRenderer.js';
-import { MAX_TERRAIN_SIDE } from '../terrain.js';
+import { EXTEND_STEPS, MAX_EXTEND, parseExtendAmount } from '../terrain.js';
 import { setLineResolution } from '../annotations.js';
 import { t as tr } from '../i18n.js';
 import { app, state } from './state.js';
@@ -77,22 +77,67 @@ function updateCompass() {
 }
 
 // ======================= Кнопки расширения у краёв карты =======================
+// У края: «＋ 128 256 512 [введите] м →». Число — продлить на столько метров, в поле — своё число и Enter.
+// Создаются при первом показе: DIR_LABEL — из world.js, который сам импортирует этот модуль.
 const EDGE_ARROW = { north: '↑', south: '↓', east: '→', west: '←' };
+const EDGE_OUT = { north: [0, 1], south: [0, -1], east: [1, 0], west: [-1, 0] }; // наружу от края, мировые (x, z)
 const edgeBtns = {};
-for (const dir of ['north', 'south', 'east', 'west']) {
-  const el = document.createElement('button');
-  el.className = 'edge-btn';
+const _edgeP = new THREE.Vector3(), _edgeQ = new THREE.Vector3();
+function makeEdgeButtons(dir) {
+  const el = document.createElement('div');
+  el.className = 'edge-ext';
   el.dataset.dir = dir;
+  const where = tr(DIR_LABEL[dir]);
+  const span = (cls, text) => Object.assign(document.createElement('span'), { className: cls, textContent: text });
+  el.append(span('edge-plus', '＋'));
+  for (const n of EXTEND_STEPS) {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.textContent = n;
+    b.dataset.step = n;
+    b.title = tr('Продлить карту на {n} м на {dir} (рельеф края продолжится, объекты не сдвинутся)', { n, dir: where });
+    b.addEventListener('click', () => extendMap(dir, n));
+    el.append(b);
+  }
+  const inp = document.createElement('input');
+  Object.assign(inp, { type: 'number', min: 1, max: MAX_EXTEND, step: 1, placeholder: tr('введите') });
+  inp.title = tr('Своё число метров (1–{max}) на {dir}: введите и нажмите Enter', { max: MAX_EXTEND, dir: where });
+  inp.addEventListener('keydown', (e) => {
+    if (e.key !== 'Enter') return;
+    e.preventDefault();
+    if (extendMap(dir, parseExtendAmount(inp.value))) { inp.value = ''; inp.blur(); }
+  });
+  el.append(inp, span('edge-unit', `${tr('м')} ${EDGE_ARROW[dir]}`));
   el.addEventListener('pointerdown', (e) => e.stopPropagation());
-  el.addEventListener('click', (e) => { e.stopPropagation(); extendMap(dir); });
+  el.addEventListener('click', (e) => e.stopPropagation());
   const o = new CSS2DObject(el);
-  o.center.set(0.5, 0.5);
   o.visible = false;
   scene.add(o);
-  edgeBtns[dir] = o;
+  return o;
 }
 
-/** Показать кнопку «+N м» у того края, к которому подошла камера. */
+/**
+ * Плашка стоит снаружи своего края (на экране), чтобы плашки соседних краёв не налезали друг на друга,
+ * но не вылезает за окно вида и не заходит под строку подсказки сверху (minY — её нижний край, px).
+ */
+function placeOutside(o, dir, minY) {
+  const W = canvas.clientWidth, H = canvas.clientHeight;
+  const [ox, oz] = EDGE_OUT[dir];
+  _edgeP.copy(o.position).project(app.camera);
+  _edgeQ.set(o.position.x + ox * 10, o.position.y, o.position.z - oz * 10).project(app.camera);
+  const dx = (_edgeQ.x - _edgeP.x) * W, dy = (_edgeP.y - _edgeQ.y) * H; // y экрана — вниз
+  const m = Math.max(Math.abs(dx), Math.abs(dy));
+  let cx = m < 1e-6 ? 0.5 : 0.5 - 0.5 * dx / m, cy = m < 1e-6 ? 0.5 : 0.5 - 0.5 * dy / m;
+  const w = o.element.offsetWidth, h = o.element.offsetHeight; // 0, пока плашка ни разу не показана
+  if (w && h) {
+    const px = (_edgeP.x + 1) / 2 * W, py = (1 - _edgeP.y) / 2 * H; // точка у края на экране; плашка — [px − cx·w, px + (1 − cx)·w]
+    cx = Math.min(px / w, Math.max((px + w - W) / w, cx));
+    cy = Math.min((py - minY) / h, Math.max((py + h - H) / h, cy));
+  }
+  o.center.set(cx, cy);
+}
+
+/** Показать кнопки расширения у того края, к которому подошла камера. */
 function updateEdgeButtons() {
   const T = app.world.terrain, b = T.bounds;
   // reachX/reachZ — насколько далеко от точки фокуса край ещё считается «рядом» (в кадре)
@@ -106,23 +151,22 @@ function updateEdgeButtons() {
   }
   const cx = Math.min(b.maxX - 4, Math.max(b.minX + 4, fx));
   const cz = Math.min(b.maxZ - 4, Math.max(b.minZ + 4, fz));
+  const hint = $('#mode-hint').getBoundingClientRect();
+  const hintBottom = hint.height ? hint.bottom - canvas.getBoundingClientRect().top + 4 : 0;
   const pos = {
-    north: [cx, b.maxZ, (b.maxZ - fz) / reachZ, T.sizeZ],
-    south: [cx, b.minZ, (fz - b.minZ) / reachZ, T.sizeZ],
-    east: [b.maxX, cz, (b.maxX - fx) / reachX, T.sizeX],
-    west: [b.minX, cz, (fx - b.minX) / reachX, T.sizeX],
+    north: [cx, b.maxZ, (b.maxZ - fz) / reachZ],
+    south: [cx, b.minZ, (fz - b.minZ) / reachZ],
+    east: [b.maxX, cz, (b.maxX - fx) / reachX],
+    west: [b.minX, cz, (fx - b.minX) / reachX],
   };
-  for (const [dir, [x, z, d, side]] of Object.entries(pos)) {
-    const o = edgeBtns[dir];
-    const can = side + state.extendStep <= MAX_TERRAIN_SIDE;
-    o.visible = !stroke && !app.draft && !app.playtest && can && d < 1;
+  for (const [dir, [x, z, d]] of Object.entries(pos)) {
+    const o = edgeBtns[dir] ??= makeEdgeButtons(dir);
+    // пока в поле у края вводят число, кнопки не прячутся, даже если камера чуть сдвинулась
+    const typing = o.element.contains(document.activeElement);
+    o.visible = !stroke && !app.draft && !app.playtest && (d < 1 || typing);
     if (!o.visible) continue;
     o.position.set(x, T.heightAt(x, z) + 2, -z);
-    const label = `＋${tr('{n} м', { n: state.extendStep })} ${EDGE_ARROW[dir]}`;
-    if (o.element.textContent !== label) {
-      o.element.textContent = label;
-      o.element.title = tr('Продлить карту на {n} м на {dir} (рельеф края продолжится, объекты не сдвинутся)', { n: state.extendStep, dir: tr(DIR_LABEL[dir]) });
-    }
+    placeOutside(o, dir, hintBottom);
   }
 }
 

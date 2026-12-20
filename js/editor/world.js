@@ -2,7 +2,7 @@
 
 import * as THREE from 'three';
 import { CSS2DObject } from 'three/addons/renderers/CSS2DRenderer.js';
-import { MAX_TERRAIN_SIDE, Terrain } from '../terrain.js';
+import { MAX_EXTEND, Terrain } from '../terrain.js';
 import { applyTransform, buildObjectMesh } from '../objects.js';
 import { buildContour, buildNote, buildPath, buildWall, buildZone, disposeVisual, labelOf, paintOverlay } from '../annotations.js';
 import { centroid, r2 } from '../geom.js';
@@ -87,6 +87,7 @@ export function setWorld(w) {
   registerCatalog();
   scene.add(app.world.terrain.mesh);
   app.world.terrain.setGrid($('#opt-grid').checked);
+  fitCameraRange();
   updateMapSizeInfo();
   updateHeightInfo();
   renderLayerPalette();
@@ -124,8 +125,17 @@ function swapTerrain(t) {
   app.world.terrain = t;
   scene.add(t.mesh);
   t.setGrid($('#opt-grid').checked);
+  fitCameraRange();
   updateOrtho();
   updateMapSizeInfo();
+}
+
+/** Дальность 3D-камеры по размеру карты: большая карта должна целиком помещаться в кадр. */
+function fitCameraRange() {
+  const side = Math.max(app.world.terrain.sizeX, app.world.terrain.sizeZ);
+  orbit.maxDistance = Math.max(2500, side * 1.5);
+  persp.far = Math.max(6000, side * 3);
+  persp.updateProjectionMatrix();
 }
 
 function updateMapSizeInfo() {
@@ -134,21 +144,33 @@ function updateMapSizeInfo() {
 }
 
 export const DIR_LABEL = { north: 'север', south: 'юг', east: 'восток', west: 'запад' }; // i18n-key
-export function extendMap(dir) {
+/**
+ * Продлить карту на amount метров (целое, 1…MAX_EXTEND) в сторону dir. Размер самой карты не ограничен;
+ * если браузеру не хватит памяти на новый рельеф, карта остаётся прежней. Возвращает true, если карта расширена.
+ */
+export function extendMap(dir, amount = state.extendStep) {
+  if (!Number.isInteger(amount) || amount < 1 || amount > MAX_EXTEND) {
+    toast(tr('Введите целое число метров от 1 до {max}', { max: MAX_EXTEND }), true);
+    return false;
+  }
   const T = app.world.terrain;
-  const amount = state.extendStep;
-  const along = dir === 'north' || dir === 'south' ? T.sizeZ : T.sizeX;
-  if (along + amount > MAX_TERRAIN_SIDE) {
-    toast(tr('Сторона карты не может превышать {max} м (сейчас {n} м). Большие миры — с разбивкой на чанки, позже.', { max: MAX_TERRAIN_SIDE, n: along }), true);
-    return;
+  const ns = dir === 'north' || dir === 'south';
+  let next;
+  try {
+    next = T.extended(dir, amount);
+  } catch (e) {
+    console.warn('extendMap failed', e);
+    toast(tr('Не хватило памяти браузера на карту {sx}×{sz} м. Карта не изменилась.', { sx: T.sizeX + (ns ? 0 : amount), sz: T.sizeZ + (ns ? amount : 0) }), true);
+    return false;
   }
   history.record();
-  swapTerrain(T.extended(dir, amount));
+  swapTerrain(next);
   rebuildDraped();
   repaintOverlay();
   markDirty();
   const t = app.world.terrain;
   toast(tr('Карта расширена на {n} м на {dir}: теперь {sx}×{sz} м', { n: amount, dir: tr(DIR_LABEL[dir]), sx: t.sizeX, sz: t.sizeZ }), false, true);
+  return true;
 }
 
 export function findEnt(id) {
