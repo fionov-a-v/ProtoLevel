@@ -61,7 +61,7 @@ test('layers: свои слои сохраняются в проекте и ух
 test('layers: снимок для отмены хранит свои слои и потолок высоты', () => {
   const w = sampleWorld();
   w.terrain.setCustomLayers([{ label: 'A', color: '#111111' }]);
-  const s = w.terrain.snapshot();
+  const s = w.terrain.undoSettings();
   eq(s.maxHeight, w.terrain.maxHeight);
   eq(s.customLayers.length, 1);
   w.terrain.customLayers[0].label = 'изменено';

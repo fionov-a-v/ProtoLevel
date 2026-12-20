@@ -51,6 +51,61 @@ test('terrain: шаг расширения из поля ввода', () => {
   for (const bad of ['', '0', '10001', '-5', '12.5', '1e3', 'abc', null, undefined]) eq(parseExtendAmount(bad), null, `«${bad}»`);
 });
 
+const sameCells = (a, b) => a.resX === b.resX && a.resZ === b.resZ && a.x0 === b.x0 && a.z0 === b.z0
+  && a.heights.every((h, i) => h === b.heights[i]) && a.splat.every((v, i) => v === b.splat[i])
+  && !a.base === !b.base
+  && (!a.base || a.base.every((v, i) => Object.is(v, b.base[i])));
+
+test('terrain: заплатка отмены хранит только изменённые клетки и меняется местами с рельефом', () => {
+  const t = slope(0.1, { sizeX: 200, sizeZ: 200 });
+  const before = t.copyState();
+  eq(t.patchTo(before), null, 'без правок заплатки нет');
+  // «мазок»: пятно 5×5 и одна клетка покраски в стороне
+  for (let iz = 50; iz < 55; iz++) for (let ix = 60; ix < 65; ix++) t.heights[iz * t.resX + ix] += 2;
+  t.splat[120 * t.resX + 7] = 3;
+  const after = t.copyState();
+  const p = t.patchTo(before);
+  eq(p.heights.length, 5 * 5 + 1, 'в заплатке только изменённые клетки');
+  ok(p.heights.length * 1000 < t.resX * t.resZ, 'в тысячу раз меньше копии карты');
+  const r = t.applyPatch(p);
+  eq(r.terrain, t, 'размер тот же — рельеф тот же');
+  ok(sameCells(t, before), 'отмена вернула рельеф');
+  t.applyPatch(r.inverse);
+  ok(sameCells(t, after), 'обратная заплатка повторила правку');
+  const copy = t.refreshCopy(before, r.inverse);
+  ok(sameCells(copy, after), 'копия подтянулась к рельефу');
+});
+
+test('terrain: заплатка отмены — высоты без горизонталей (base) и их отсутствие', () => {
+  const t = slope(0.1, { sizeX: 40, sizeZ: 40 });
+  const before = t.copyState();
+  eq(before.base, null);
+  t.base = new Float32Array(t.resX * t.resZ).fill(NaN);
+  t.base[10 * t.resX + 10] = 7;
+  const after = t.copyState();
+  const r = t.applyPatch(t.patchTo(before));
+  eq(t.base, null, 'горизонталей не было — base снова null');
+  t.applyPatch(r.inverse);
+  ok(sameCells(t, after), 'повтор вернул base');
+  eq(t.base[10 * t.resX + 10], 7);
+});
+
+test('terrain: отмена расширения карты обрезает её, повтор — достраивает полосу', () => {
+  const t = slope(0.1, { sizeX: 64, sizeZ: 32 });
+  t.splat[5] = 2;
+  const before = t.copyState();
+  const e = t.extended('west', 16);
+  const after = e.copyState();
+  const p = e.patchTo(before);
+  eq(p.heights.length, 0, 'для отмены расширения хранить нечего');
+  const r = e.applyPatch(p);
+  ok(r.terrain !== e, 'новый рельеф прежнего размера');
+  ok(sameCells(r.terrain, before), 'отмена вернула карту');
+  eq(r.inverse.heights.length, 16 * 33, 'для повтора — только новая полоса');
+  const back = r.terrain.applyPatch(r.inverse);
+  ok(sameCells(back.terrain, after), 'повтор вернул расширенную карту');
+});
+
 test('carve: лимиты уклона по покрытию', () => {
   eq(gradeLimit({ kind: 'road', surface: 'asphalt' }), MAX_GRADE.asphalt);
   eq(gradeLimit({ kind: 'road' }), MAX_GRADE.dirt, 'без покрытия — грунтовка');

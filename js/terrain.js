@@ -33,6 +33,11 @@ export const UNDERLAY = {
   alpha: { value: 0 },
 };
 
+// Цвет вершины: слой × оттенок шума (0.93…1). Оттенков SHADES, цвет — 4 байта в sRGB (как в текстурах),
+// шейдер переводит его обратно в линейный: на экране то же, что с дробными числами, а памяти вчетверо меньше.
+const SHADES = 64;
+const linearToSrgb = (v) => (v <= 0.0031308 ? 12.92 * v : 1.055 * v ** (1 / 2.4) - 0.055);
+
 export function hash2(x, z) {
   const s = Math.sin(x * 127.1 + z * 311.7) * 43758.5453;
   return s - Math.floor(s);
@@ -46,6 +51,65 @@ function valueNoise(x, z) {
 }
 export function fbm(x, z) {
   return valueNoise(x, z) * 0.6 + valueNoise(x * 2.1 + 17, z * 2.1 + 5) * 0.3 + valueNoise(x * 4.3 + 3, z * 4.3 + 11) * 0.1;
+}
+
+// ---------- заплатки для отмены (см. Terrain.patchTo) ----------
+const geomOf = (t) => ({ x0: t.x0, z0: t.z0, sizeX: t.sizeX, sizeZ: t.sizeZ, resX: t.resX, resZ: t.resZ });
+
+/** Клетка i рельефа A отличается от клетки j рельефа B (base: null — то же, что NaN везде). */
+function cellDiffers(A, i, B, j) {
+  if (A.heights[i] !== B.heights[j] || A.splat[i] !== B.splat[j]) return true;
+  if (!A.base && !B.base) return false;
+  const a = A.base ? A.base[i] : NaN, b = B.base ? B.base[j] : NaN;
+  return a !== b && (a === a || b === b);
+}
+
+/** Изменённые клетки двух рельефов одного размера: тройки [строка, первая клетка, сколько] или null. */
+function diffSpans(A, B) {
+  const { resX, resZ } = A, out = [];
+  for (let iz = 0; iz < resZ; iz++) {
+    let first = -1, last = -1;
+    for (let ix = 0, i = iz * resX; ix < resX; ix++, i++) {
+      if (cellDiffers(A, i, B, i)) { if (first < 0) first = ix; last = ix; }
+    }
+    if (first >= 0) out.push(iz, first, last - first + 1);
+  }
+  return out.length ? Int32Array.from(out) : null;
+}
+
+/** Заплатка «тот же размер»: значения s в клетках spans. */
+function packSpans(s, spans) {
+  let n = 0;
+  for (let r = 2; r < spans.length; r += 3) n += spans[r];
+  const p = { ...geomOf(s), spans, heights: new Float32Array(n), splat: new Uint8Array(n), base: s.base ? new Float32Array(n) : null, baseNull: !s.base };
+  let j = 0;
+  for (let r = 0; r < spans.length; r += 3) {
+    const a = spans[r] * s.resX + spans[r + 1], e = a + spans[r + 2];
+    p.heights.set(s.heights.subarray(a, e), j);
+    p.splat.set(s.splat.subarray(a, e), j);
+    if (p.base) p.base.set(s.base.subarray(a, e), j);
+    j += e - a;
+  }
+  return p;
+}
+
+/** Заплатка «другой размер»: форма s и её клетки вне keep = [ix, iz, w, h] (общая часть, она берётся из рельефа). */
+function packOutside(s, keep) {
+  const { resX, resZ } = s;
+  const [kx, kz, kw, kh] = keep ?? [0, 0, 0, 0];
+  const m = resX * resZ - kw * kh;
+  const p = { ...geomOf(s), keep, heights: new Float32Array(m), splat: new Uint8Array(m), base: s.base ? new Float32Array(m) : null, baseNull: !s.base };
+  let k = 0;
+  for (let iz = 0; iz < resZ; iz++) {
+    for (let ix = 0; ix < resX; ix++) {
+      if (ix >= kx && ix < kx + kw && iz >= kz && iz < kz + kh) continue;
+      const i = iz * resX + ix;
+      p.heights[k] = s.heights[i]; p.splat[k] = s.splat[i];
+      if (p.base) p.base[k] = s.base[i];
+      k++;
+    }
+  }
+  return p;
 }
 
 export class Terrain {
@@ -92,10 +156,15 @@ export class Terrain {
       shader.uniforms.uUnder = UNDERLAY.tex;
       shader.uniforms.uUnderRect = UNDERLAY.rect;
       shader.uniforms.uUnderAlpha = UNDERLAY.alpha;
-      shader.vertexShader = 'varying vec3 vWPos;\n' + shader.vertexShader.replace(
-        '#include <begin_vertex>',
-        '#include <begin_vertex>\n  vWPos = (modelMatrix * vec4(transformed, 1.0)).xyz;'
-      );
+      shader.vertexShader = 'varying vec3 vWPos;\n'
+        + 'vec3 plSrgbToLinear(vec3 c) { return mix(c / 12.92, pow((c + 0.055) / 1.055, vec3(2.4)), step(vec3(0.04045), c)); }\n'
+        + shader.vertexShader.replace(
+          '#include <begin_vertex>',
+          '#include <begin_vertex>\n  vWPos = (modelMatrix * vec4(transformed, 1.0)).xyz;'
+        ).replace(
+          '#include <color_vertex>',
+          '#include <color_vertex>\n  vColor.rgb = plSrgbToLinear(vColor.rgb);' // цвет вершины хранится в sRGB, см. SHADES
+        );
       shader.fragmentShader = 'varying vec3 vWPos;\nuniform float uGrid;\nuniform sampler2D uOverlay;\nuniform vec2 uOrigin;\nuniform vec2 uSize;\nuniform sampler2D uUnder;\nuniform vec4 uUnderRect;\nuniform float uUnderAlpha;\n' + shader.fragmentShader.replace(
         '#include <color_fragment>',
         `#include <color_fragment>
@@ -127,7 +196,20 @@ export class Terrain {
   /** Все слои окраски: встроенные (0…7) и свои (8…). */
   get layers() { return [...TERRAIN_LAYERS, ...this.customLayers]; }
 
-  _colorsFromLayers() { this.layerColors = this.layers.map((l) => new THREE.Color(l.color)); }
+  _colorsFromLayers() {
+    this.layerColors = this.layers.map((l) => new THREE.Color(l.color));
+    // colorLut[(слой · SHADES + оттенок) · 3 + канал] — байт sRGB для цвета вершины
+    const lut = new Uint8Array(this.layerColors.length * SHADES * 3);
+    this.layerColors.forEach((col, li) => {
+      for (let k = 0; k < SHADES; k++) {
+        const shade = 0.93 + 0.07 * (k + 0.5) / SHADES, o = (li * SHADES + k) * 3;
+        lut[o] = Math.round(linearToSrgb(col.r * shade) * 255);
+        lut[o + 1] = Math.round(linearToSrgb(col.g * shade) * 255);
+        lut[o + 2] = Math.round(linearToSrgb(col.b * shade) * 255);
+      }
+    });
+    this.colorLut = lut;
+  }
 
   /**
    * Заменить свои слои. remap — массив «старый индекс → новый» (после удаления слоя); клетки удалённого слоя
@@ -175,8 +257,9 @@ export class Terrain {
     const geom = new THREE.BufferGeometry();
     geom.setIndex(new THREE.BufferAttribute(idx, 1));
     geom.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-    geom.setAttribute('normal', new THREE.BufferAttribute(new Float32Array(n * 3), 3));
-    geom.setAttribute('color', new THREE.BufferAttribute(new Float32Array(n * 3), 3));
+    // нормаль и цвет — по 4 байта (четвёртый — выравнивание для видеокарты), а не по 12: см. _updateRegion
+    geom.setAttribute('normal', new THREE.BufferAttribute(new Int8Array(n * 4), 4, true));
+    geom.setAttribute('color', new THREE.BufferAttribute(new Uint8Array(n * 4), 4, true));
     this.geometry = geom;
     const mesh = new THREE.Mesh(geom, this.material);
     mesh.frustumCulled = false;
@@ -195,7 +278,7 @@ export class Terrain {
     const pAttr = this.geometry.attributes.position;
     const nAttr = this.geometry.attributes.normal;
     const cAttr = this.geometry.attributes.color;
-    const P = pAttr.array, N = nAttr.array, C = cAttr.array;
+    const P = pAttr.array, N = nAttr.array, C = cAttr.array, L = this.colorLut, nLayers = this.layerColors.length;
     this.version++;
     for (let iz = iz0; iz <= iz1; iz++) {
       const zs = Math.max(iz - 1, 0), zn = Math.min(iz + 1, resZ - 1);
@@ -206,18 +289,17 @@ export class Terrain {
         const dx = (H[iz * resX + xe] - H[iz * resX + xw]) / ((xe - xw) * cell);
         const dz = (H[zn * resX + ix] - H[zs * resX + ix]) / ((zn - zs) * cell);
         // нормаль в координатах Three: (-dh/dx, 1, +dh/dz_north)
-        const len = Math.hypot(dx, 1, dz);
-        N[i * 3] = -dx / len; N[i * 3 + 1] = 1 / len; N[i * 3 + 2] = dz / len;
-        const col = this.layerColors[splat[i]] ?? this.layerColors[0];
+        const k = 127 / Math.hypot(dx, 1, dz);
+        N[i * 4] = Math.round(-dx * k); N[i * 4 + 1] = Math.round(k); N[i * 4 + 2] = Math.round(dz * k);
         // шум по мировым индексам, чтобы узор не «переезжал» при расширении карты
-        const shade = 0.93 + 0.07 * hash2(ix + Math.round(this.x0 / cell), iz + Math.round(this.z0 / cell));
-        C[i * 3] = col.r * shade; C[i * 3 + 1] = col.g * shade; C[i * 3 + 2] = col.b * shade;
+        const shade = (hash2(ix + Math.round(this.x0 / cell), iz + Math.round(this.z0 / cell)) * SHADES) | 0;
+        const o = ((splat[i] < nLayers ? splat[i] : 0) * SHADES + shade) * 3;
+        C[i * 4] = L[o]; C[i * 4 + 1] = L[o + 1]; C[i * 4 + 2] = L[o + 2]; C[i * 4 + 3] = 255;
       }
     }
-    const start = iz0 * resX * 3, count = (iz1 - iz0 + 1) * resX * 3;
     for (const a of [pAttr, nAttr, cAttr]) {
       a.clearUpdateRanges();
-      a.addUpdateRange(start, count);
+      a.addUpdateRange(iz0 * resX * a.itemSize, (iz1 - iz0 + 1) * resX * a.itemSize);
       a.needsUpdate = true;
     }
   }
@@ -358,15 +440,112 @@ export class Terrain {
     });
   }
 
-  /** Снимок данных для undo. */
-  snapshot() {
-    return {
-      x0: this.x0, z0: this.z0, sizeX: this.sizeX, sizeZ: this.sizeZ, maxHeight: this.maxHeight,
-      customLayers: structuredClone(this.customLayers), heights: this.heights.slice(), splat: this.splat.slice(),
-      base: this.base ? this.base.slice() : null,
-    };
+  // ---------- Отмена: заплатки вместо копий всей карты ----------
+  // История редактора (js/editor/world.js) держит одну копию рельефа (copyState) и для каждой записи —
+  // заплатку (patchTo): только клетки, которые правка изменила. Заплатка меняется с рельефом местами
+  // (applyPatch) и становится обратной — для повтора.
+
+  /** Потолок высоты и свои слои — их отмена хранит целиком (это мало). */
+  undoSettings() { return { maxHeight: this.maxHeight, customLayers: structuredClone(this.customLayers) }; }
+
+  /** Копия формы и данных рельефа — опорная точка для patchTo. */
+  copyState() {
+    return { ...geomOf(this), heights: this.heights.slice(), splat: this.splat.slice(), base: this.base ? this.base.slice() : null };
   }
-  sameShape(s) { return s.x0 === this.x0 && s.z0 === this.z0 && s.sizeX === this.sizeX && s.sizeZ === this.sizeZ; }
+
+  /**
+   * Заплатка, которая делает рельеф таким, как копия s (copyState); null — рельеф с ней совпадает.
+   * Тот же размер — изменённые клетки по строкам. Другой размер (расширение карты и его отмена) —
+   * клетки s вне общей части; если общая часть не совпадает, в заплатку идёт вся s.
+   */
+  patchTo(s) {
+    if (s.resX === this.resX && s.resZ === this.resZ && s.x0 === this.x0 && s.z0 === this.z0) {
+      const spans = diffSpans(this, s);
+      return spans && packSpans(s, spans);
+    }
+    const dx = Math.round((s.x0 - this.x0) / this.cell), dz = Math.round((s.z0 - this.z0) / this.cell);
+    const kx = Math.max(0, -dx), kz = Math.max(0, -dz);
+    const kx1 = Math.min(s.resX, this.resX - dx), kz1 = Math.min(s.resZ, this.resZ - dz);
+    let keep = kx1 > kx && kz1 > kz ? [kx, kz, kx1 - kx, kz1 - kz] : null;
+    for (let iz = kz; keep && iz < kz1; iz++) {
+      for (let ix = kx; ix < kx1; ix++) {
+        if (cellDiffers(this, (iz + dz) * this.resX + ix + dx, s, iz * s.resX + ix)) { keep = null; break; }
+      }
+    }
+    return packOutside(s, keep);
+  }
+
+  /**
+   * Наложить заплатку. Возвращает { terrain, inverse }: terrain — этот рельеф или новый (если сменился размер),
+   * inverse — заплатка обратно. Сетка обновляется только там, где клетки поменялись.
+   */
+  applyPatch(p) {
+    if (!p.spans) return this._applyOutside(p);
+    const { resX, resZ } = this, sp = p.spans;
+    const wasNull = !this.base;
+    if (wasNull && (p.base || !p.baseNull)) this.base = new Float32Array(resX * resZ).fill(NaN);
+    const B = this.base;
+    const inv = { ...geomOf(this), spans: sp, heights: new Float32Array(p.heights.length), splat: new Uint8Array(p.splat.length),
+      base: wasNull ? null : new Float32Array(p.heights.length), baseNull: wasNull };
+    let j = 0, x0 = resX, x1 = 0;
+    for (let r = 0; r < sp.length; r += 3) {
+      const iz = sp[r], ix = sp[r + 1], len = sp[r + 2];
+      if (ix < x0) x0 = ix; if (ix + len > x1) x1 = ix + len;
+      for (let i = iz * resX + ix, e = i + len; i < e; i++, j++) {
+        inv.heights[j] = this.heights[i]; this.heights[i] = p.heights[j];
+        inv.splat[j] = this.splat[i]; this.splat[i] = p.splat[j];
+        if (B) { if (inv.base) inv.base[j] = B[i]; B[i] = p.base ? p.base[j] : NaN; }
+      }
+    }
+    if (p.baseNull) this.base = null;
+    // нормали соседних клеток зависят от изменённых высот — обновляем с запасом в клетку
+    this._updateRegion(x0 - 1, sp[0] - 1, x1, sp[sp.length - 3] + 1);
+    return { terrain: this, inverse: inv };
+  }
+
+  _applyOutside(p) {
+    const { resX: rx, resZ: rz } = p, n = rx * rz;
+    const H = new Float32Array(n), S = new Uint8Array(n), B = p.baseNull ? null : new Float32Array(n).fill(NaN);
+    const dx = Math.round((p.x0 - this.x0) / this.cell), dz = Math.round((p.z0 - this.z0) / this.cell);
+    const [kx, kz, kw, kh] = p.keep ?? [0, 0, 0, 0];
+    let k = 0;
+    for (let iz = 0; iz < rz; iz++) {
+      for (let ix = 0; ix < rx; ix++) {
+        const i = iz * rx + ix;
+        if (ix >= kx && ix < kx + kw && iz >= kz && iz < kz + kh) {
+          const si = (iz + dz) * this.resX + ix + dx;
+          H[i] = this.heights[si]; S[i] = this.splat[si];
+          if (B && this.base) B[i] = this.base[si];
+        } else {
+          H[i] = p.heights[k]; S[i] = p.splat[k];
+          if (B && p.base) B[i] = p.base[k];
+          k++;
+        }
+      }
+    }
+    const inverse = packOutside(this, p.keep && [kx + dx, kz + dz, kw, kh]);
+    const terrain = new Terrain({
+      cell: this.cell, maxHeight: this.maxHeight, customLayers: this.customLayers,
+      sizeX: p.sizeX, sizeZ: p.sizeZ, x0: p.x0, z0: p.z0, heights: H, splat: S, base: B,
+    });
+    return { terrain, inverse };
+  }
+
+  /** Подтянуть копию s (copyState) к рельефу там, где его поменяла заплатка p. Возвращает копию (новую, если сменился размер). */
+  refreshCopy(s, p) {
+    if (!p) return s;
+    if (!p.spans) return this.copyState();
+    if (!this.base) s.base = null;
+    else if (!s.base) s.base = new Float32Array(this.resX * this.resZ).fill(NaN);
+    const sp = p.spans;
+    for (let r = 0; r < sp.length; r += 3) {
+      const a = sp[r] * this.resX + sp[r + 1], e = a + sp[r + 2];
+      s.heights.set(this.heights.subarray(a, e), a);
+      s.splat.set(this.splat.subarray(a, e), a);
+      if (s.base) s.base.set(this.base.subarray(a, e), a);
+    }
+    return s;
+  }
 
   stats() {
     let min = Infinity, max = -Infinity, sum = 0;

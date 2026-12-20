@@ -2,7 +2,7 @@
 
 import * as THREE from 'three';
 import { CSS2DObject } from 'three/addons/renderers/CSS2DRenderer.js';
-import { MAX_EXTEND, Terrain } from '../terrain.js';
+import { MAX_EXTEND } from '../terrain.js';
 import { applyTransform, buildObjectMesh } from '../objects.js';
 import { buildContour, buildNote, buildPath, buildWall, buildZone, disposeVisual, labelOf, paintOverlay } from '../annotations.js';
 import { centroid, r2 } from '../geom.js';
@@ -25,25 +25,46 @@ import { updateHeightInfo } from './world-settings.js';
 import { CONTOUR_COLOR, cview, resetContourCache, syncContours } from './contours-mode.js';
 
 // ======================= История / автосохранение =======================
+// Рельеф в истории — заплатки (Terrain.patchTo): только клетки, которые изменила правка, а не копия всей карты.
+// tUndo.base — копия рельефа на момент последнего обращения к истории (одна на всю историю).
+// tUndo.open — последняя запись, чья заплатка ещё не посчитана: record() вызывают ДО правки, поэтому заплатку
+// считают при следующем обращении к истории, когда правка закончена.
+const tUndo = { base: null, open: null };
+
+/** Досчитать заплатку открытой записи и подтянуть копию рельефа к текущему. */
+function settleTerrainUndo() {
+  const T = app.world.terrain;
+  if (!tUndo.base) { tUndo.base = T.copyState(); tUndo.open = null; return; }
+  const p = T.patchTo(tUndo.base);
+  // открытую запись могли отбросить (history.discard): тогда правка просто остаётся в рельефе
+  if (tUndo.open && history.undoStack.at(-1) === tUndo.open) tUndo.open.terrain = p;
+  tUndo.open = null;
+  tUndo.base = T.refreshCopy(tUndo.base, p);
+}
+
 export const history = new History(
-  () => ({
-    terrain: app.world.terrain.snapshot(),
-    layers: JSON.stringify({ ...Object.fromEntries(io.LAYER_KEYS.map((k) => [k, app.world[k]])), contours: app.world.contours ?? [], scatter: app.world.scatter ?? {}, groups: app.world.groups ?? [] }),
-  }),
-  (snap) => {
-    const T = app.world.terrain;
-    if (T.sameShape(snap.terrain)) {
-      T.heights.set(snap.terrain.heights);
-      T.maxHeight = snap.terrain.maxHeight ?? T.maxHeight;
-      T.customLayers = structuredClone(snap.terrain.customLayers ?? []);
-      T._colorsFromLayers();
-      T.splat.set(snap.terrain.splat);
-      T.base = snap.terrain.base ? snap.terrain.base.slice() : null;
-      T.refreshAll();
-    } else {
-      // undo/redo расширения карты — другой размер террейна
-      swapTerrain(new Terrain({ ...snap.terrain, cell: T.cell, maxHeight: snap.terrain.maxHeight ?? T.maxHeight }));
-    }
+  () => {
+    settleTerrainUndo();
+    const snap = {
+      terrain: null, // заплатка: досчитает settleTerrainUndo или restore (для undo/redo)
+      settings: app.world.terrain.undoSettings(),
+      layers: JSON.stringify({ ...Object.fromEntries(io.LAYER_KEYS.map((k) => [k, app.world[k]])), contours: app.world.contours ?? [], scatter: app.world.scatter ?? {}, groups: app.world.groups ?? [] }),
+    };
+    tUndo.open = snap;
+    return snap;
+  },
+  (snap, cur) => {
+    const T = app.world.terrain, st = snap.settings;
+    // потолок и свои слои — до заплатки: от слоёв зависят цвета вершин
+    const layersChanged = JSON.stringify(st.customLayers ?? []) !== JSON.stringify(T.customLayers);
+    T.maxHeight = st.maxHeight ?? T.maxHeight;
+    if (layersChanged) { T.customLayers = structuredClone(st.customLayers ?? []); T._colorsFromLayers(); }
+    const r = snap.terrain ? T.applyPatch(snap.terrain) : null;
+    if (cur) cur.terrain = r?.inverse ?? null; // обратная заплатка — для повтора
+    if (tUndo.open === cur) tUndo.open = null;
+    if (r && r.terrain !== T) swapTerrain(r.terrain); // undo/redo расширения карты — другой размер
+    else if (layersChanged) T.refreshAll();
+    tUndo.base = app.world.terrain.refreshCopy(tUndo.base, r?.inverse ?? null);
     renderLayerPalette();
     Object.assign(app.world, { contours: [] }, JSON.parse(snap.layers));
     resetContourCache(); // рельеф уже из снимка — пересчитывать нечего
@@ -97,6 +118,8 @@ export function setWorld(w) {
   rebuildAll();
   select(null);
   history.clear();
+  tUndo.base = null; // копия для заплаток появится при первой записи
+  tUndo.open = null;
   frameWorld();
   applyUnderlay();
   renderUnderlayPanel();
