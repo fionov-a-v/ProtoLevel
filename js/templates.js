@@ -1,6 +1,7 @@
 import { fbm } from './terrain.js';
 import { TERRAIN_LAYERS } from './catalog.js';
 import { carvePath } from './carve.js';
+import { bandDist, syncJoins } from './rivers.js';
 import { scatterDab } from './scatter.js';
 import { distToPolyline, pointInPolygon } from './geom.js';
 import * as io from './io.js';
@@ -111,10 +112,25 @@ function builder(world) {
   };
 }
 
-/** Врезать дорогу/реку в рельеф и пометить её врезанной. */
-function carve(T, p) {
-  carvePath(T, p);
+/** Врезать дорогу/реку в рельеф и пометить её врезанной (world — для притоков: выход к воде главной реки). */
+function carve(T, p, world = null) {
+  carvePath(T, p, world);
   p.carved = true;
+}
+
+/** Покрасить реку: вода в русле, песок по берегам — только около неё, на сетке её русла. */
+function paintRiver(T, p, sand = 1.5) {
+  const pad = p.width / 2 + sand + 1;
+  const xs = p.points.map((q) => q[0]), zs = p.points.map((q) => q[1]);
+  const g = T.readRegion({ minX: Math.min(...xs) - pad, minZ: Math.min(...zs) - pad, maxX: Math.max(...xs) + pad, maxZ: Math.max(...zs) + pad });
+  for (let iz = 0; iz < g.h; iz++) {
+    for (let ix = 0; ix < g.w; ix++) {
+      const e = bandDist(p, g.x0 + ix * g.cell, g.z0 + iz * g.cell);
+      if (e < 0) g.splat[iz * g.w + ix] = LAYER.water;
+      else if (e < sand) g.splat[iz * g.w + ix] = LAYER.sand;
+    }
+  }
+  T.writeRegion(g);
 }
 
 /** Разброс по области: мазки кисти по сетке точек внутри полигона. */
@@ -146,7 +162,8 @@ function village() {
   });
   pad(T, 168, 128, 30, 8, 14);
 
-  const rv = b.path('river', river, { id: 'river_01', name: t('Тихая'), width: 8 });
+  // выше деревни река разливается в плёс — туда впадает ручей с холма
+  const rv = b.path('river', river, { id: 'river_01', name: t('Тихая'), widths: [7, 8, 14, 9, 8, 8, 10, 8] });
   carve(T, rv);
   const road = b.path('road', [[176, 0], [172, 40], [164, 80], [166, 108]], { id: 'road_01', surface: 'gravel', name: t('Южный тракт') });
   carve(T, road);
@@ -154,9 +171,9 @@ function village() {
   carve(T, trail);
 
   paint(T, (x, z, h, slope) => {
-    const dr = distToPolyline([x, z], river, false);
-    if (dr < 4) return 'water';
-    if (dr < 8) return 'sand';
+    const dr = bandDist(rv, x, z); // от края воды
+    if (dr < 0) return 'water';
+    if (dr < 4) return 'sand';
     if (distToPolyline([x, z], road.points, false) < 3) return 'road';
     if (distToPolyline([x, z], trail.points, false) < 1.5) return 'dirt';
     if (Math.hypot(x - 168, z - 128) < 22) return 'dirt';
@@ -164,6 +181,11 @@ function village() {
     if (x < 55) return 'forest';
     return 'grass';
   });
+  // ручей узкий — его русло на сетке 0,5 м; врезается после окраски, чтобы мелкая сетка не легла на всю карту
+  const brook = b.path('river', [[192, 206], [166, 198], [130, 188], [82, 180]], { id: 'river_02', name: t('Ручей'), widths: [2, 3, 3.5, 4], joins: 'river_01' });
+  syncJoins(world);
+  carve(T, brook, world);
+  paintRiver(T, brook);
 
   const vil = b.group('group_village', t('Деревня'));
   const houses = [[150, 140, 90], [150, 118, 90], [186, 140, 270], [186, 116, 270], [160, 106, 0], [176, 150, 180]];

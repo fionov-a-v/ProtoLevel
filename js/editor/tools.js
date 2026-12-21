@@ -7,6 +7,7 @@ import {
 import { buildObjectMesh } from '../objects.js';
 import { buildPath, buildWall, buildZone, disposeVisual } from '../annotations.js';
 import { r2 } from '../geom.js';
+import { keepWidths, mouthAt } from '../rivers.js';
 import * as io from '../io.js';
 import { SCATTER_PRESETS, defaultHeightRange, eraseDab, scatterCount, scatterDab } from '../scatter.js';
 import { summaryText } from '../ruler.js';
@@ -74,13 +75,22 @@ export function finishDraft() {
   if (type === 'wall') e = io.normalizeWall({ id: nextId(state.wallType), type: state.wallType, points: app.draft.points });
   else if (type === 'zone') e = io.normalizeZone({ id: nextId(`zone_${state.zoneKind}`), kind: state.zoneKind, polygon: app.draft.points });
   else e = io.normalizePath({ id: nextId(state.pathKind), kind: state.pathKind, surface: state.roadSurface, points: app.draft.points });
+  if (type === 'path') snapMouth(e);
   app.world[LAYERS[type]].push(e);
   cancelDraft();
   buildVis(type, e);
   repaintOverlay();
   select(e.id);
   markDirty();
-  toast(tr('Создан {id}', { id: e.id }), false, true);
+  toast(tr('Создан {id}', { id: e.id }) + (e.joins ? tr(' · впадает в {main}', { main: e.joins }) : ''), false, true);
+}
+
+/** Конец реки на другой реке — устье: точка прилипает к оси той реки, река становится её притоком. */
+function snapMouth(e) {
+  if (e.kind !== 'river' || e.closed) return;
+  const end = e.points[e.points.length - 1];
+  const m = mouthAt(app.world, e, end[0], end[1], pxToMeters(8));
+  if (m) { e.points[e.points.length - 1] = [m.x, m.z]; e.joins = m.target.id; } else delete e.joins;
 }
 
 // ======================= Продление стен и путей =======================
@@ -126,7 +136,12 @@ function finishExtend() {
   history.record();
   const pts = app.draft.points.map((p) => [...p]);
   if (atStart) pts.reverse();
+  const old = f.e.points;
   f.e.points = pts;
+  if (f.type === 'path') {
+    keepWidths(f.e, old); // у новых точек — ширина прежнего конца
+    if (!atStart) snapMouth(f.e);
+  }
   delete f.e.carved; // врезка была под старой линией
   cancelDraft();
   rebuildVis(id);

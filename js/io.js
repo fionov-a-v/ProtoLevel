@@ -1,6 +1,7 @@
 import { DETAIL_STEPS, Terrain } from './terrain.js';
 import { normalizeScatter, scatterCount } from './scatter.js';
 import { normalizeContour } from './contours.js';
+import { syncJoins, tidyWidths } from './rivers.js';
 import { t as tr } from './i18n.js';
 import { PRESET_BY_ID, layersOf, KINDS, SCHEMA_VERSION, WALL_TYPES, ZONE_KINDS, PATH_KINDS, WALL_BY_ID, ZONE_BY_ID, PATH_BY_ID, ROAD_SURFACES, SURFACE_BY_ID } from './catalog.js';
 
@@ -191,10 +192,15 @@ export function normalizeZone(z) {
 export function normalizePath(p) {
   const k = PATH_BY_ID[p.kind] ?? PATH_BY_ID.arrow;
   const surface = k.id === 'road' ? (SURFACE_BY_ID[p.surface] ?? SURFACE_BY_ID.dirt) : null;
+  const points = pts2(p.points), closed = !!p.closed;
+  let width = Math.max(0, num(p.width, surface?.width ?? k.width)), widths = null;
+  // река: ширина в каждой точке (widths) и река, в которую впадает (joins)
+  if (k.id === 'river') ({ width, widths } = tidyWidths(p.widths, points.length, width));
+  const joins = k.id === 'river' && !closed && typeof p.joins === 'string' && p.joins.trim() ? p.joins.trim() : null;
   return {
     id: String(p.id ?? '').trim(), kind: k.id, name: p.name ?? '',
     ...(surface ? { surface: surface.id } : {}),
-    points: pts2(p.points), closed: !!p.closed, width: Math.max(0, num(p.width, surface?.width ?? k.width)),
+    points, closed, width, ...(widths ? { widths } : {}), ...(joins ? { joins } : {}),
     ...(p.carved && (k.id === 'road' || k.id === 'river') ? { carved: true } : {}),
     ...grp(p), refs: strs(p.refs), tags: strs(p.tags), note: p.note ?? '',
   };
@@ -308,6 +314,7 @@ export function deserializeProject(json) {
     if (base) terrain.writeRegion(base);
   }
   const layers = Object.fromEntries(LAYER_KEYS.map((k) => [k, (json[k] ?? []).map(NORMALIZE[k])]));
+  syncJoins(layers);
   const underlay = normalizeUnderlay(json.underlay);
   if (underlay && !underlay.rect) { const b = terrain.bounds; underlay.rect = [b.minX, b.minZ, b.maxX, b.maxZ]; }
   return {
@@ -422,7 +429,7 @@ export function buildWorldJson(world) {
       ids: tr('id стабильны и уникальны во всём мире (объекты, стены, зоны, пути, заметки) — ссылайтесь по id.'),
       walls: tr('Стена — ломаная points [[x,z],...] по земле; низ повторяет рельеф, верх = рельеф + height; closed = последняя точка соединена с первой.'),
       zones: tr('Зона — полигон polygon [[x,z],...] на земле (вертикально не ограничена).'),
-      paths: tr('Путь — ломаная points [[x,z],...] по земле; направление движения = порядок точек; width > 0 — ширина полосы (дорога, река); carved: true — рельеф под дорогой/рекой уже выровнен (врезан), у реки там русло.'),
+      paths: tr('Путь — ломаная points [[x,z],...] по земле; направление движения = порядок точек; width > 0 — ширина полосы (дорога, река); carved: true — рельеф под дорогой/рекой уже выровнен (врезан), у реки там русло. У реки widths — ширина в каждой точке (между точками плавный переход), width — наибольшая из них; joins — id реки, в которую она впадает (последняя точка лежит на оси той реки).'),
       notes: tr('Заметка — текст в точке pos [x,y,z]; attachedTo — id объекта/стены/зоны/пути, к которому она относится.'),
       groups: tr('Группа — именованный набор сущностей (например, «Деревня»): у сущности поле group = id группы из groups. В Unity группа — родительский объект.'),
       prefab: tr('prefab (у объекта) — путь ассета префаба в проекте Unity (из каталога префабов); импортёр ставит этот префаб. size — габарит, под который его подогнать.'),
@@ -483,6 +490,7 @@ export function layersFromWorldJson(json) {
   if (!isFormat(json, 'world')) throw new Error(tr('Это не world.json'));
   json = migrate(json);
   const layers = Object.fromEntries(LAYER_KEYS.map((k) => [k, (json[k] ?? []).map(NORMALIZE[k])]));
+  syncJoins(layers);
   layers.groups = normalizeGroups(json.groups, layers);
   const seen = new Set();
   for (const k of LAYER_KEYS) {

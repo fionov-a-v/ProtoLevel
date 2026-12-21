@@ -140,12 +140,14 @@ export const TOOLS = [
   },
   {
     name: 'draw_path',
-    description: 'Draw a path: player route, patrol, designer arrow, road (with surface and width) or river (flows in point order). Roads and rivers can be carved into the terrain.',
+    description: 'Draw a path: player route, patrol, designer arrow, road (with surface and width) or river (flows in point order). A river can be wider or narrower at each point (widths) and can flow into another river (joins: its last point is moved onto that river). Roads and rivers can be carved into the terrain.',
     inputSchema: obj({
       points: pts(2, 'Polyline [[x, z], ...] in the direction of travel / flow'),
       kind: { type: 'string', enum: ids(PATH_KINDS), description: 'Default "route"' },
       surface: { type: 'string', enum: ids(ROAD_SURFACES), description: 'Roads only; default "dirt"' },
       width: { type: 'number', description: 'Strip width in meters (roads/rivers); default per kind/surface' },
+      widths: { type: 'array', items: { type: 'number', minimum: 0.5 }, description: 'Rivers: width in meters at each point (same count as points); it changes smoothly between points. Use it for a river that spreads out or narrows.' },
+      joins: { type: 'string', description: 'Rivers: id of the river this one flows into (a tributary). Its last point is placed on that river.' },
       closed: { type: 'boolean', description: 'A loop (circular patrol)' },
       carve: { type: 'boolean', description: 'Roads/rivers: flatten the road bed / dig the riverbed into the terrain' },
       refs, ...common,
@@ -169,7 +171,7 @@ export const TOOLS = [
   },
   {
     name: 'update_entities',
-    description: 'Change fields of existing entities. Objects: name, preset, x, y, z, rotY, size, tags, note, group (moving without y keeps the height above ground). Walls: name, type, points, closed, height, thickness. Zones: name, kind, polygon, refs. Paths: name, kind, surface, points, closed, width, refs. Notes: text, x, z, attachedTo. Contours: level, transition, width, side, points. Everything: tags, note, group (null removes from the group). Ids cannot be changed. All-or-nothing.',
+    description: 'Change fields of existing entities. Objects: name, preset, x, y, z, rotY, size, tags, note, group (moving without y keeps the height above ground). Walls: name, type, points, closed, height, thickness. Zones: name, kind, polygon, refs. Paths: name, kind, surface, points, closed, width, refs; rivers also widths (a width per point, null = one width) and joins (river id it flows into, null = none); width on a river with widths scales the whole river; changing only the width of a carved river re-digs its bed at the same water level (result.recarved). Notes: text, x, z, attachedTo. Contours: level, transition, width, side, points. Everything: tags, note, group (null removes from the group). Ids cannot be changed. All-or-nothing.',
     inputSchema: obj({
       updates: {
         type: 'array', minItems: 1, maxItems: 500,
@@ -180,7 +182,7 @@ export const TOOLS = [
   },
   {
     name: 'move_entities',
-    description: 'Move entities by an offset (dx east, dz north) in meters. Objects keep their height above ground; roads lose their carving.',
+    description: 'Move entities by an offset (dx east, dz north) in meters. Objects keep their height above ground; roads lose their carving. Tributaries stay on their river: their last point follows it.',
     inputSchema: obj({ ids: { type: 'array', items: { type: 'string' }, minItems: 1 }, dx: { type: 'number' }, dz: { type: 'number' } }, ['ids']),
     annotations: { title: 'Move entities', ...edit },
   },
@@ -192,7 +194,7 @@ export const TOOLS = [
   },
   {
     name: 'carve_path',
-    description: 'Carve an existing road (flat bed, grade limited by surface, smooth shoulders) or river (water level never rises downstream) into the terrain.',
+    description: 'Carve an existing road (flat bed, grade limited by surface, smooth shoulders) or river (water level never rises downstream) into the terrain. A tributary meets the water level of the river it joins; carving a river again re-carves its carved tributaries.',
     inputSchema: obj({ id: { type: 'string' } }, ['id']),
     annotations: { title: 'Carve road/river', ...edit },
   },

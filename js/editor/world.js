@@ -6,6 +6,7 @@ import { MAX_EXTEND } from '../terrain.js';
 import { applyTransform, buildObjectMesh } from '../objects.js';
 import { buildContour, buildNote, buildPath, buildWall, buildZone, disposeVisual, labelOf, paintOverlay } from '../annotations.js';
 import { centroid, r2 } from '../geom.js';
+import { syncJoins } from '../rivers.js';
 import { History } from '../history.js';
 import * as io from '../io.js';
 import { t as tr } from '../i18n.js';
@@ -17,6 +18,7 @@ import { registerCatalog, renderPrefabPanel } from './prefabs.js';
 import { renderSceneList } from './scene-list.js';
 import { annoRoot, objectsRoot, orbit, persp, ruler, scatterView, scene, top, vis } from './scene.js';
 import { select, selectMany, updateHandles, updateSelBox } from './selection.js';
+import { refreshInspectorValues } from './inspector.js';
 import { cancelDraft, renderScatterCounts, setTool } from './tools.js';
 import { updateOrtho } from './view.js';
 import { minimap } from './view2d-mode.js';
@@ -77,10 +79,18 @@ export const history = new History(
 
 export let saveTimer = null;
 export function markDirty() {
+  syncRivers();
   syncContours(); // горизонтали поменялись — рельеф под ними пересчитывается
   minimap.invalidate();
   clearTimeout(saveTimer);
   saveTimer = setTimeout(autosaveNow, 700);
+}
+/** Притоки снова на своих реках: главную реку сдвинули, удалили или сменили ей вид. */
+export function syncRivers() {
+  const ids = syncJoins(app.world);
+  for (const id of ids) rebuildVis(id);
+  if (ids.length) { updateHandles(); refreshInspectorValues(); }
+  return ids;
 }
 export function autosaveNow() {
   clearTimeout(saveTimer);

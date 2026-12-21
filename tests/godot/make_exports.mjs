@@ -9,7 +9,8 @@ import * as io from '../../js/io.js';
 import { makeZip } from '../../js/zip.js';
 import { scatterCount } from '../../js/scatter.js';
 import { worldFromTemplate } from '../../js/templates.js';
-import { buildBlockoutGlb } from '../../js/gltf.js';
+import { buildBlockoutGlb, ribbonPrimitive } from '../../js/gltf.js';
+import { widthsOf } from '../../js/rivers.js';
 import { sampleWorld } from '../unit/fixtures.js';
 
 setLang('en', { persist: false });
@@ -77,6 +78,17 @@ for (const [name, w] of Object.entries(worlds)) {
     probes,
     // объекты: id → позиция в эскизе и rotY (импортёр: Godot = (x, y, −z), rotation.y = −rotY)
     sampleObjects: wj.objects.slice(0, 8).map((o) => ({ id: o.id, pos: o.pos, rotY: o.rotY, size: o.size })),
+    // реки разной ширины и притоки: id → [minX, minZ, maxX, maxZ] полосы воды в координатах Godot (как glTF: z = −z эскиза)
+    // (по данным world.json — тем же, что читает импортёр)
+    riverStrips: Object.fromEntries(wj.paths.filter((p) => p.kind === 'river' && p.width > 0 && p.points.length >= 2 && (p.widths || p.joins)).map((p) => {
+      const main = p.joins ? wj.paths.find((q) => q.id === p.joins) : null;
+      const pos = ribbonPrimitive(p.points, p.closed, widthsOf(p), 0, t, false, 0, main).positions;
+      let x0 = Infinity, z0 = Infinity, x1 = -Infinity, z1 = -Infinity;
+      for (let i = 0; i < pos.length; i += 3) {
+        x0 = Math.min(x0, pos[i]); x1 = Math.max(x1, pos[i]); z0 = Math.min(z0, pos[i + 2]); z1 = Math.max(z1, pos[i + 2]);
+      }
+      return [p.id, [x0, z0, x1, z1]];
+    })),
   };
   console.log(`${name}: ${wj.objects.length} objects, ${expected[name].walls} walls, ${expected[name].zones} zones, ${expected[name].paths} paths, scatter ${expected[name].scatter}`);
 }

@@ -195,7 +195,9 @@ namespace ProtoLevel.Importer
                     w.height != d.Num("height", 3.5f) || w.thickness != d.Num("thickness", 0.5f) || !w.points.SequenceEqual(points);
             }
             var path = e.GetComponent<ProtoLevelPath>();
+            var widths = d.Widths("widths", d.Points2("points").Count);
             return !path || path.kind != d.Str("kind", "route") || path.width != d.Num("width") ||
+                !(path.widths ?? new float[0]).SequenceEqual(widths) || (path.joins ?? "") != d.Str("joins") ||
                 path.closed != d.Bool("closed") || (path.surface ?? "") != (path.kind == "road" ? d.Str("surface", "dirt") : "") ||
                 !path.points.SequenceEqual(points);
         }

@@ -10,7 +10,9 @@ namespace ProtoLevel
     {
         public string kind = "route";
         [Tooltip("Road surface: asphalt, gravel, dirt, trail (road only)")] public string surface;
-        [Tooltip("Strip width, m (roads and rivers)")] public float width;
+        [Tooltip("Strip width, m (roads and rivers); for a river with widths — the largest")] public float width;
+        [Tooltip("River width at each point, m (empty: width everywhere); it changes smoothly between points")] public float[] widths = new float[0];
+        [Tooltip("Id of the river this one flows into (a tributary); its last point lies on that river")] public string joins;
         public bool closed;
         [Tooltip("Points in this object's local coordinates")] public Vector3[] points = new Vector3[0];
 

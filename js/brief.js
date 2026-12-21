@@ -199,6 +199,10 @@ export function buildBrief(world) {
   }
 
   // ---------- пути ----------
+  const tribs = (p) => {
+    const ids = p.kind === 'river' ? world.paths.filter((q) => q.joins === p.id).map((q) => `**${q.id}**`) : [];
+    return ids.length ? tr(', притоки: {ids}', { ids: ids.join(', ') }) : '';
+  };
   if (world.paths.length) {
     L.push(tr('## Пути и стрелки'), '');
     for (const p of world.paths) {
@@ -211,7 +215,8 @@ export function buildBrief(world) {
       const carved = p.carved ? (p.kind === 'river' ? tr(', русло врезано в рельеф') : tr(', врезана в рельеф')) : '';
       L.push(`- **${p.id}** — ${kd?.label ?? p.kind} (\`${p.kind}\`)` +
         (surf ? tr(', покрытие: {s} (`{id}`)', { s: surf.label.toLowerCase(), id: surf.id }) : '') +
-        (p.width ? tr(', ширина {w} м', { w: p.width }) : '') + `${grade}${carved}${extra(p) ? '; ' + extra(p) : ''}. ` +
+        (p.widths ? tr(', ширина от {min} до {max} м', { min: Math.min(...p.widths), max: p.width }) : p.width ? tr(', ширина {w} м', { w: p.width }) : '') +
+        (p.joins ? tr(', впадает в **{id}**', { id: p.joins }) : '') + tribs(p) + `${grade}${carved}${extra(p) ? '; ' + extra(p) : ''}. ` +
         (p.closed ? tr('Замкнутый маршрут: {pts}, длина ≈ {len} м.', { pts: pts(p.points.length), len })
           : tr('Из {a} в {b}, {pts}, длина ≈ {len} м{dir}.', { a: where(...a), b: where(...b), pts: pts(p.points.length), len, dir })));
       if (p.note) L.push(noteLine(p.note));

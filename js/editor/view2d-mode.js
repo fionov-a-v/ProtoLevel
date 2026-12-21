@@ -101,7 +101,7 @@ export function draw2D() {
 
   // ручки вершин
   for (const m of handlesGroup.children) {
-    const r = m.userData.mid ? 4 : 6;
+    const r = m.userData.mid || m.userData.bank !== undefined ? 4 : 6;
     ctx.beginPath(); ctx.arc(X(m.position.x), Y(-m.position.z), r, 0, Math.PI * 2);
     ctx.fillStyle = '#' + m.material.color.getHexString();
     ctx.fill();

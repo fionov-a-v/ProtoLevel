@@ -8,7 +8,7 @@ import * as THREE from 'three';
 import { PRESET_BY_ID, layersOf, WALL_BY_ID, ZONE_BY_ID, pathColor } from './catalog.js';
 import { shapeParts } from './objects.js';
 import { wallGeometry } from './annotations.js';
-import { riverDepth } from './carve.js';
+import { clipAtMouth, sampleBand, waterLift, widthsOf } from './rivers.js';
 
 const DEG = Math.PI / 180;
 const r3 = (v) => Math.round(v * 1000) / 1000; // метры: точность 1 мм
@@ -230,19 +230,19 @@ export function terrainPrimitive(terrain, maxSide = TERRAIN_MAX_VERTS_SIDE) {
 
 // ---------------------------------------------------------------- дороги и реки
 
-/** Полоса по ломаной (шаг 1 м), как в импортёре Unity. levelAcross — ровная поперёк (гладь реки в русле). */
-export function ribbonPrimitive(points, closed, width, lift, terrain, levelAcross, material) {
-  const line = [];
-  const segs = closed ? points.length : points.length - 1;
-  for (let s = 0; s < segs; s++) {
-    const a = points[s], c = points[(s + 1) % points.length];
-    const k = Math.max(1, Math.ceil(Math.hypot(c[0] - a[0], c[1] - a[1])));
-    for (let i = 0; i < k; i++) line.push([a[0] + (c[0] - a[0]) * i / k, a[1] + (c[1] - a[1]) * i / k]);
-  }
-  line.push(closed ? points[0] : points[points.length - 1]);
-  const half = width / 2;
+/**
+ * Полоса по ломаной (шаг 1 м), как в импортёрах Unity и Godot. width — одна ширина или ширина в каждой точке,
+ * lift — подъём над рельефом (число или функция ширины). levelAcross — ровная поперёк (гладь реки в русле).
+ * main — река, в которую впадает эта: полоса обрезается у её берега.
+ */
+export function ribbonPrimitive(points, closed, width, lift, terrain, levelAcross, material, main = null) {
+  let band = sampleBand(points, Array.isArray(width) ? width : points.map(() => width), closed, 1);
+  if (main) band = clipAtMouth(band, main);
+  const line = band.pts;
+  const liftAt = typeof lift === 'function' ? lift : () => lift;
   const pos = [];
   for (let i = 0; i < line.length; i++) {
+    const half = band.w[i] / 2, up = liftAt(band.w[i]);
     let prev = line[Math.max(0, i - 1)], next = line[Math.min(line.length - 1, i + 1)];
     if (closed && i === 0) prev = line[line.length - 2];
     if (closed && i === line.length - 1) next = line[1];
@@ -252,8 +252,8 @@ export function ribbonPrimitive(points, closed, width, lift, terrain, levelAcros
     const nx = -dz, nz = dx;
     const [x, z] = line[i];
     const lx = x + nx * half, lz = z + nz * half, rx = x - nx * half, rz = z - nz * half;
-    const yc = terrain.heightAt(x, z) + lift;
-    pos.push(lx, levelAcross ? yc : terrain.heightAt(lx, lz) + lift, -lz, rx, levelAcross ? yc : terrain.heightAt(rx, rz) + lift, -rz);
+    const yc = terrain.heightAt(x, z) + up;
+    pos.push(lx, levelAcross ? yc : terrain.heightAt(lx, lz) + up, -lz, rx, levelAcross ? yc : terrain.heightAt(rx, rz) + up, -rz);
   }
   const n = pos.length / 3;
   const indices = [];
@@ -423,12 +423,16 @@ export function buildBlockoutGlb(world, opts = {}) {
       const extras = { ...common(e), kind: e.kind, closed: !!e.closed, points: e.points };
       if (e.kind === 'road') extras.surface = e.surface;
       if (e.width) extras.width = e.width;
+      if (e.widths) extras.widths = e.widths;
+      if (e.joins) extras.joins = e.joins;
       let mesh = null;
       if ((e.kind === 'road' || e.kind === 'river') && e.width > 0) {
         const river = e.kind === 'river';
-        const lift = river && e.carved ? riverDepth(e.width) * 0.8 : river ? 0.15 : 0.05;
+        // врезанная река: гладь на WATER_FREEBOARD ниже бровки — одна высота воды при любой ширине
+        const lift = river && e.carved ? waterLift : river ? 0.15 : 0.05;
         const mat = river ? W.material('#3f79b5', { alpha: 0.8, name: 'water', roughness: 0.15 }) : W.material(pathColor(e));
-        mesh = W.mesh(`path_${e.id}`, [ribbonPrimitive(e.points, e.closed, e.width, lift, T, river && !!e.carved, mat)]);
+        const main = river && e.joins ? world.paths.find((p) => p.id === e.joins && p.kind === 'river') : null;
+        mesh = W.mesh(`path_${e.id}`, [ribbonPrimitive(e.points, e.closed, river ? widthsOf(e) : e.width, lift, T, river && !!e.carved, mat, main)]);
       }
       const pn = W.node({ name: nodeName(e), mesh, extras }, pRoot);
       if (!mesh) {

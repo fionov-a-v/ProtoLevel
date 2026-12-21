@@ -204,9 +204,21 @@ namespace ProtoLevel.Importer
                 float w = p.Num("width", kind == "river" ? 6 : 4);
                 if (w <= 0) continue;
                 var pts = p.Points2("points");
+                var ws = RiverWidths(p, kind, pts.Count);
                 int n = p.Bool("closed") ? pts.Count : pts.Count - 1;
                 for (int i = 0; i < n && pts.Count >= 2; i++)
-                    list.Add(new Stroke { a = pts[i], b = pts[(i + 1) % pts.Count], half = w / 2, layer = layer });
+                {
+                    Vector2 a = pts[i], b = pts[(i + 1) % pts.Count];
+                    if (ws == null) { list.Add(new Stroke { a = a, b = b, half = w / 2, layer = layer }); continue; }
+                    // река разной ширины: отрезок кусками по ~1 м, у каждого своя ширина
+                    int k = Mathf.Max(1, Mathf.CeilToInt(Vector2.Distance(a, b)));
+                    for (int j = 0; j < k; j++)
+                    {
+                        float t0 = (float)j / k, t1 = (float)(j + 1) / k;
+                        float half = Mathf.Max(WidthOn(ws, w, i, t0), WidthOn(ws, w, i, t1)) / 2;
+                        list.Add(new Stroke { a = Vector2.Lerp(a, b, t0), b = Vector2.Lerp(a, b, t1), half = half, layer = layer });
+                    }
+                }
             }
             return list;
         }
@@ -746,6 +758,14 @@ namespace ProtoLevel.Importer
         void BuildPaths(Transform root)
         {
             int n = 0;
+            // оси и ширины рек — чтобы обрезать полосу притока у берега главной реки
+            var rivers = new Dictionary<string, River>();
+            foreach (var o in pkg.json.Arr("paths"))
+            {
+                if (!(o is Dictionary<string, object> r) || r.Str("kind") != "river") continue;
+                var rp = r.Points2("points");
+                if (rp.Count >= 2) rivers[r.Str("id")] = new River { pts = rp, ws = RiverWidths(r, "river", rp.Count), width = r.Num("width", 6), closed = r.Bool("closed") };
+            }
             foreach (var o in pkg.json.Arr("paths"))
             {
                 if (!(o is Dictionary<string, object> d)) continue;
@@ -755,22 +775,30 @@ namespace ProtoLevel.Importer
                 string surface = kind == "road" ? d.Str("surface", "dirt") : null;
                 float width = d.Num("width", 0);
                 bool closed = d.Bool("closed");
+                var ws = RiverWidths(d, kind, pts.Count);
+                string joins = kind == "river" ? d.Str("joins") : "";
                 var origin = new Vector3(pts[0].x, Ground(pts[0].x, pts[0].y), pts[0].y);
 
                 if (!Begin(d, kind, out var go, out var e, out bool visual)) continue;
                 if (KeepLine(e)) continue;
                 var path = Data<ProtoLevelPath>(go);
                 path.kind = kind; path.surface = surface; path.width = width; path.closed = closed;
+                path.widths = ws != null ? ws.ToArray() : new float[0];
+                path.joins = joins;
                 path.points = pts.ConvertAll(p => new Vector3(p.x, Ground(p.x, p.y), p.y) - origin).ToArray();
 
                 if (!visual) continue;
                 bool ribbon = width > 0 && ((kind == "road" && opt.roadMeshes) || (kind == "river" && opt.riverMeshes));
                 if (ribbon)
                 {
-                    // врезанная река: вода — ровная гладь внутри русла; иначе — полоса чуть над землёй
+                    // врезанная река: вода — ровная гладь в русле на 0,2 м ниже бровки (при любой ширине);
+                    // иначе — полоса чуть над землёй
                     bool carvedRiver = kind == "river" && d.Bool("carved");
-                    float lift = carvedRiver ? Mathf.Max(1, width * 0.25f) * 0.8f : kind == "river" ? 0.15f : 0.05f;
-                    var mesh = RibbonMesh(pts, closed, width, lift, origin, $"path_{d.Str("id")}", carvedRiver);
+                    float flat = kind == "river" ? 0.15f : 0.05f;
+                    Func<float, float> lift = carvedRiver ? (Func<float, float>)(w => Mathf.Max(1, w * 0.25f) - 0.2f) : (w => flat);
+                    River mouth = null;
+                    if (joins != "" && joins != d.Str("id")) rivers.TryGetValue(joins, out mouth);
+                    var mesh = RibbonMesh(pts, ws, width, closed, lift, origin, $"path_{d.Str("id")}", carvedRiver, mouth);
                     Generated<MeshFilter>(go).sharedMesh = mesh;
                     Generated<MeshRenderer>(go).sharedMaterial = kind == "river"
                         ? Mat(ProtoLevelPalette.Hex("#3f79b5", Color.blue), 0.9f)
@@ -782,38 +810,109 @@ namespace ProtoLevel.Importer
             report.Add($"Paths: {n}.");
         }
 
-        /// <summary>Полоса шириной width по земле (дорога/река).</summary>
-        Mesh RibbonMesh(List<Vector2> pts, bool closed, float width, float lift, Vector3 origin, string name, bool levelAcross = false)
+        /// <summary>
+        /// Полоса по земле (дорога/река). ws — ширина в каждой точке (null — width везде), между точками плавный
+        /// переход, как в редакторе. lift — подъём над рельефом по ширине. mouth — река, в которую впадает эта:
+        /// полоса обрезается у её берега, чтобы гладь не ложилась на гладь.
+        /// </summary>
+        Mesh RibbonMesh(List<Vector2> pts, List<float> ws, float width, bool closed, Func<float, float> lift, Vector3 origin, string name,
+            bool levelAcross = false, River mouth = null)
         {
             // плотная выборка вдоль ломаной (шаг 1 м), чтобы полоса шла по рельефу
             var line = new List<Vector2>();
-            int segs = closed ? pts.Count : pts.Count - 1;
+            var lw = new List<float>();
+            int np = pts.Count, segs = closed && np > 2 ? np : np - 1;
             for (int s = 0; s < segs; s++)
             {
-                Vector2 a = pts[s], c = pts[(s + 1) % pts.Count];
+                Vector2 a = pts[s], c = pts[(s + 1) % np];
                 int k = Mathf.Max(1, Mathf.CeilToInt(Vector2.Distance(a, c)));
-                for (int i = 0; i < k; i++) line.Add(Vector2.Lerp(a, c, (float)i / k));
+                for (int i = 0; i < k; i++) { line.Add(Vector2.Lerp(a, c, (float)i / k)); lw.Add(WidthOn(ws, width, s, (float)i / k)); }
             }
-            line.Add(closed ? pts[0] : pts[pts.Count - 1]);
+            int last = closed && np > 2 ? 0 : np - 1;
+            line.Add(pts[last]);
+            lw.Add(ws != null ? ws[last] : width);
+            if (mouth != null) ClipAtMouth(line, lw, mouth);
 
             var b = new MeshBuilder();
-            float half = width / 2;
             Vector3 prevL = default, prevR = default;
             for (int i = 0; i < line.Count; i++)
             {
+                float half = lw[i] / 2, up = lift(lw[i]);
                 Vector2 prev = line[Mathf.Max(0, i - 1)], next = line[Mathf.Min(line.Count - 1, i + 1)];
                 if (closed && i == 0) prev = line[line.Count - 2];
                 if (closed && i == line.Count - 1) next = line[1];
                 Vector2 dir = (next - prev).sqrMagnitude > 1e-8f ? (next - prev).normalized : Vector2.up;
                 Vector2 nrm = new Vector2(-dir.y, dir.x);
                 Vector2 lp = line[i] + nrm * half, rp = line[i] - nrm * half;
-                float yc = Ground(line[i].x, line[i].y) + lift;
-                var L = new Vector3(lp.x, levelAcross ? yc : Ground(lp.x, lp.y) + lift, lp.y) - origin;
-                var R = new Vector3(rp.x, levelAcross ? yc : Ground(rp.x, rp.y) + lift, rp.y) - origin;
+                float yc = Ground(line[i].x, line[i].y) + up;
+                var L = new Vector3(lp.x, levelAcross ? yc : Ground(lp.x, lp.y) + up, lp.y) - origin;
+                var R = new Vector3(rp.x, levelAcross ? yc : Ground(rp.x, rp.y) + up, rp.y) - origin;
                 if (i > 0) b.QuadN(prevL, L, R, prevR, Vector3.up);
                 prevL = L; prevR = R;
             }
             return Keep(b.Build(name));
+        }
+
+        // ======================= Реки: ширина по точкам и устья притоков =======================
+
+        /// <summary>Ось и ширина реки — для обрезки устья притока.</summary>
+        class River
+        {
+            public List<Vector2> pts;
+            public List<float> ws;
+            public float width;
+            public bool closed;
+        }
+
+        /// <summary>Ширина реки в каждой точке (widths) или null — одна ширина width на всю реку.</summary>
+        static List<float> RiverWidths(Dictionary<string, object> d, string kind, int count)
+        {
+            if (kind != "river") return null;
+            var ws = d.Widths("widths", count);
+            return ws.Length > 0 ? new List<float>(ws) : null;
+        }
+
+        static float Smooth01(float t) => t <= 0 ? 0 : t >= 1 ? 1 : t * t * (3 - 2 * t);
+
+        /// <summary>Ширина на отрезке seg в доле t: от точки к точке плавно (smoothstep), как в редакторе.</summary>
+        static float WidthOn(List<float> ws, float width, int seg, float t) =>
+            ws == null ? width : ws[seg] + (ws[(seg + 1) % ws.Count] - ws[seg]) * Smooth01(t);
+
+        /// <summary>Расстояние от p до края полосы реки (внутри полосы — отрицательное).</summary>
+        static float BandDist(Vector2 p, River m)
+        {
+            int n = m.pts.Count, segs = m.closed && n > 2 ? n : n - 1;
+            float best = float.MaxValue, bw = m.width;
+            for (int i = 0; i < segs; i++)
+            {
+                Vector2 a = m.pts[i], ab = m.pts[(i + 1) % n] - a;
+                float l2 = ab.sqrMagnitude;
+                float t = l2 > 1e-8f ? Mathf.Clamp01(Vector2.Dot(p - a, ab) / l2) : 0;
+                float d = Vector2.Distance(p, a + ab * t);
+                if (d < best) { best = d; bw = WidthOn(m.ws, m.width, i, t); }
+            }
+            return best - bw / 2;
+        }
+
+        /// <summary>
+        /// Конец притока внутри полосы главной реки убирается: последней становится точка на её берегу
+        /// (с заходом overlap внутрь), как clipAtMouth в редакторе.
+        /// </summary>
+        static void ClipAtMouth(List<Vector2> line, List<float> lw, River m, float overlap = 0.3f)
+        {
+            int n = line.Count, k = n - 1;
+            while (k > 0 && BandDist(line[k], m) < -overlap) k--;
+            if (k == n - 1 || (k == 0 && BandDist(line[0], m) < -overlap)) return;
+            Vector2 a = line[k], c = line[k + 1];
+            float wa = lw[k], wc = lw[k + 1], lo = 0, hi = 1;
+            for (int i = 0; i < 20; i++)
+            {
+                float mid = (lo + hi) / 2;
+                if (BandDist(Vector2.Lerp(a, c, mid), m) < -overlap) hi = mid; else lo = mid;
+            }
+            line.RemoveRange(k + 1, n - k - 1);
+            lw.RemoveRange(k + 1, n - k - 1);
+            if (lo > 1e-3f) { line.Add(Vector2.Lerp(a, c, lo)); lw.Add(wa + (wc - wa) * lo); }
         }
 
         // ======================= Разброс (лес, кусты, камни) =======================

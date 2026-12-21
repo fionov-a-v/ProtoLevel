@@ -631,12 +631,21 @@ func _build_paths() -> void:
 		return
 	var parent := _folder("Paths")
 	var n := 0
+	# оси и ширины рек — чтобы обрезать полосу притока у берега главной реки
+	var rivers := {}
+	for e in paths:
+		if str(e.get("kind", "")) == "river":
+			var rp := _pts(e.get("points", []))
+			if rp.size() >= 2:
+				rivers[str(e.get("id", ""))] = {"pts": rp, "ws": _widths(e, rp.size()), "width": float(e.get("width", 6)), "closed": bool(e.get("closed", false))}
 	for e in paths:
 		var pts := _pts(e.get("points", []))
 		if pts.size() < 2:
 			continue
 		var kind := str(e.get("kind", "route"))
 		var closed := bool(e.get("closed", false))
+		var ws: Array = _widths(e, pts.size()) if kind == "river" else []
+		var joins := str(e.get("joins", "")) if kind == "river" else ""
 		var node := Path3D.new()
 		var curve := Curve3D.new()
 		for p in pts:
@@ -645,13 +654,18 @@ func _build_paths() -> void:
 			curve.add_point(curve.get_point_position(0))
 		node.curve = curve
 		_child(parent, node, _entity_name(e))
-		_tag(node, e, {"points": e.get("points", []), "closed": closed})
+		var meta := {"points": e.get("points", []), "closed": closed}
+		if not ws.is_empty():
+			meta["widths"] = ws
+		if joins != "":
+			meta["joins"] = joins
+		_tag(node, e, meta)
 		var width := float(e.get("width", 0))
 		if opt.road_strips and width > 0 and (kind == "road" or kind == "river"):
 			var river := kind == "river"
 			var carved := bool(e.get("carved", false))
-			var lift := maxf(1.0, width * 0.25) * 0.8 if river and carved else (0.15 if river else 0.05)
-			var mesh := _ribbon(pts, closed, width, lift, river and carved)
+			var mouth: Dictionary = rivers.get(joins, {}) if joins != "" and joins != str(e.get("id", "")) else {}
+			var mesh := _ribbon(pts, ws, width, closed, 0.15 if river else 0.05, river and carved, mouth)
 			var mat: StandardMaterial3D
 			if river:
 				mat = _mat(Color.html("#3f79b5"), 0.8, false, true)
@@ -666,18 +680,26 @@ func _build_paths() -> void:
 	report.append("Paths: %d (Path3D; roads and rivers with strips)." % n)
 
 
-## Полоса по ломаной с шагом 1 м (как RibbonMesh в импортёре Unity). level_across — ровная поперёк (гладь реки в русле).
-func _ribbon(pts: Array, closed: bool, width: float, lift: float, level_across: bool) -> ArrayMesh:
+## Полоса по ломаной с шагом 1 м (как RibbonMesh в импортёре Unity). ws — ширина в каждой точке (пусто — width везде),
+## между точками плавный переход. level_across — врезанная река: ровная гладь в русле на 0,2 м ниже бровки при любой
+## ширине; иначе полоса на flat_lift над землёй. mouth — река, в которую впадает эта: полоса обрезается у её берега.
+func _ribbon(pts: Array, ws: Array, width: float, closed: bool, flat_lift: float, level_across: bool, mouth: Dictionary) -> ArrayMesh:
 	var line := []
-	var segs := pts.size() if closed else pts.size() - 1
+	var lw := []
+	var np := pts.size()
+	var segs := np if closed and np > 2 else np - 1
 	for s in segs:
 		var a: Vector2 = pts[s]
-		var c: Vector2 = pts[(s + 1) % pts.size()]
+		var c: Vector2 = pts[(s + 1) % np]
 		var k := maxi(1, ceili(a.distance_to(c)))
 		for i in k:
 			line.append(a.lerp(c, float(i) / k))
-	line.append(pts[0] if closed else pts[pts.size() - 1])
-	var half := width / 2
+			lw.append(_width_on(ws, width, s, float(i) / k))
+	var last := 0 if closed and np > 2 else np - 1
+	line.append(pts[last])
+	lw.append(float(ws[last]) if not ws.is_empty() else width)
+	if not mouth.is_empty():
+		_clip_at_mouth(line, lw, mouth)
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	var prev_l := Vector3.ZERO
@@ -692,6 +714,8 @@ func _ribbon(pts: Array, closed: bool, width: float, lift: float, level_across: 
 		var dir := (nv - pv).normalized() if (nv - pv).length_squared() > 1e-8 else Vector2(0, 1)
 		var nrm := Vector2(-dir.y, dir.x)
 		var c: Vector2 = line[i]
+		var half: float = float(lw[i]) / 2.0
+		var lift: float = (maxf(1.0, float(lw[i]) * 0.25) - 0.2) if level_across else flat_lift
 		var lp := c + nrm * half
 		var rp := c - nrm * half
 		var yc := hf.height_at(c.x, c.y) + lift
@@ -704,6 +728,73 @@ func _ribbon(pts: Array, closed: bool, width: float, lift: float, level_across: 
 		prev_r = R
 	st.generate_normals()
 	return st.commit()
+
+
+## Ширина реки в каждой точке (widths) или пустой массив — одна ширина на всю реку.
+func _widths(e: Dictionary, count: int) -> Array:
+	var l = e.get("widths", [])
+	if not (l is Array) or count == 0 or l.size() != count:
+		return []
+	var r := []
+	for v in l:
+		r.append(maxf(0.5, float(v)))
+	return r
+
+
+## Ширина на отрезке seg в доле t: от точки к точке плавно (smoothstep), как в редакторе.
+static func _width_on(ws: Array, width: float, seg: int, t: float) -> float:
+	if ws.is_empty():
+		return width
+	var a: float = ws[seg]
+	var b: float = ws[(seg + 1) % ws.size()]
+	return a + (b - a) * smoothstep(0.0, 1.0, t)
+
+
+## Расстояние от p до края полосы реки m (внутри полосы — отрицательное).
+static func _band_dist(p: Vector2, m: Dictionary) -> float:
+	var pts: Array = m["pts"]
+	var n := pts.size()
+	var segs := n if bool(m["closed"]) and n > 2 else n - 1
+	var best := INF
+	var bw: float = m["width"]
+	for i in segs:
+		var a: Vector2 = pts[i]
+		var ab: Vector2 = pts[(i + 1) % n] - a
+		var l2 := ab.length_squared()
+		var t := clampf((p - a).dot(ab) / l2, 0.0, 1.0) if l2 > 1e-8 else 0.0
+		var d := p.distance_to(a + ab * t)
+		if d < best:
+			best = d
+			bw = _width_on(m["ws"], m["width"], i, t)
+	return best - bw / 2.0
+
+
+## Конец притока внутри полосы главной реки убирается: последней становится точка на её берегу
+## (с заходом overlap внутрь), как clipAtMouth в редакторе.
+static func _clip_at_mouth(line: Array, lw: Array, m: Dictionary, overlap := 0.3) -> void:
+	var n := line.size()
+	var k := n - 1
+	while k > 0 and _band_dist(line[k], m) < -overlap:
+		k -= 1
+	if k == n - 1 or (k == 0 and _band_dist(line[0], m) < -overlap):
+		return
+	var a: Vector2 = line[k]
+	var c: Vector2 = line[k + 1]
+	var wa: float = lw[k]
+	var wc: float = lw[k + 1]
+	var lo := 0.0
+	var hi := 1.0
+	for i in 20:
+		var mid := (lo + hi) / 2.0
+		if _band_dist(a.lerp(c, mid), m) < -overlap:
+			hi = mid
+		else:
+			lo = mid
+	line.resize(k + 1)
+	lw.resize(k + 1)
+	if lo > 1e-3:
+		line.append(a.lerp(c, lo))
+		lw.append(wa + (wc - wa) * lo)
 
 
 ## Треугольник лицом вверх: в Godot лицевые грани — по часовой, если смотреть со стороны нормали.

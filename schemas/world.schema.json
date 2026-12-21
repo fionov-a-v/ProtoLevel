@@ -162,7 +162,12 @@
         "name": { "type": "string" },
         "surface": { "enum": ["asphalt", "gravel", "dirt", "trail"], "description": "Только у kind: road" },
         "points": { "$ref": "#/$defs/points" }, "closed": { "type": "boolean" },
-        "width": { "type": "number", "minimum": 0 },
+        "width": { "type": "number", "minimum": 0, "description": "Ширина полосы, м; у реки с widths — наибольшая из них" },
+        "widths": {
+          "type": "array", "items": { "type": "number", "minimum": 0.5 },
+          "description": "Только у kind: river — ширина в каждой точке (столько же чисел, сколько точек); между точками плавный переход"
+        },
+        "joins": { "type": "string", "minLength": 1, "description": "Только у kind: river — id реки, в которую впадает эта; последняя точка лежит на её оси" },
         "carved": { "const": true, "description": "Рельеф под дорогой или рекой уже врезан" },
         "group": { "type": "string" }, "refs": { "$ref": "#/$defs/strings" }, "tags": { "$ref": "#/$defs/strings" }, "note": { "type": "string" }
       }

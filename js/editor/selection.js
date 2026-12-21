@@ -3,13 +3,14 @@
 import * as THREE from 'three';
 import { readTransform } from '../objects.js';
 import { distToPolyline, pointInPolygon, polygonArea, segmentsOf } from '../geom.js';
+import { bandDist, widthsOf } from '../rivers.js';
 import { app, state } from './state.js';
 import { $, DEG, PTS_TYPES, isClosed, ptsOf } from './common.js';
 import { isHidden, isLocked } from './groups.js';
 import { renderSceneList } from './scene-list.js';
 import { refreshInspectorValues, renderInspector } from './inspector.js';
 import {
-  annoRoot, canvas, hGeo, hMat, hMatActive, hMatFirst, hMatMid, handlesGroup, objectsRoot, persp, selBox,
+  annoRoot, canvas, hGeo, hMat, hMatActive, hMatBank, hMatFirst, hMatMid, handlesGroup, objectsRoot, persp, selBox,
   selBox3, tc, top, vis,
 } from './scene.js';
 import { findEnt, markLabels, noteAnchor, repaintOverlay } from './world.js';
@@ -110,6 +111,24 @@ export function updateHandles() {
   const pts = ptsOf(f.type, f.e);
   pts.forEach((p, i) => add(p, app.activeVertex?.index === i ? hMatActive : hMat, { index: i }));
   segmentsOf(pts, isClosed(f.type, f.e)).forEach(([a, b], i) => add([(a[0] + b[0]) / 2, (a[1] + b[1]) / 2], hMatMid, { insert: i + 1, mid: true }));
+  // река: у каждой вершины две ручки на берегах — тянуть, чтобы сделать реку шире или уже в этом месте
+  if (f.type === 'path' && f.e.kind === 'river' && pts.length >= 2) {
+    const ws = widthsOf(f.e);
+    pts.forEach((p, i) => {
+      const [nx, nz] = bankNormal(f.e, i);
+      for (const side of [1, -1]) add([p[0] + nx * side * ws[i] / 2, p[1] + nz * side * ws[i] / 2], hMatBank, { bank: i });
+    });
+  }
+}
+
+/** Единичная нормаль к оси пути в вершине i (влево по течению). */
+export function bankNormal(e, i) {
+  const pts = e.points, n = pts.length, closed = e.closed && n > 2;
+  const a = pts[i > 0 ? i - 1 : closed ? n - 1 : 0], b = pts[i < n - 1 ? i + 1 : closed ? 0 : n - 1];
+  let dx = b[0] - a[0], dz = b[1] - a[1];
+  const l = Math.hypot(dx, dz) || 1;
+  dx /= l; dz /= l;
+  return [-dz, dx];
 }
 
 export function pickHandle() {
@@ -153,7 +172,7 @@ export function pickAny() {
   const p = [app.hit.x, app.hit.z];
   let best = null, bd = pxToMeters(10);
   const ok = (e) => !isHidden(e.id) && !isLocked(e.id);
-  for (const e of app.world.paths.filter(ok)) { const d = distToPolyline(p, e.points, e.closed) - (e.width || 0) / 2; if (d < bd) { bd = d; best = e.id; } }
+  for (const e of app.world.paths.filter(ok)) { const d = e.width > 0 ? bandDist(e, p[0], p[1]) : distToPolyline(p, e.points, e.closed); if (d < bd) { bd = d; best = e.id; } }
   for (const e of app.world.walls.filter(ok)) { const d = distToPolyline(p, e.points, e.closed) - e.thickness / 2; if (d < bd) { bd = d; best = e.id; } }
   for (const e of (app.world.contours ?? []).filter(ok)) { const d = distToPolyline(p, e.points, true); if (d < bd) { bd = d; best = e.id; } }
   if (best) return best;

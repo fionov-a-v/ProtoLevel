@@ -106,9 +106,16 @@ WebGL: `bash tests/mk_smoke.sh`.
   extended: select it and click the **＋** icon at either end, or start drawing the same kind from its end.
 - **Scatter (L):** a brush that plants forests, bushes and rocks by the thousand. Set the density, the height range in meters
   for each kind (say, trees 6–12 m), and keep plants off roads, water and steep slopes. Shift erases.
+- **Rivers and tributaries:** a river's width can change from point to point. Drag the blue points on the banks, or
+  type the width of the selected point in the inspector, so the river spreads out into a pool or narrows into a channel.
+  If the river is carved, its bed is re-dug for the new width right away, and the water level stays the same.
+  Drag a river's end onto another river and it snaps to that river's axis: the river becomes a tributary. A tributary
+  follows the main river when you move it.
 - **Carving into the terrain:** the **Carve into terrain** button on a road levels the roadbed and limits the grade by
   surface (asphalt 8 %, gravel 12 %, dirt 15 %, trail 30 %), with smooth slopes on the sides. On a river it digs a
-  riverbed where the water never flows uphill. The inspector shows the road's current grade.
+  riverbed as wide as the river, where the water never flows uphill. A tributary meets the main river's water level and
+  does not fill in its bed. Carving the main river again re-carves its tributaries. The inspector shows the road's
+  current grade.
 - **Road surfaces:** asphalt, gravel, dirt, trail. Chosen while drawing or in the properties; sets the color and width.
 - **Extending the map:** start small (64 m). Move the camera to the edge, and “＋ 128 256 512 [custom] m” appears
   there: click a number, or type your own whole number of meters (up to 10 000) and press Enter. The N/S/W/E buttons
@@ -274,6 +281,7 @@ js/terrain.js     heightmap, brushes, raycast
 js/contours.js    contours: terrain from nested outlines, intermediates, isolines
 js/scatter.js     scatter: data, brush, instancing
 js/carve.js       carving roads and rivers into the terrain, grades
+js/rivers.js      rivers: width at each point, tributaries, water strip
 js/objects.js     blockout models of presets, transforms
 js/io.js          project, world.json, RAW
 js/history.js     undo/redo

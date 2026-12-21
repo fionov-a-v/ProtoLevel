@@ -3,6 +3,7 @@
 import * as THREE from 'three';
 import { PRESET_BY_ID, ensurePrefabPreset } from '../catalog.js';
 import { r2 } from '../geom.js';
+import { keepWidths } from '../rivers.js';
 import * as io from '../io.js';
 import { t as tr } from '../i18n.js';
 import { app, state } from './state.js';
@@ -60,7 +61,9 @@ export function deleteSelected() {
     const pts = ptsOf(f.type, f.e);
     if (pts.length <= minPts(f.type)) { toast(tr('Минимум {n} точки — удалите объект целиком кнопкой «Удалить»', { n: minPts(f.type) }), true); return; }
     history.record();
+    const old = pts.map((p) => [...p]);
     pts.splice(app.activeVertex.index, 1);
+    if (f.type === 'path') keepWidths(f.e, old);
     app.activeVertex = null;
     rebuildVis(app.selectedId);
     updateHandles();
@@ -129,6 +132,8 @@ function insertClones(items, { dx = 0, dz = 0, group } = {}) {
   }
   for (const [type, c] of made) {
     if (c.refs) c.refs = c.refs.map((r) => map.get(r) ?? r);
+    // приток копируется вместе с рекой — впадает в копию; без неё — отдельная река (копия сдвинута)
+    if (c.joins) { if (map.has(c.joins)) c.joins = map.get(c.joins); else delete c.joins; }
     // заметка без своего объекта в наборе отцепляется: иначе копия висела бы поверх оригинала
     if (type === 'note' && c.attachedTo) c.attachedTo = map.get(c.attachedTo) ?? null;
   }
@@ -250,6 +255,7 @@ export function renameEntity(f, raw, input) {
   // обновить ссылки на старый id
   for (const n of app.world.notes) if (n.attachedTo === old) n.attachedTo = id;
   for (const key of ['zones', 'paths']) for (const e of app.world[key]) e.refs = e.refs.map((r) => (r === old ? id : r));
+  for (const p of app.world.paths) if (p.joins === old) p.joins = id;
   buildVis(f.type, f.e);
   app.selectedId = id;
   select(id);

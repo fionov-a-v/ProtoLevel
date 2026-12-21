@@ -996,19 +996,21 @@ export class Terrain {
    * точек с каждой стороны; null — прямоугольник вне карты. Правку вернуть writeRegion.
    * Сетка — мировые кратные шага: opts.step или (по умолчанию) cell, но не крупнее самого мелкого квадрата в box —
    * так правка не теряет мелкие детали. Для чтения всей карты передавайте step явно (иначе мелкий участок
-   * сделает мелкой всю копию).
+   * сделает мелкой всю копию). opts.maxStep — шаг не крупнее этого (узкое русло ручья). С opts.exact — ещё exact:
+   * 1 там, где точка области — точка сетки рельефа (её высота хранится, а не интерполируется), иначе 0.
    * Поля: x0, z0 — мировые координаты первой точки; cell — шаг; w, h — число точек по x и z;
    * heights, splat — по строкам с юга, индекс iz * w + ix; с opts.base — base: высоты без горизонталей
    * (NaN — точка не под горизонталями) или null, если в области горизонтали рельеф не меняли.
    */
-  readRegion(box, { pad = 0, base = false, step } = {}) {
-    const st = step ?? STEP[levelForStep(Math.min(this.cell, this._finestStep(box)))];
+  readRegion(box, { pad = 0, base = false, step, maxStep = Infinity, exact = false } = {}) {
+    const st = step ?? STEP[levelForStep(Math.min(this.cell, this._finestStep(box), maxStep))];
     const kx0 = Math.max(Math.ceil(this.x0 / st), Math.floor(box.minX / st) - pad), kx1 = Math.min(Math.floor(this._x1 / st), Math.ceil(box.maxX / st) + pad);
     const kz0 = Math.max(Math.ceil(this.z0 / st), Math.floor(box.minZ / st) - pad), kz1 = Math.min(Math.floor(this._z1 / st), Math.ceil(box.maxZ / st) + pad);
     if (!(kx0 <= kx1 && kz0 <= kz1)) return null;
     const w = kx1 - kx0 + 1, h = kz1 - kz0 + 1, x0 = kx0 * st, z0 = kz0 * st;
     const r = { ix0: Math.round((x0 - this.x0) / st), iz0: Math.round((z0 - this.z0) / st), w, h, x0, z0, cell: st,
       heights: new Float32Array(w * h), splat: new Uint8Array(w * h) };
+    if (exact) r.exact = new Uint8Array(w * h);
     const anyB = this._sampleGrid(r, base);
     if (base && !anyB) r.base = null;
     return r;
@@ -1018,6 +1020,7 @@ export class Terrain {
   _sampleGrid(r, wantBase) {
     const { x0, z0, cell: st, w, h } = r, RH = r.heights, RS = r.splat;
     const RB = wantBase ? (r.base = new Float32Array(w * h).fill(NaN)) : null;
+    const RE = r.exact ?? null;
     let anyB = false;
     this._leavesIn({ minX: x0, minZ: z0, maxX: x0 + (w - 1) * st, maxZ: z0 + (h - 1) * st }, (lf) => {
       const ls = STEP[lf.L], S = SIZE[lf.L];
@@ -1032,6 +1035,7 @@ export class Terrain {
           const fx = (x0 + i * st - lf.ox) / ls, ix = Math.min(Math.floor(fx), N - 1), tx = fx - ix, k = iz * P + ix, o = j * w + i;
           RH[o] = (H[k] * (1 - tx) + H[k + 1] * tx) * (1 - tz) + (H[k + P] * (1 - tx) + H[k + P + 1] * tx) * tz;
           RS[o] = Sp[rz + Math.round(fx)];
+          if (RE) RE[o] = fx % 1 === 0 && fz % 1 === 0 ? 1 : 0;
           if (Bv) RB[o] = bilNaN(Bv, k, tx, tz);
         }
       }

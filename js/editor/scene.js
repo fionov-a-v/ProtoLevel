@@ -107,3 +107,5 @@ export const hMat = new THREE.MeshBasicMaterial({ color: 0xffffff, depthTest: fa
 export const hMatActive = new THREE.MeshBasicMaterial({ color: 0xffd84a, depthTest: false });
 export const hMatMid = new THREE.MeshBasicMaterial({ color: 0x9fb4c8, depthTest: false, transparent: true, opacity: 0.75 });
 export const hMatFirst = new THREE.MeshBasicMaterial({ color: 0x3ccf6a, depthTest: false });
+/** Ручка ширины реки на берегу у вершины. */
+export const hMatBank = new THREE.MeshBasicMaterial({ color: 0x7fc4ff, depthTest: false });

@@ -109,6 +109,8 @@ Assets (TerrainData, layers, materials, meshes) are created in `Assets/ProtoLeve
 - Roads are painted on the terrain with a separate layer per surface: `road_asphalt`, `road_gravel`,
   `road_dirt`, `road_trail`. Rivers are painted with the `water` layer and also get a water strip mesh.
   If a river was carved into the terrain in the editor, the water surface is flat and sits inside the riverbed.
+  A river whose width changes from point to point gets a strip of that width (`ProtoLevelPath.widths`). A tributary's
+  strip stops at the main river's bank (`ProtoLevelPath.joins` names the main river).
 
 ### Scatter: forest, bushes, rocks
 

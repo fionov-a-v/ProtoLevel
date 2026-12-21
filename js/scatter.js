@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { PRESETS, PRESET_BY_ID } from './catalog.js';
 import { shapeParts } from './objects.js';
 import { distToPolyline } from './geom.js';
+import { bandDist } from './rivers.js';
 
 // Разброс кистью: тысячи деревьев/кустов/камней без отдельных id.
 // world.scatter = { [presetId]: [[x, z, rotY, scale], ...] } — y всегда берётся из рельефа.
@@ -102,7 +103,7 @@ export function scatterDab(world, cx, cz, opts, rnd = Math.random) {
     if (near.some(([nx, nz, nf]) => (nx - x) ** 2 + (nz - z) ** 2 < (fp + nf) ** 2 * 0.64)) continue;
     if (opts.avoidRoads) {
       if (ROAD_LAYERS.has(T.layerAt(x, z))) continue;
-      if (roads.some((p) => distToPolyline([x, z], p.points, p.closed) < (p.width || 2) / 2 + fp)) continue;
+      if (roads.some((p) => (p.width > 0 ? bandDist(p, x, z) : distToPolyline([x, z], p.points, p.closed) - 1) < fp)) continue;
     }
     if (opts.maxSlope && slopeDeg(T, x, z) > opts.maxSlope) continue;
     (sc[id] ??= []).push([r2(x), r2(z), Math.round(rnd() * 360), r2(s)]);

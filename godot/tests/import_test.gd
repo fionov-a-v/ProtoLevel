@@ -92,12 +92,29 @@ func _check_world(name: String) -> void:
 
 	_check_terrain(name, root, imp)
 	_check_meshes(name, root)
+	_check_river_strips(name, root, e.get("riverStrips", {}))
 
 	if name == "sample":
 		sample = root
 		sample_imp = imp
 	else:
 		root.free()
+
+
+## Реки разной ширины и притоки: полоса воды по X и Z — как в редакторе (ширина по точкам, обрезка у берега главной реки).
+func _check_river_strips(name: String, root: Node3D, rs: Dictionary) -> void:
+	for id in rs:
+		var node: Node = root.call("find_entity", id)
+		if node == null or node.get_node_or_null("Strip") == null:
+			_fail("%s: no strip for river %s" % [name, id])
+			continue
+		var strip: MeshInstance3D = node.get_node_or_null("Strip")
+		var box := strip.mesh.get_aabb()
+		var want: Array = rs[id]
+		_near("%s strip %s min x" % [name, id], box.position.x, float(want[0]), 0.02)
+		_near("%s strip %s min z" % [name, id], box.position.z, float(want[1]), 0.02)
+		_near("%s strip %s max x" % [name, id], box.end.x, float(want[2]), 0.02)
+		_near("%s strip %s max z" % [name, id], box.end.z, float(want[3]), 0.02)
 
 
 ## Коллизия рельефа: значения HeightMapShape3D в углах и узлах совпадают с картой высот.

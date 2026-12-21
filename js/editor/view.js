@@ -247,7 +247,7 @@ function frame() {
   // ручки — постоянного экранного размера
   for (const h of handlesGroup.children) {
     const s = app.topView ? top.scale * 0.012 : app.camera.position.distanceTo(h.position) * 0.011;
-    h.scale.setScalar(Math.max(0.12, s) * (h.userData.mid ? 0.7 : 1));
+    h.scale.setScalar(Math.max(0.12, s) * (h.userData.mid || h.userData.bank !== undefined ? 0.7 : 1));
   }
   updateCompass();
   updateEdgeButtons();

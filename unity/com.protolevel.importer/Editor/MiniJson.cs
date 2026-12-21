@@ -181,6 +181,16 @@ namespace ProtoLevel.Importer
             return r.ToArray();
         }
 
+        /// <summary>Ширина реки в каждой из count точек (key = "widths"); пусто, если чисел не столько, сколько точек.</summary>
+        public static float[] Widths(this Dictionary<string, object> d, string key, int count)
+        {
+            var l = d.Arr(key);
+            if (count == 0 || l.Count != count) return new float[0];
+            var r = new float[count];
+            for (int i = 0; i < count; i++) r[i] = Math.Max(0.5f, AsFloat(l[i], 0.5f));
+            return r;
+        }
+
         /// <summary>[[x, z], ...] → список точек (x, z).</summary>
         public static List<UnityEngine.Vector2> Points2(this Dictionary<string, object> d, string key)
         {

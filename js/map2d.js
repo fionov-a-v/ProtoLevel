@@ -1,5 +1,6 @@
 import { layersOf, PRESET_BY_ID, WALL_BY_ID, ZONE_BY_ID, PATH_BY_ID, SURFACE_BY_ID, pathColor } from './catalog.js';
 import { segmentsOf, labelPoint } from './geom.js';
+import { sampleBand, traceBand } from './rivers.js';
 import { t as tr } from './i18n.js';
 
 // Карта сверху (Canvas 2D, без WebGL): отмывка рельефа, изолинии, зоны, дороги, стены, пути,
@@ -274,10 +275,18 @@ export function drawEntities(ctx, world, { X, Y, k, fs = 12, labels = true, hidd
   for (const p of paths) {
     const kd = PATH_BY_ID[p.kind];
     if (!kd?.width || p.points.length < 2) continue;
-    trace(p.points, p.closed);
-    ctx.strokeStyle = pathColor(p); ctx.globalAlpha = 0.92;
-    ctx.lineWidth = Math.max(2, (p.width || kd.width) * k);
-    ctx.stroke();
+    ctx.globalAlpha = 0.92;
+    if (p.widths) {
+      // река разной ширины: полоса, а не линия одной толщины
+      traceBand(ctx, sampleBand(p.points, p.widths, p.closed, Math.max(0.5, 2 / k)), ([x, z]) => [X(x), Y(z)], k, 2);
+      ctx.fillStyle = pathColor(p);
+      ctx.fill();
+    } else {
+      trace(p.points, p.closed);
+      ctx.strokeStyle = pathColor(p);
+      ctx.lineWidth = Math.max(2, (p.width || kd.width) * k);
+      ctx.stroke();
+    }
     ctx.globalAlpha = 1;
   }
 

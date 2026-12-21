@@ -6,7 +6,8 @@
 import { KINDS, PATH_BY_ID, PATH_KINDS, PRESET_BY_ID, PRESETS, ROAD_SURFACES, SURFACE_BY_ID, WALL_BY_ID, WALL_TYPES, ZONE_BY_ID, ZONE_KINDS } from '../catalog.js';
 import { buildWorldJson, normalizeNote, normalizeObject, normalizePath, normalizeWall, normalizeZone } from '../io.js';
 import { SIDES, TRANSITIONS, TRANSITION_BY_ID, normalizeContour } from '../contours.js';
-import { carvePath, maxGrade } from '../carve.js';
+import { carvePath, maxGrade, recarveWidths } from '../carve.js';
+import { MIN_RIVER_WIDTH, canJoin, keepWidths, riverById, scaleWidths, syncJoins, tributariesOf, widthsOf } from '../rivers.js';
 import { SCATTER_IDS, SCATTER_PRESETS, defaultHeightRange, scatterDab } from '../scatter.js';
 import { buildBrief } from '../brief.js';
 import { centroid, pointInPolygon, polygonArea, polylineLength, r2 } from '../geom.js';
@@ -99,6 +100,22 @@ function points(world, v, name, min) {
   if (out.length < min) throw new OpError(`"${name}" needs at least ${min} points, got ${out.length}.`);
   return out;
 }
+/** Ширина реки в каждой из n точек. */
+function widthList(v, n, name) {
+  if (!Array.isArray(v) || v.length !== n) throw new OpError(`"${name}" must be an array of ${n} numbers: the river width at each point.`);
+  return v.map((w, i) => {
+    const x = num(w, `${name}[${i}]`);
+    if (x < MIN_RIVER_WIDTH) throw new OpError(`"${name}[${i}]": a river is at least ${MIN_RIVER_WIDTH} m wide.`);
+    return x;
+  });
+}
+/** Река, в которую впадает river: есть, другая, без петли по течению. */
+function mainRiver(world, river, id, at) {
+  const m = riverById(world, String(id));
+  if (!m) throw new OpError(`${at}: no river "${id}".`);
+  if (!canJoin(world, river, m)) throw new OpError(`${at}: ${river.id || 'this river'} cannot flow into ${m.id} (it is closed, the same river, or ${m.id} already flows into it).`);
+  return m.id;
+}
 /** Группа по id или названию (без учёта регистра); null — без группы. */
 function resolveGroup(world, g) {
   if (g === undefined) return undefined;
@@ -154,6 +171,7 @@ function detailOf(world, { type, e }) {
   if (type === 'zone') out.area = Math.round(polygonArea(e.polygon));
   if (type === 'contour') out.area = Math.round(polygonArea(e.points));
   if (type === 'path' && e.kind === 'road' && e.points.length >= 2) out.maxGrade = r2(maxGrade(world.terrain, e.points, e.closed));
+  if (type === 'path' && e.kind === 'river') { const t = tributariesOf(world, e.id).map((p) => p.id); if (t.length) out.tributaries = t; }
   if (type === 'object') out.groundHeight = ground(world, e.pos[0], e.pos[2]);
   return out;
 }
@@ -375,15 +393,22 @@ const OPS = {
     if (!k) throw new OpError(`Unknown path kind "${a.kind}". Kinds: ${PATH_KINDS.map((x) => x.id).join(', ')}.`);
     if (a.surface !== undefined && k.id !== 'road') throw new OpError('"surface" is only for kind "road".');
     if (a.surface !== undefined && !SURFACE_BY_ID[a.surface]) throw new OpError(`Unknown road surface "${a.surface}". Surfaces: ${ROAD_SURFACES.map((s) => s.id).join(', ')}.`);
+    for (const f of ['widths', 'joins']) if (a[f] !== undefined && a[f] !== null && k.id !== 'river') throw new OpError(`"${f}" is only for kind "river".`);
+    const pts = points(world, a.points, 'points', 2);
     const e = normalizePath({
-      kind: k.id, name: a.name ?? '', surface: a.surface, points: points(world, a.points, 'points', 2), closed: !!a.closed,
+      kind: k.id, name: a.name ?? '', surface: a.surface, points: pts, closed: !!a.closed,
       width: a.width === undefined ? undefined : num(a.width, 'width'),
+      widths: a.widths == null ? undefined : widthList(a.widths, pts.length, 'widths'),
       refs: strList(a.refs, 'refs'), tags: strList(a.tags, 'tags'), note: a.note ?? '', group: resolveGroup(world, a.group) ?? undefined,
     });
     e.id = assignId(world, 'path', e, a.id);
+    if (a.joins != null) e.joins = mainRiver(world, e, a.joins, 'joins');
     world.paths.push(e);
     ch.created.push(e.id);
+    syncJoins(world); // устье — на ось главной реки
     const out = { created: e.id, length: r2(polylineLength(e.points, e.closed)), width: e.width };
+    if (e.widths) out.widths = e.widths;
+    if (e.joins) Object.assign(out, { joins: e.joins, mouth: e.points[e.points.length - 1] });
     if (a.carve) Object.assign(out, carve(world, e, ch));
     else if (k.id === 'road') out.maxGrade = r2(maxGrade(world.terrain, e.points, e.closed));
     return out;
@@ -431,15 +456,24 @@ const OPS = {
     const plan = a.updates.map((u, i) => {
       const f = findEntity(world, String(u?.id));
       if (!f) throw new OpError(`updates[${i}]: no entity "${u?.id}".`);
-      return { f, next: patched(world, f, u, `updates[${i}]`) };
+      // у врезанной реки сменили только ширину — русло перекапывается на прежнем уровне воды
+      const rewiden = f.type === 'path' && f.e.kind === 'river' && f.e.carved && u.kind === undefined &&
+        (u.width !== undefined || u.widths !== undefined) && !['points', 'closed', 'joins'].some((k) => u[k] !== undefined);
+      return { f, next: patched(world, f, u, `updates[${i}]`), old: rewiden ? widthsOf(f.e) : null };
     });
+    const recarved = [];
     for (const { f, next } of plan) {
       Object.keys(f.e).forEach((k) => delete f.e[k]);
       Object.assign(f.e, next); // тот же объект: ссылки редактора (выделение, визуал) остаются верными
       ch.updated.push(f.e.id);
       if (f.type === 'contour') ch.contours = true;
     }
-    return { updated: plan.map((p) => p.f.e.id) };
+    for (const { f, old } of plan) {
+      if (!old) continue;
+      if (recarveWidths(world.terrain, f.e, old, world).changed) ch.terrain = true;
+      recarved.push(f.e.id);
+    }
+    return { updated: plan.map((p) => p.f.e.id), ...(recarved.length ? { recarved } : {}) };
   },
 
   move_entities(world, a, ch) {
@@ -599,9 +633,13 @@ const OPS = {
 /** Врезать путь (дорога или река) в рельеф. */
 function carve(world, p, ch) {
   if (p.kind !== 'road' && p.kind !== 'river') throw new OpError(`Only roads and rivers can be carved; "${p.id}" is a ${p.kind}.`);
-  const r = carvePath(world.terrain, p);
-  if (r.changed) { p.carved = true; ch.terrain = true; }
-  return { carvedCells: r.changed, maxGrade: r2(r.grade) };
+  // у реки заново врезаются и её врезанные притоки (устья под новым руслом)
+  const r = carvePath(world.terrain, p, world);
+  if (r.changed) ch.terrain = true;
+  const out = { carvedCells: r.changed, maxGrade: r2(r.grade) };
+  const trib = p.kind === 'river' ? tributariesOf(world, p.id).filter((q) => q.carved).map((q) => q.id) : [];
+  if (trib.length) out.recarvedTributaries = trib;
+  return out;
 }
 
 /** Новая запись сущности после правки u (проверенная и нормализованная). */
@@ -610,7 +648,7 @@ function patched(world, { type, e }, u, at) {
     object: ['name', 'preset', 'x', 'y', 'z', 'rotY', 'size', 'tags', 'note', 'group'],
     wall: ['name', 'type', 'points', 'closed', 'height', 'thickness', 'tags', 'note', 'group'],
     zone: ['name', 'kind', 'polygon', 'refs', 'tags', 'note', 'group'],
-    path: ['name', 'kind', 'surface', 'points', 'closed', 'width', 'refs', 'tags', 'note', 'group'],
+    path: ['name', 'kind', 'surface', 'points', 'closed', 'width', 'widths', 'joins', 'refs', 'tags', 'note', 'group'],
     note: ['text', 'x', 'z', 'attachedTo', 'group'],
     contour: ['name', 'level', 'transition', 'width', 'side', 'points', 'group', 'note'],
   }[type];
@@ -681,10 +719,25 @@ function patched(world, { type, e }, u, at) {
       if (!SURFACE_BY_ID[u.surface]) throw new OpError(`${at}: unknown road surface "${u.surface}".`);
       n.surface = u.surface;
     }
-    if (u.points !== undefined) n.points = points(world, u.points, `${at}.points`, 2);
+    if (u.points !== undefined) {
+      const old = n.points;
+      n.points = points(world, u.points, `${at}.points`, 2);
+      if (u.widths === undefined) keepWidths(n, old); // у новых точек — ширина реки в этом месте
+    }
     if (u.closed !== undefined) n.closed = !!u.closed;
-    if (u.width !== undefined) n.width = num(u.width, `${at}.width`);
-    if (u.points !== undefined || u.closed !== undefined || u.width !== undefined || u.kind !== undefined) delete n.carved; // врезка была под старой линией
+    for (const f of ['widths', 'joins']) if (u[f] != null && n.kind !== 'river') throw new OpError(`${at}: "${f}" is only for rivers.`);
+    if (u.widths !== undefined) {
+      if (u.widths === null) delete n.widths; else n.widths = widthList(u.widths, n.points.length, `${at}.widths`);
+    }
+    if (u.width !== undefined) {
+      const w = num(u.width, `${at}.width`);
+      // у реки разной ширины — вся река в той же пропорции (если widths не заданы этой же правкой)
+      if (n.kind === 'river' && n.widths && u.widths === undefined) scaleWidths(n, w); else { n.width = w; if (u.widths === null) delete n.widths; }
+    }
+    if (u.joins !== undefined) {
+      if (u.joins === null || u.joins === '') delete n.joins; else n.joins = mainRiver(world, n, u.joins, `${at}.joins`);
+    }
+    if (['points', 'closed', 'width', 'widths', 'kind', 'joins'].some((f) => u[f] !== undefined)) delete n.carved; // врезка была под старой линией
     return normalizePath(n);
   }
   // горизонталь
@@ -730,6 +783,8 @@ export function runOp(world, name, args = {}, { syncTerrain } = {}) {
   const changes = newChanges();
   const before = TERRAIN_OPS.has(name) ? grounded(world) : null;
   const result = op(world, args, changes);
+  // притоки остаются на своих реках: главную сдвинули, удалили или сменили ей вид
+  if (WRITE_OPS.has(name)) for (const id of syncJoins(world)) if (!changes.updated.includes(id)) changes.updated.push(id);
   if (changes.contours) syncTerrain?.();
   if (before && (changes.terrain || (changes.contours && syncTerrain))) {
     const skip = new Set([...changes.updated, ...changes.removed]); // заданное явно не трогаем

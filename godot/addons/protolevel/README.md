@@ -112,6 +112,8 @@ Project Settings → **ProtoLevel → Import**. Turn on Advanced Settings if the
 - Scatter has no collision. Put trees that need it into the Scene Map, or turn the scatter off and use your own
   foliage tools.
 - Roads and rivers carved in ProtoLevel are already part of the heightmap.
+- A river whose width changes from point to point gets a strip of that width. A tributary's strip stops at the main
+  river's bank. The path's `protolevel` metadata keeps `widths` (width at each point) and `joins` (the main river's id).
 
 ## License
 

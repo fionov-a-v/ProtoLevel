@@ -3,19 +3,21 @@
 import * as THREE from 'three';
 import { BRUSHES } from '../catalog.js';
 import { r2 } from '../geom.js';
+import { MIN_RIVER_WIDTH, keepWidths, mouthAt, setWidthAt, widthsOf } from '../rivers.js';
 import { t as tr } from '../i18n.js';
 import { app, state } from './state.js';
 import { $, DEG, LAYERS, ptsOf, toast } from './common.js';
 import { redo, saveProject, undo } from './files.js';
 import { isHidden, isLocked } from './groups.js';
 import { renderSceneList } from './scene-list.js';
-import { refreshInspectorValues } from './inspector.js';
+import { recarveRiver, refreshInspectorValues, renderInspector } from './inspector.js';
 import {
   RING_N, brushRing, canvas, orbit, ringGeo, ruler, setWheelHandler, tc, top, viewport,
 } from './scene.js';
 import { findEnt, history, markDirty, noteAnchor, rebuildDraped, rebuildVis } from './world.js';
 import {
-  onTransformChange, pickAny, pickHandle, select, selectMany, selectedEnts, updateHandles, updateSelBox,
+  bankNormal, onTransformChange, pickAny, pickHandle, pxToMeters, select, selectMany, selectedEnts, updateHandles,
+  updateSelBox,
 } from './selection.js';
 import {
   copySelected, cutSelected, deleteSelected, dropToGround, duplicateSelected, focusSelected, pasteClipboard,
@@ -36,6 +38,7 @@ export let pointerInside = false;
 export let stroke = null;
 let panDrag = null;
 let vdrag = null;
+let wdrag = null; // ручка ширины реки на берегу
 let bodyDrag = null; // перетаскивание стены/зоны/пути/заметки целиком
 export let scatterStroke = null; // мазок кисти разброса
 let boxSel = null;        // рамка выбора (Shift+перетаскивание): { x0, y0, x1, y1 } в координатах окна
@@ -158,10 +161,28 @@ canvas.addEventListener('pointermove', (e) => {
       scatterAt(app.hit.x, app.hit.z);
     }
   }
+  if (wdrag && app.hit) {
+    const f = findEnt(app.selectedId);
+    if (f) {
+      // ширина — вдвое больше расстояния от курсора до оси поперёк реки
+      const p = f.e.points[wdrag.index], [nx, nz] = bankNormal(f.e, wdrag.index);
+      const w = 2 * Math.abs((app.hit.x - p[0]) * nx + (app.hit.z - p[1]) * nz);
+      setWidthAt(f.e, wdrag.index, Math.max(MIN_RIVER_WIDTH, state.snap ? Math.round(w * 2) / 2 : r2(w)));
+      delete f.e.carved; // русло было под прежней шириной
+      rebuildVis(app.selectedId);
+      updateHandles();
+      refreshInspectorValues();
+    }
+  }
   if (vdrag && app.hit) {
     const f = findEnt(app.selectedId);
     if (f) {
-      const { x, z } = snapXZ(app.hit.x, app.hit.z);
+      let { x, z } = snapXZ(app.hit.x, app.hit.z);
+      if (f.type === 'path' && f.e.kind === 'river' && !f.e.closed && vdrag.index === f.e.points.length - 1) {
+        // конец реки на другой реке — устье: прилипает к её оси, река становится притоком
+        const m = mouthAt(app.world, f.e, app.hit.x, app.hit.z, pxToMeters(8));
+        if (m) { ({ x, z } = m); f.e.joins = m.target.id; } else delete f.e.joins;
+      }
       ptsOf(f.type, f.e)[vdrag.index] = [r2(x), r2(z)];
       delete f.e.carved; // путь сдвинут — старая врезка уже не под ним
       rebuildVis(app.selectedId);
@@ -261,15 +282,25 @@ canvas.addEventListener('pointerdown', (e) => {
     const f = findEnt(app.selectedId);
     const pts = ptsOf(f.type, f.e);
     history.record();
+    if (h.bank !== undefined) {
+      app.activeVertex = { id: app.selectedId, index: h.bank };
+      wdrag = { index: h.bank, old: widthsOf(f.e), carved: !!f.e.carved }; // ширина, под которую вырыто русло
+      canvas.setPointerCapture(e.pointerId);
+      updateHandles();
+      refreshInspectorValues();
+      return;
+    }
     let index = h.index;
     if (h.mid) {
       const { x, z } = snapXZ(app.hit.x, app.hit.z);
+      const old = pts.map((p) => [...p]);
       pts.splice(h.insert, 0, [r2(x), r2(z)]);
+      if (f.type === 'path') keepWidths(f.e, old); // у новой точки — ширина реки в этом месте
       index = h.insert;
       rebuildVis(app.selectedId);
     }
     app.activeVertex = { id: app.selectedId, index };
-    vdrag = { index };
+    vdrag = { index, joins: f.e.joins };
     canvas.setPointerCapture(e.pointerId);
     updateHandles();
     refreshInspectorValues();
@@ -306,7 +337,25 @@ window.addEventListener('pointerup', () => {
     markDirty();
     renderScatterCounts();
   }
-  if (vdrag) { vdrag = null; markDirty(); }
+  if (wdrag) {
+    // у врезанной реки русло — под новую ширину на прежнем уровне воды
+    const f = findEnt(app.selectedId);
+    if (wdrag.carved && f?.type === 'path') {
+      if (String(widthsOf(f.e)) === String(wdrag.old)) f.e.carved = true; else recarveRiver(f.e, wdrag.old);
+    }
+    wdrag = null;
+    renderInspector();
+    markDirty();
+  }
+  if (vdrag) {
+    const f = findEnt(app.selectedId);
+    if (f?.type === 'path' && f.e.joins !== vdrag.joins) {
+      toast(f.e.joins ? tr('{id} впадает в {main}', { id: f.e.id, main: f.e.joins }) : tr('{id} больше не впадает в {main}', { id: f.e.id, main: vdrag.joins }));
+      renderInspector();
+    }
+    vdrag = null;
+    markDirty();
+  }
   if (bodyDrag) {
     if (!bodyDrag.moved) history.discard(); else { markDirty(); renderSceneList(); }
     bodyDrag = null;
@@ -443,7 +492,7 @@ window.addEventListener('keydown', (e) => {
     case 'Escape':
       if (state.tool === 'place') cancelPlacement();
       else if (state.tool !== 'select') setTool('select');
-      else if (app.activeVertex) { app.activeVertex = null; updateHandles(); }
+      else if (app.activeVertex) { app.activeVertex = null; updateHandles(); refreshInspectorValues(); }
       else select(null);
       break;
     default: return;

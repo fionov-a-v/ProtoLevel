@@ -130,6 +130,7 @@ in `refs`, `attachedTo` and in a conversation with an AI. Renaming an id in the 
   (for example, spawns inside a combat zone).
 - **Path** (`paths`): a polyline `points` on the ground, **direction = point order**. `width > 0` is a strip
   (road, river), `0` is a line. `closed: true` is a loop (a circular patrol). `refs` are who walks the path.
+  A river may have `widths` and `joins` (see “River width and tributaries”).
 - **Note** (`notes`): text `text` at point `pos` `[x, y, z]`. `attachedTo` is the id of the element the note refers
   to (or `null`).
 
@@ -192,7 +193,27 @@ The full list is in `scatter.json`:
 
 A `road` or `river` path may have `carved: true`. It means the terrain under it has already been leveled with the
 **Carve into terrain** button, and `terrain_height.raw` includes that. Under a road there is a flat roadbed with a
-limited grade; under a river, a riverbed `max(1, width / 4)` m deep. Moving the path afterwards clears the flag.
+limited grade; under a river, a riverbed `max(1, width / 4)` m deep, where `width` is the river's width at that spot.
+Moving the path afterwards clears the flag.
+
+The water surface of a carved river sits 0.2 m below the top of the bank: `max(1, w / 4) − 0.2` m above the riverbed,
+where `w` is the width at that spot. So the water level is the same at any width and never rises downstream. The water
+strip of a river that is not carved lies 0.15 m above the ground.
+
+### River width and tributaries
+
+```json
+{ "id": "river_02", "kind": "river", "points": [[192, 206], [130, 188], [82, 180]],
+  "width": 4, "widths": [2, 3.5, 4], "joins": "river_01", "carved": true }
+```
+
+- `widths` is the river width at each point in meters (as many numbers as points, at least 0.5). Between points the
+  width changes smoothly: `w = wa + (wb − wa) · t² · (3 − 2t)`, where `t` is the fraction of the segment from point `a`
+  to point `b`. For such a river `width` is the largest of `widths`. Without `widths` the width is `width` everywhere.
+- `joins` is the id of the river this one flows into (a tributary). The tributary's last point lies on that river's
+  axis. Importers cut the tributary's water strip at the main river's bank, so the two water surfaces do not overlap.
+  When carved, a tributary meets the main river's water level. Tributaries never form a loop, and a closed river has no
+  `joins`.
 
 ### Groups
 

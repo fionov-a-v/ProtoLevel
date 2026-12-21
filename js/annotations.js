@@ -5,6 +5,7 @@ import { LineGeometry } from 'three/addons/lines/LineGeometry.js';
 import { CSS2DObject } from 'three/addons/renderers/CSS2DRenderer.js';
 import { WALL_BY_ID, ZONE_BY_ID, PATH_BY_ID, pathColor } from './catalog.js';
 import { sampleAlong, segmentsOf, labelPoint } from './geom.js';
+import { sampleBand, traceBand } from './rivers.js';
 import { t } from './i18n.js';
 
 // Визуализация стен, зон, путей и заметок. Точки — мировые [x, z]; в Three: (x, y, -z).
@@ -238,9 +239,16 @@ export function paintOverlay(terrain, world, selected, hidden = null) {
   for (const p of world.paths.filter(shown)) {
     const kd = PATH_BY_ID[p.kind];
     if (!kd?.width || p.points.length < 2) continue;
+    ctx.globalAlpha = 0.92;
+    if (p.widths) {
+      // река разной ширины: полоса, а не линия одной толщины
+      traceBand(ctx, sampleBand(p.points, p.widths, p.closed, Math.max(0.5, 2 / k)), P, k, 1);
+      ctx.fillStyle = pathColor(p);
+      ctx.fill();
+      continue;
+    }
     trace(p.points, p.closed);
     ctx.strokeStyle = pathColor(p);
-    ctx.globalAlpha = 0.92;
     ctx.lineWidth = Math.max(1, (p.width || kd.width) * k);
     ctx.stroke();
   }

@@ -179,7 +179,7 @@ export const PATH_KINDS = [
   { id: 'patrol', label: 'Патруль',        color: '#e0483e', width: 0, arrows: true,  description: 'Маршрут патруля NPC/врагов (refs — кто патрулирует)' },
   { id: 'arrow',  label: 'Стрелка',        color: '#ffd84a', width: 0, arrows: true,  description: 'Указатель для дизайнера: направление, взгляд, связь' },
   { id: 'road',   label: 'Дорога',         color: '#7a6248', width: 4, arrows: false, description: 'Дорога шириной width м; покрытие — surface (asphalt, gravel, dirt, trail)' },
-  { id: 'river',  label: 'Река',           color: '#3f79b5', width: 6, arrows: true,  description: 'Река/ручей шириной width м, течёт по порядку точек' },
+  { id: 'river',  label: 'Река',           color: '#3f79b5', width: 6, arrows: true,  description: 'Река/ручей шириной width м, течёт по порядку точек; ширина может меняться от точки к точке, конец на другой реке — приток' },
 ];
 
 export const WALL_BY_ID = Object.fromEntries(WALL_TYPES.map((t) => [t.id, t]));
