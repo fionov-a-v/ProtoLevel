@@ -3,7 +3,7 @@ import { test, eq as same, deepEq, near, ok, throws } from './harness.js';
 import { Terrain } from '../../js/terrain.js';
 import { carvePath, recarveEdited, recarveRiver, riverLevelAt } from '../../js/carve.js';
 import {
-  bandDist, canJoin, clipAtMouth, keepWidths, mouthAt, nearestOnPath, remapWidths, riverBeds, riverDepth, sampleBand, scaleWidths,
+  bandDist, canJoin, clipAtMouth, keepWidths, mouthAt, nearestOnPath, remapWidths, carvedBeds, riverDepth, sampleBand, scaleWidths,
   setWidthAt, syncJoins, tidyWidths, waterLift, widthOn, widthsOf,
 } from '../../js/rivers.js';
 import { buildWorldJson, deserializeProject, emptyWorld, layersFromWorldJson, normalizePath, serializeProject } from '../../js/io.js';
@@ -200,11 +200,11 @@ test('реки: вершину врезанной реки сдвинули — 
     carvePath(t, r);
     const L = riverLevelAt(t, r, 101.2, 100.4);
     const far = [[100.1, 180], [99.8, 20]].map(([x, z]) => t.heightAt(x, z));
-    const beds = riverBeds(w);
+    const beds = carvedBeds(w);
     delete r.carved; // отметку сняли, а линия та же (сменили перепады высот) — не перекапывать
-    eq(recarveEdited(t, w, beds), []);
+    eq(recarveEdited(t, w, beds), { rivers: [], roads: [] });
     r.points[2] = [101.2 + shift, 100.4]; // так делает любая правка линии
-    eq(recarveEdited(t, w, beds), ['r'], `сдвиг ${shift}: перекопана`);
+    eq(recarveEdited(t, w, beds), { rivers: ['r'], roads: [] }, `сдвиг ${shift}: перекопана`);
     eq(r.carved, true);
     const L1 = riverLevelAt(t, r, 101.2 + shift, 100.4);
     if (shift === 2) near(L1, L, 0.02, 'новое русло по старому — вода на прежнем уровне');
@@ -352,13 +352,29 @@ test('реки: повторная врезка реки шаблона не м�
   recarveRiver(T, rv, { points: rv.points.map((q) => [...q]), widths: old, closed: false }, w);
   at.forEach(([x, z], i) => near(riverLevelAt(T, rv, x, z, w), lv[i], 0.01, `уровень у (${x}, ${z})`));
   // новую вершину оттянули на 10 м вбок, на старый откос: ниже по течению вода не опускается
-  const beds = riverBeds(w);
+  const beds = carvedBeds(w);
   rv.points.splice(4, 0, [70, 120]);
   rv.widths.splice(4, 0, 9);
   delete rv.carved;
-  eq(recarveEdited(T, w, beds), ['river_01']);
+  eq(recarveEdited(T, w, beds).rivers, ['river_01']);
   near(riverLevelAt(T, rv, 70, 120, w), lv[3], 0.01, 'у новой вершины');
   at.slice(3).forEach(([x, z], i) => near(riverLevelAt(T, rv, x, z, w), lv[3 + i], 0.01, `уровень у (${x}, ${z}) после сдвига`));
   near(T.heightAt(80, 120), lv[3], 0.02, 'старое русло засыпано до воды');
   eq(carvePath(T, rv, w).changed, 0);
+});
+
+test('реки: яма, вырытая кистью в русле, при перекопке не опускает воду ниже по течению', () => {
+  const t = new Terrain({ sizeX: 200, sizeZ: 200, cell: 1, maxHeight: 60, baseHeight: 10 });
+  shapeTerrain(t, (x, z) => 20 + z * 0.03 + Math.abs(x - 100) * 0.04);
+  const r = river({ id: 'r', points: [[100.3, 190.2], [99.7, 100.1], [100.2, 10.4]], width: 8 });
+  carvePath(t, r);
+  const at = [[100, 150], [100, 100], [100, 80], [100, 40]], lv = at.map(([x, z]) => riverLevelAt(t, r, x, z));
+  const bed = t.heightAt(100, 120), L = riverLevelAt(t, r, 100, 120);
+  for (let i = 0; i < 4; i++) t.applyBrush('lower', 100, 120, 4, 1, 0.05);
+  t.endStroke();
+  ok(t.heightAt(100, 120) < bed - 1.5, 'яма в русле');
+  carvePath(t, r); // повторная врезка: русло то же
+  at.forEach(([x, z], i) => near(riverLevelAt(t, r, x, z), lv[i], 0.01, `уровень у (${x}, ${z}) — выше и ниже ямы прежний`));
+  near(riverLevelAt(t, r, 100, 120), L, 0.15, 'у ямы — почти прежний');
+  near(t.heightAt(100, 120), bed, 0.25, 'яма засыпана до дна русла');
 });

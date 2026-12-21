@@ -6,7 +6,7 @@ import { MAX_EXTEND } from '../terrain.js';
 import { applyTransform, buildObjectMesh } from '../objects.js';
 import { buildContour, buildNote, buildPath, buildWall, buildZone, disposeVisual, labelOf, paintOverlay } from '../annotations.js';
 import { centroid, r2 } from '../geom.js';
-import { riverBeds, syncJoins } from '../rivers.js';
+import { carvedBeds, syncJoins } from '../rivers.js';
 import { recarveEdited } from '../carve.js';
 import { History } from '../history.js';
 import * as io from '../io.js';
@@ -34,8 +34,8 @@ import { CONTOUR_COLOR, cview, resetContourCache, syncContours } from './contour
 // tUndo.open — последняя запись, чья заплатка ещё не посчитана: record() вызывают ДО правки, поэтому заплатку
 // считают при следующем обращении к истории, когда правка закончена.
 const tUndo = { base: null, open: null };
-// Линии врезанных рек на момент последнего history.record — до правки ({ snap: запись, beds }). После правки
-// (markDirty) реки, которые потеряли отметку carved (сдвинули точки, сменили ширину), перекапываются под новую
+// Линии врезанных дорог и рек на момент последнего history.record — до правки ({ snap: запись, beds }). После
+// правки (markDirty) те, что потеряли отметку carved (сдвинули точки, сменили ширину), врезаются под новую
 // линию в том же шаге отмены.
 let bedsBefore = null;
 
@@ -60,15 +60,16 @@ export const history = new History(
       layers: JSON.stringify({ ...Object.fromEntries(io.LAYER_KEYS.map((k) => [k, app.world[k]])), contours: app.world.contours ?? [], scatter: app.world.scatter ?? {}, groups: app.world.groups ?? [] }),
     };
     tUndo.open = snap;
-    bedsBefore = { snap, beds: riverBeds(app.world) };
+    bedsBefore = { snap, beds: carvedBeds(app.world) };
     return snap;
   },
   (snap, cur) => {
-    bedsBefore = null; // отмена и повтор возвращают и реки, и рельеф — перекапывать нечего
+    bedsBefore = null; // отмена и повтор возвращают и пути, и рельеф — перекапывать нечего
     const T = app.world.terrain, st = snap.settings;
     // потолок и свои слои — до заплатки: от слоёв зависят цвета вершин
     const layersChanged = JSON.stringify(st.customLayers ?? []) !== JSON.stringify(T.customLayers);
     T.maxHeight = st.maxHeight ?? T.maxHeight;
+    T.baseHeight = st.baseHeight ?? T.baseHeight;
     if (layersChanged) { T.customLayers = structuredClone(st.customLayers ?? []); T._colorsFromLayers(); }
     const r = snap.terrain ? T.applyPatch(snap.terrain) : null;
     if (cur) cur.terrain = r?.inverse ?? null; // обратная заплатка — для повтора
@@ -87,7 +88,7 @@ export const history = new History(
 export let saveTimer = null;
 export function markDirty() {
   syncRivers();
-  recarveRivers();
+  recarvePaths();
   syncContours(); // горизонтали поменялись — рельеф под ними пересчитывается
   minimap.invalidate();
   clearTimeout(saveTimer);
@@ -100,17 +101,21 @@ export function syncRivers() {
   if (ids.length) { updateHandles(); refreshInspectorValues(); }
   return ids;
 }
-/** Врезанные реки, у которых правка сняла отметку carved, — русло под новую линию (в том же шаге отмены). */
-function recarveRivers() {
+/** Врезанные дороги и реки, у которых правка сняла отметку carved, — врезка под новую линию (в том же шаге отмены). */
+function recarvePaths() {
   const b = bedsBefore;
   bedsBefore = null;
   // запись могли отбросить (history.discard — правки не было): её линии уже не «до правки»
   if (!b?.beds.size || history.undoStack.at(-1) !== b.snap) return;
-  const ids = recarveEdited(app.world.terrain, app.world, b.beds);
-  if (!ids.length) return;
+  const { rivers, roads } = recarveEdited(app.world.terrain, app.world, b.beds);
+  if (!rivers.length && !roads.length) return;
   rebuildDraped();
-  if (ids.includes(app.selectedId)) renderInspector();
-  toast(tr('Русло перекопано под изменённую реку: {ids}. Ctrl+Z — отменить.', { ids: ids.join(', ') }), false, true);
+  if ([...rivers, ...roads].includes(app.selectedId)) renderInspector();
+  const msg = [
+    rivers.length ? tr('Русло перекопано под изменённую реку: {ids}.', { ids: rivers.join(', ') }) : '',
+    roads.length ? tr('Дорога врезана по новой линии, прежняя выемка сглажена: {ids}.', { ids: roads.join(', ') }) : '',
+  ].filter(Boolean).join(' ');
+  toast(`${msg} ${tr('Ctrl+Z — отменить.')}`, false, true);
 }
 export function autosaveNow() {
   clearTimeout(saveTimer);
@@ -210,9 +215,10 @@ export function extendMap(dir, amount = state.extendStep) {
   }
   const T = app.world.terrain;
   const ns = dir === 'north' || dir === 'south';
+  const flat = state.extendKeep ? null : T.baseHeight;
   let next;
   try {
-    next = T.extended(dir, amount);
+    next = T.extended(dir, amount, { flat });
   } catch (e) {
     console.warn('extendMap failed', e);
     toast(tr('Не хватило памяти браузера на карту {sx}×{sz} м. Карта не изменилась.', { sx: T.sizeX + (ns ? 0 : amount), sz: T.sizeZ + (ns ? amount : 0) }), true);
@@ -224,7 +230,9 @@ export function extendMap(dir, amount = state.extendStep) {
   repaintOverlay();
   markDirty();
   const t = app.world.terrain;
-  toast(tr('Карта расширена на {n} м на {dir}: теперь {sx}×{sz} м', { n: amount, dir: tr(DIR_LABEL[dir]), sx: t.sizeX, sz: t.sizeZ }), false, true);
+  const msg = { n: amount, dir: tr(DIR_LABEL[dir]), sx: t.sizeX, sz: t.sizeZ, h: Math.round(t.baseHeight * 10) / 10 };
+  toast(flat === null ? tr('Карта расширена на {n} м на {dir}: теперь {sx}×{sz} м', msg)
+    : tr('Карта расширена на {n} м на {dir}: теперь {sx}×{sz} м. Новая полоса — ровная земля на {h} м', msg), false, true);
   return true;
 }
 

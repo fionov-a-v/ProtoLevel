@@ -392,7 +392,6 @@ export default {
  " (норма до {lim}%)": " (limit {lim}%)",
  " · врезана": " · carved",
  "{n} м": "{n} m",
- "Продлить карту на {n} м на {dir} (рельеф края продолжится, объекты не сдвинутся)": "Extend the map by {n} m to the {dir} (the edge terrain continues, objects don't move)",
  "Своё число метров (1–{max}) на {dir}: введите и нажмите Enter": "Custom number of meters (1–{max}) to the {dir}: type it and press Enter",
  "Не удалось загрузить мир из автосохранения:": "Could not load the world from autosave:",
  "Не удалось загрузить мир:": "Could not load the world:",
@@ -883,7 +882,6 @@ export default {
  "притоки: {ids}": "tributaries: {ids}",
  " · впадает в {main}": " · flows into {main}",
  "Ручей": "Brook",
- "Русло перекопано под изменённую реку: {ids}. Ctrl+Z — отменить.": "Riverbed re-dug to fit the edited river: {ids}. Ctrl+Z to undo.",
  "Чем выбирать участок": "How to pick the area",
  "◯ Кистью": "◯ Brush",
  "▭ Рамкой": "▭ Box",
@@ -894,5 +892,16 @@ export default {
  "В рамке {w} × {d} м с шагом {step} м будет около {n} млн точек сетки рельефа: редактор займёт больше памяти и станет медленнее. Продолжить?": "A {w} × {d} m box with a {step} m step holds about {n} million terrain grid points: the editor will use more memory and run slower. Continue?",
  "В рамке сетка уже такая": "The grid in the box is already like that",
  "Сетка в рамке {w} × {d} м огрублена. Ctrl+Z — отменить.": "Grid in the {w} × {d} m box coarsened. Ctrl+Z to undo.",
- "В рамке {w} × {d} м закреплён шаг {step} м. Ctrl+Z — отменить.": "A {step} m step is pinned in the {w} × {d} m box. Ctrl+Z to undo."
+ "В рамке {w} × {d} м закреплён шаг {step} м. Ctrl+Z — отменить.": "A {step} m step is pinned in the {w} × {d} m box. Ctrl+Z to undo.",
+ "Кисть изменила рельеф под дорогой {ids} — она больше не врезана. «Врезать в рельеф» выровняет её снова.": "The brush changed the terrain under road {ids}, so it is no longer carved. “Carve into terrain” will level it again.",
+ "Продлить карту на {n} м на {dir} (объекты не сдвинутся)": "Extend the map by {n} m to the {dir} (objects don't move)",
+ "Продолжить рельеф края; снять — новая полоса ровная, на базовой высоте карты (панель «Мир»)": "Continue the edge terrain; untick for a flat new strip at the map's base height (World panel)",
+ "рельеф края": "edge terrain",
+ "Русло перекопано под изменённую реку: {ids}.": "Riverbed re-dug to fit the edited river: {ids}.",
+ "Дорога врезана по новой линии, прежняя выемка сглажена: {ids}.": "Road carved along its new line, the old cut smoothed away: {ids}.",
+ "Ctrl+Z — отменить.": "Ctrl+Z to undo.",
+ "Карта расширена на {n} м на {dir}: теперь {sx}×{sz} м. Новая полоса — ровная земля на {h} м": "Map extended by {n} m to the {dir}: now {sx}×{sz} m. The new strip is flat ground at {h} m",
+ "Новая полоса продолжает высоты края карты. Снять — ровная земля на базовой высоте с плавным переходом от края": "The new strip continues the heights of the map edge. Untick for flat ground at the base height with a smooth transition from the edge",
+ "Продолжить рельеф края": "Continue edge terrain",
+ "Ровная земля на высоте": "Flat ground at height"
 };

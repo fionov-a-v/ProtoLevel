@@ -1,6 +1,7 @@
-import { test, eq, near, ok } from './harness.js';
+import { test, eq, deepEq, near, ok } from './harness.js';
 import { DETAIL_TOL, MAX_EXTEND, Terrain, brushStep, parseExtendAmount } from '../../js/terrain.js';
-import { carvePath, maxGrade, gradeLimit, MAX_GRADE, riverDepth } from '../../js/carve.js';
+import { carvePath, maxGrade, gradeLimit, MAX_GRADE, recarveEdited, riverDepth, uncarveUnder } from '../../js/carve.js';
+import { carvedBeds } from '../../js/rivers.js';
 import { baseAt, grid, setPoint, shapeTerrain } from './fixtures.js';
 
 function slope(grade, { sizeX = 80, sizeZ = 20, base = 5 } = {}) {
@@ -278,6 +279,22 @@ test('terrain: карта растёт за 1024 м, шаг до 10000 м; ме�
   checkTree(x, 'восток'); checkMesh(x, 'восток');
 });
 
+test('terrain: расширение ровной землёй — от края плавный переход на 32 м, дальше базовая высота', () => {
+  const t = slope(0.1, { sizeX: 64, sizeZ: 16, base: 20 }); // у восточного края 26,4 м
+  eq(t.baseHeight, 20);
+  const e = t.extended('east', 100, { flat: 8 });
+  eq(e.baseHeight, 20, 'базовая высота карты та же');
+  near(e.heightAt(64, 8), t.heightAt(64, 8), 1e-6, 'край на месте');
+  const edge = t.heightAt(64, 8), ramp = (x) => { const s = (x - 64) / 32; return edge + (8 - edge) * s * s * (3 - 2 * s); };
+  for (const x of [68, 80, 88]) near(e.heightAt(x, 8), ramp(x), 0.05, `переход у x=${x}`);
+  for (const x of [96, 120, 164]) near(e.heightAt(x, 8), 8, DETAIL_TOL + 1e-6, `ровно у x=${x}`);
+  near(e.heightAt(30, 8), t.heightAt(30, 8), 1e-6, 'старая часть не тронута');
+  // короткая полоса — переход на всю её ширину
+  const s = t.extended('north', 8, { flat: 8 });
+  near(s.heightAt(32, 24), 8, DETAIL_TOL + 1e-6, 'у нового края — уже базовая высота');
+  checkTree(e, 'ровно на восток'); checkMesh(e, 'ровно на восток');
+});
+
 test('terrain: отмена — заплатка из изменённых плиток, меняется местами с рельефом', () => {
   const t = slope(0.1, { sizeX: 640, sizeZ: 640 });
   const before = t.undoCopy();
@@ -424,4 +441,58 @@ test('carve: русло реки не поднимается по течению
     ok(h <= prev + 0.05, `дно поднялось у x=${x}: ${h} > ${prev}`);
     prev = h;
   }
+});
+
+test('carve: дорога через участок мелкой сетки — мелкая сетка только там, её детали на откосах целы', () => {
+  const t = flat({ sizeX: 256, sizeZ: 128 });
+  shapeTerrain(t, (x) => 5 + 3 * Math.sin(x / 15)); // уклон до 20 % — полотно выполаживается по всей длине
+  t.detailZone({ minX: 100, minZ: 40, maxX: 132, maxZ: 88 }, { detail: 0.5 });
+  // мелкая рябь в зоне: через точку 0,5 м — на 0,3 м выше
+  const z0 = t.readRegion({ minX: 100, minZ: 40, maxX: 132, maxZ: 88 }, { step: 0.5 });
+  for (let iz = 0; iz < z0.h; iz++) for (let ix = 0; ix < z0.w; ix++) if ((ix + iz) % 2) z0.heights[iz * z0.w + ix] += 0.3;
+  t.writeRegion(z0);
+  const ripple = (x, z) => t.heightAt(x + 0.5, z) - (t.heightAt(x, z) + t.heightAt(x + 1, z)) / 2;
+  const far = ripple(116, 80);
+  ok(far > 0.25, `рябь задана: ${far}`);
+  const edge = ripple(116, 68.5); // откос у внешнего края (полоса 4 м, откос 3 м)
+  const road = { kind: 'road', surface: 'dirt', width: 4, points: [[10, 64], [246, 64]] };
+  ok(carvePath(t, road).changed > 100, 'полотно выровнено');
+  deepEq([30, 60, 200, 240].map((x) => t.stepAt(x, 64)), [1, 1, 1, 1], 'вдоль дороги вне зоны — шаг рельефа, не 0,5 м');
+  eq(t.stepAt(116, 64), 0.5, 'в зоне — её шаг');
+  near(ripple(116, 80), far, 1e-6, 'за откосом рябь не тронута');
+  ok(Math.abs(ripple(116, 68.5)) > 0.7 * Math.abs(edge), `на откосе рябь почти цела: ${ripple(116, 68.5)} из ${edge}`);
+  near(ripple(116, 64), 0, 0.005, 'на полотне ряби нет');
+  checkTree(t, 'дорога через зону');
+});
+
+test('carve: сдвинутая врезанная дорога — врезка по новой линии, прежняя выемка снова склон', () => {
+  const ground = (x, z) => 10 + 0.2 * z; // склон поперёк дороги, 20 %
+  const t = flat({ sizeX: 120, sizeZ: 100 });
+  shapeTerrain(t, ground);
+  const road = { id: 'r', kind: 'road', surface: 'dirt', width: 6, points: [[10, 40], [110, 40]] };
+  const w = { paths: [road] };
+  carvePath(t, road, w);
+  eq(road.carved, true);
+  near(t.heightAt(60, 43), ground(60, 40), 0.02, 'выемка: верхний край полотна на уровне оси');
+  const beds = carvedBeds(w);
+  deepEq(recarveEdited(t, w, beds), { rivers: [], roads: [] }, 'линия та же — не трогать');
+  road.points = [[10, 55], [110, 55]];
+  delete road.carved; // так делает сдвиг
+  deepEq(recarveEdited(t, w, beds), { rivers: [], roads: ['r'] });
+  eq(road.carved, true);
+  for (const z of [35, 37, 40, 43, 45]) near(t.heightAt(60, z), ground(60, z), 0.02, `прежняя выемка — снова склон, z=${z}`);
+  near(t.heightAt(60, 52.5), ground(60, 55), 0.05, 'новое полотно ровное поперёк');
+  near(t.heightAt(60, 57.5), ground(60, 55), 0.05, 'новое полотно ровное поперёк');
+  near(t.heightAt(60, 80), ground(60, 80), 1e-4, 'дальше не тронуто');
+});
+
+test('carve: кисть по врезанной дороге снимает отметку, у реки её нет причин снимать', () => {
+  const road = { id: 'r', kind: 'road', width: 6, points: [[0, 0], [100, 0]], carved: true };
+  const river = { id: 'v', kind: 'river', width: 8, points: [[50, -50], [50, 50]], carved: true };
+  const w = { paths: [road, river] };
+  deepEq(uncarveUnder(w, [[20, 30, 5]]), [], 'кисть в стороне');
+  eq(road.carved, true);
+  deepEq(uncarveUnder(w, [[20, 30, 5], [20, 7, 5]]), ['r'], 'кисть задела полотно');
+  eq(road.carved, undefined);
+  eq(river.carved, true, 'река остаётся врезанной');
 });

@@ -171,7 +171,7 @@ export const TOOLS = [
   },
   {
     name: 'update_entities',
-    description: 'Change fields of existing entities. Objects: name, preset, x, y, z, rotY, size, tags, note, group (moving without y keeps the height above ground). Walls: name, type, points, closed, height, thickness. Zones: name, kind, polygon, refs. Paths: name, kind, surface, points, closed, width, refs; rivers also widths (a width per point, null = one width) and joins (river id it flows into, null = none); width on a river with widths scales the whole river; changing the points or width of a carved river re-digs its bed under the new line: the water keeps its level where the new bed follows the old one, and the old bed is filled in (result.recarvedRivers). Notes: text, x, z, attachedTo. Contours: level, transition, width, side, points. Everything: tags, note, group (null removes from the group). Ids cannot be changed. All-or-nothing.',
+    description: 'Change fields of existing entities. Objects: name, preset, x, y, z, rotY, size, tags, note, group (moving without y keeps the height above ground). Walls: name, type, points, closed, height, thickness. Zones: name, kind, polygon, refs. Paths: name, kind, surface, points, closed, width, refs; rivers also widths (a width per point, null = one width) and joins (river id it flows into, null = none); width on a river with widths scales the whole river; changing the points or width of a carved river re-digs its bed under the new line: the water keeps its level where the new bed follows the old one, and the old bed is filled in (result.recarvedRivers); changing the points or width of a carved road carves it again along the new line and smooths the old cut back into the ground (result.recarvedRoads). Notes: text, x, z, attachedTo. Contours: level, transition, width, side, points. Everything: tags, note, group (null removes from the group). Ids cannot be changed. All-or-nothing.',
     inputSchema: obj({
       updates: {
         type: 'array', minItems: 1, maxItems: 500,
@@ -182,7 +182,7 @@ export const TOOLS = [
   },
   {
     name: 'move_entities',
-    description: 'Move entities by an offset (dx east, dz north) in meters. Objects keep their height above ground; roads lose their carving, carved rivers are re-dug in the new place and the old bed is filled in (result.recarvedRivers). Tributaries stay on their river: their last point follows it.',
+    description: 'Move entities by an offset (dx east, dz north) in meters. Objects keep their height above ground; carved roads are carved again in the new place and the old cut is smoothed back into the ground (result.recarvedRoads); carved rivers are re-dug in the new place and the old bed is filled in (result.recarvedRivers). Tributaries stay on their river: their last point follows it.',
     inputSchema: obj({ ids: { type: 'array', items: { type: 'string' }, minItems: 1 }, dx: { type: 'number' }, dz: { type: 'number' } }, ['ids']),
     annotations: { title: 'Move entities', ...edit },
   },

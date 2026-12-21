@@ -23,10 +23,12 @@ test('io: проект сохраняется и открывается без �
 
 test('io: смещённый угол карты сохраняется', () => {
   const w = sampleWorld();
+  w.terrain.baseHeight = 7.5;
   w.terrain = w.terrain.extended('south', 16);
   const back = roundTrip(w);
   eq(back.terrain.z0, -16);
   eq(back.terrain.sizeZ, 64);
+  eq(back.terrain.baseHeight, 7.5, 'базовая высота — для ровного расширения');
 });
 
 /** Проект в формате v1 (рельеф сеткой cell), как его сохраняла прошлая версия редактора. */

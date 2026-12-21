@@ -25,12 +25,18 @@ export function widthsOf(p) {
   return Array.isArray(p.widths) && p.widths.length === p.points.length ? p.widths : p.points.map(() => p.width);
 }
 
-/** Линии врезанных рек мира: id → { points, widths, closed, joins } — запомнить до правки (см. recarveEdited в carve.js). */
-export function riverBeds(world) {
+/**
+ * Линии врезанных дорог и рек мира: id → { kind, points, widths, closed, joins, surface } — запомнить до правки
+ * (см. recarveEdited в carve.js).
+ */
+export function carvedBeds(world) {
   const out = new Map();
   for (const p of world.paths) {
-    if (p.kind !== 'river' || !p.carved || p.points.length < 2) continue;
-    out.set(p.id, { points: p.points.map((q) => [...q]), widths: [...widthsOf(p)], closed: !!p.closed, joins: p.joins ?? null });
+    if ((p.kind !== 'river' && p.kind !== 'road') || !p.carved || p.points.length < 2) continue;
+    out.set(p.id, {
+      kind: p.kind, points: p.points.map((q) => [...q]), widths: [...widthsOf(p)], closed: !!p.closed, joins: p.joins ?? null,
+      ...(p.kind === 'road' ? { surface: p.surface } : {}),
+    });
   }
   return out;
 }

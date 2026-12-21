@@ -2,6 +2,8 @@ import { sampleAlong } from './geom.js';
 import { DETAIL_STEPS } from './terrain.js';
 import { MIN_RIVER_WIDTH, bandDist, nearestOnPath, riverById, riverDepth, sampleBand, tributariesOf, widthsOf } from './rivers.js';
 
+const CARVABLE = new Set(['road', 'river']);
+
 // Врезка дорог и рек в рельеф: продольный профиль без резких перепадов и с ограниченным уклоном,
 // поперёк дороги — ровно, плавные откосы до исходного рельефа. Река — русло, вода течёт по порядку точек.
 
@@ -96,16 +98,81 @@ const clipped = (h, top) => h <= 1e-3 || h >= top - 1e-3;
  * Возвращает (x, z) → true, если точка в полосе одного из притоков (с запасом margin).
  */
 function tributaryMask(world, river, margin) {
-  const tribs = world ? tributariesOf(world, river.id).filter((q) => q.carved && q.points.length >= 2) : [];
-  const boxes = tribs.map((q) => {
+  return bandMask(world ? tributariesOf(world, river.id).filter((q) => q.carved && q.points.length >= 2) : [], margin);
+}
+
+/** (x, z) → true, если точка в полосе одного из путей paths (с запасом margin). */
+function bandMask(paths, margin) {
+  const boxes = paths.map((q) => {
     const r = Math.max(...widthsOf(q)) / 2 + margin;
     const xs = q.points.map((p) => p[0]), zs = q.points.map((p) => p[1]);
     return [Math.min(...xs) - r, Math.min(...zs) - r, Math.max(...xs) + r, Math.max(...zs) + r];
   });
-  return (x, z) => tribs.some((q, i) => {
+  return (x, z) => paths.some((q, i) => {
     const b = boxes[i];
     return x >= b[0] && z >= b[1] && x <= b[2] && z <= b[3] && bandDist(q, x, z) < margin;
   });
+}
+
+/** Шаг сетки, на котором врезается дорога: шаг рельефа (свой, а не самый мелкий в её рамке — см. editParts). */
+const roadStep = (terrain) => DETAIL_STEPS.find((st) => st <= terrain.cell) ?? DETAIL_STEPS[DETAIL_STEPS.length - 1];
+
+/**
+ * Правка рельефа в box на сетке step, а где сетка мельче (ручей, детализация), — ещё раз, на её шаге. Так правка
+ * не дробит сетку по всей рамке (мелкий участок у ручья сделал бы мелкой всю дорогу), а мелкие участки не теряют
+ * деталей: крупная сетка пишет в них лишь интерполяцию своих точек, их точки затем пишутся точно.
+ * edit(r, ok) правит r.heights и возвращает, сколько точек изменило; ok(k) — можно ли менять точку k (null — любую).
+ * Возвращает сумму по всем проходам.
+ */
+function editParts(terrain, box, step, edit) {
+  const r = terrain.readRegion(box, { step });
+  if (!r) return 0;
+  // мелкие участки — до записи крупной сетки (она меняет их точки); свои у участка — точки только его шага
+  const parts = [];
+  for (const b of terrain.finerParts(box, step)) {
+    const q = terrain.readRegion(b, { step: b.step });
+    if (!q) continue;
+    const own = new Uint8Array(q.w * q.h), e = q.cell / 4;
+    for (let iz = 0; iz < q.h; iz++) {
+      for (let ix = 0; ix < q.w; ix++) {
+        const x = q.x0 + ix * q.cell, z = q.z0 + iz * q.cell;
+        own[iz * q.w + ix] = terrain.stepAt(x - e, z - e) <= q.cell && terrain.stepAt(x + e, z - e) <= q.cell &&
+          terrain.stepAt(x - e, z + e) <= q.cell && terrain.stepAt(x + e, z + e) <= q.cell ? 1 : 0;
+      }
+    }
+    parts.push({ b, q, own });
+  }
+  let changed = edit(r, null);
+  if (changed) terrain.writeRegion(r);
+  for (const { b, q, own } of parts) {
+    changed += edit(q, (k) => own[k] === 1);
+    // чужие точки участка — как после записи крупной сетки
+    const cur = terrain.readRegion(b, { step: b.step });
+    for (let k = 0; k < own.length; k++) if (!own[k]) { q.heights[k] = cur.heights[k]; q.splat[k] = cur.splat[k]; }
+    terrain.writeRegion(q);
+  }
+  return changed;
+}
+
+/**
+ * Невозрастающая последовательность, ближайшая к v по сумме отклонений (блоки с медианой). Провал или горб на
+ * нескольких точках — русло правили кистью — сглаживается с соседями и не тянет за собой уровень всей реки ниже
+ * по течению, как минимум сверху вниз. Невозрастающую v не меняет.
+ */
+function monotoneL1(v) {
+  const blocks = [];
+  for (const x of v) {
+    let b = { vals: [x], med: x };
+    while (blocks.length && blocks[blocks.length - 1].med < b.med) {
+      const a = blocks.pop().vals, c = b.vals, vals = new Array(a.length + c.length);
+      for (let i = 0, j = 0, k = 0; k < vals.length; k++) vals[k] = j >= c.length || (i < a.length && a[i] <= c[j]) ? a[i++] : c[j++];
+      b = { vals, med: vals[(vals.length - 1) >> 1] };
+    }
+    blocks.push(b);
+  }
+  const out = [];
+  for (const b of blocks) for (let i = 0; i < b.vals.length; i++) out.push(b.med);
+  return out;
 }
 
 /**
@@ -222,7 +289,7 @@ export function carvePath(terrain, p, world = null, bed = null) {
 
 /**
  * Врезанную реку изменили — сдвинули точки, сменили ширину, конец притока ушёл за главной рекой; bed — её линия
- * до правки ({ points, widths, closed }, см. riverBeds). Русло перекапывается под новую линию: где новое русло идёт
+ * до правки ({ points, widths, closed }, см. carvedBeds). Русло перекапывается под новую линию: где новое русло идёт
  * по старому, уровень воды прежний, в стороне — по земле; старое русло вне новой полосы засыпается до бровки.
  * Река остаётся врезанной, её врезанные притоки врезаются заново. Возвращает то же, что carvePath.
  */
@@ -232,16 +299,92 @@ export function recarveRiver(terrain, p, bed, world = null) {
 }
 
 /**
- * После правки мира: реки, которые были врезаны (beds — их линии до правки, см. riverBeds), потеряли отметку
- * carved и стали другими — точки, ширина, замкнутость, в какую реку впадают, — перекапываются под новую линию,
- * главные раньше притоков. Отметку, снятую при той же линии (например, сменили перепады высот), не трогает.
- * Возвращает id перекопанных рек.
+ * Врезанную дорогу изменили — сдвинули, сменили точки или ширину; bed — её линия до правки ({ points, widths,
+ * closed }, см. carvedBeds). Прежняя выемка или насыпь сглаживается (см. restoreCut), дорога врезается по новой
+ * линии и остаётся врезанной. Возвращает то же, что carvePath.
+ */
+export function recarveRoad(terrain, p, bed, world = null) {
+  const back = restoreCut(terrain, bed, world, p.id);
+  const r = carveOne(terrain, p, world, null);
+  p.carved = true;
+  return { changed: back + r.changed, grade: r.grade };
+}
+
+/**
+ * Рельеф под прежней линией дороги bed — снова земля. На откосах врезка смешала землю с уровнем полотна — смесь
+ * разбирается обратно (уровень — нынешний на оси). Ближе к полотну, где полотна в смеси больше половины, и на нём
+ * самом — ломаная поперёк: от земли по одну сторону через ось к земле по другую. На оси — уровень полотна (он и
+ * шёл по земле), а где полотно упиралось в предел уклона (насыпь через лощину, выемка в бугре), земля на оси была
+ * другой — там прямая между сторонами. Полотно других врезанных дорог не трогается. Возвращает число изменённых точек.
+ */
+function restoreCut(terrain, bed, world, id) {
+  if (!(bed?.points?.length >= 2)) return 0;
+  const step = roadStep(terrain);
+  const ws = bed.points.map((_, i) => Math.max(1, bed.widths?.[i] || 4));
+  const { pts, w: bw, s } = sampleBand(bed.points, ws, !!bed.closed, Math.max(0.5, terrain.cell));
+  const n = pts.length;
+  if (n < 2) return 0;
+  const rw = bw.map((w) => w / 2 + shoulderOf(w));
+  let minX = Infinity, minZ = Infinity, maxX = -Infinity, maxZ = -Infinity;
+  pts.forEach(([x, z], i) => {
+    minX = Math.min(minX, x - rw[i]); maxX = Math.max(maxX, x + rw[i]); minZ = Math.min(minZ, z - rw[i]); maxZ = Math.max(maxZ, z + rw[i]);
+  });
+  const roads = (world?.paths ?? []).filter((q) => q.id !== id && q.kind === 'road' && q.carved && q.points.length >= 2);
+  const onRoad = bandMask(roads, step);
+  // всё по рельефу до правки: проходы editParts меняют его по ходу
+  const level = pts.map(([x, z]) => terrain.heightAt(x, z)); // полотно
+  // земля по обе стороны (A — слева по ходу) там, где в смеси откоса полотна половина: dA от оси
+  const dA = bw.map((w) => w / 2 + shoulderOf(w) / 2);
+  const side = (sign) => pts.map(([x, z], i) => {
+    const j = Math.min(i, n - 2), dx = pts[j + 1][0] - pts[j][0], dz = pts[j + 1][1] - pts[j][1], l = Math.hypot(dx, dz) || 1;
+    return 2 * terrain.heightAt(x - sign * dz / l * dA[i], z + sign * dx / l * dA[i]) - level[i];
+  });
+  const sideA = side(1), sideB = side(-1);
+  // где полотно шло с предельным уклоном — земля на оси была другой: там прямая между сторонами
+  const g = gradeLimit({ kind: 'road', surface: bed.surface });
+  const steep = level.map((v, i) => {
+    const j = Math.min(i, n - 2), ds = s[j + 1] - s[j];
+    return ds > 1e-6 && Math.abs(level[j + 1] - level[j]) / ds >= 0.9 * g ? 1 : 0;
+  });
+  const mix = smooth(smooth(steep, s, 4).map((v) => Math.min(1, v * 2)), s, 4);
+  const axis = level.map((v, i) => v + ((sideA[i] + sideB[i]) / 2 - v) * mix[i]);
+  const edit = (q, ok) => {
+    let changed = 0;
+    for (const [k, [, d, u]] of bindToAxis(q, pts, bw, rw)) {
+      if (ok && !ok(k)) continue;
+      const x = q.x0 + (k % q.w) * q.cell, z = q.z0 + Math.floor(k / q.w) * q.cell;
+      if (onRoad(x, z)) continue;
+      const hw = along(bw, u) / 2, wt = d <= hw ? 1 : 1 - smoothstep((d - hw) / shoulderOf(2 * hw)); // как в carveOne
+      let target;
+      if (wt <= 0.5) target = (q.heights[k] - along(level, u) * wt) / (1 - wt);
+      else {
+        const i = Math.min(n - 2, Math.floor(u)), f = u - i;
+        const ax = pts[i][0] + (pts[i + 1][0] - pts[i][0]) * f, az = pts[i][1] + (pts[i + 1][1] - pts[i][1]) * f;
+        const left = (pts[i + 1][0] - pts[i][0]) * (z - az) - (pts[i + 1][1] - pts[i][1]) * (x - ax) > 0;
+        const c = along(axis, u);
+        target = c + (along(left ? sideA : sideB, u) - c) * Math.min(1, d / along(dA, u));
+      }
+      const nh = Math.max(0, Math.min(terrain.maxHeight, target));
+      if (Math.abs(nh - q.heights[k]) > 1e-3) { q.heights[k] = nh; changed++; }
+    }
+    return changed;
+  };
+  return editParts(terrain, { minX, minZ, maxX, maxZ }, step, edit);
+}
+
+/**
+ * После правки мира: дороги и реки, которые были врезаны (beds — их линии до правки, см. carvedBeds), потеряли
+ * отметку carved и стали другими — точки, ширина, замкнутость, в какую реку впадают, — врезаются под новую линию:
+ * реки (главные раньше притоков, см. recarveRiver), затем дороги (см. recarveRoad). Отметку, снятую при той же
+ * линии (например, сменили перепады высот), не трогает. Возвращает { rivers, roads } — id перекопанных.
  */
 export function recarveEdited(terrain, world, beds) {
-  if (!beds?.size) return [];
+  if (!beds?.size) return { rivers: [], roads: [] };
   const edited = (p, b) => !!p.closed !== b.closed || (p.joins ?? null) !== b.joins || !samePoints(p.points, b.points) ||
     widthsOf(p).some((w, i) => w !== b.widths[i]);
-  const todo = world.paths.filter((p) => p.kind === 'river' && !p.carved && p.points.length >= 2 && beds.has(p.id) && edited(p, beds.get(p.id)));
+  const todo = world.paths.filter((p) => CARVABLE.has(p.kind) && !p.carved && p.points.length >= 2 && beds.get(p.id)?.kind === p.kind &&
+    edited(p, beds.get(p.id)));
+  const roads = todo.filter((p) => p.kind === 'road'), rivers = todo.filter((p) => p.kind === 'river');
   const depth = (p) => {
     let d = 0;
     for (const seen = new Set([p.id]); p.joins; d++) {
@@ -252,9 +395,26 @@ export function recarveEdited(terrain, world, beds) {
     }
     return d;
   };
-  todo.sort((a, b) => depth(a) - depth(b));
-  for (const p of todo) recarveRiver(terrain, p, beds.get(p.id), world);
-  return todo.map((p) => p.id);
+  rivers.sort((a, b) => depth(a) - depth(b));
+  for (const p of rivers) recarveRiver(terrain, p, beds.get(p.id), world);
+  for (const p of roads) recarveRoad(terrain, p, beds.get(p.id), world);
+  return { rivers: rivers.map((p) => p.id), roads: roads.map((p) => p.id) };
+}
+
+/**
+ * Кисть меняла рельеф в кругах dabs ([x, z, радиус]): врезанные дороги под ней уже не ровные — отметка carved
+ * снимается (кнопка «Врезать в рельеф» выровняет их снова). Реки её сохраняют: русло на месте, а уровень воды при
+ * следующей врезке не берётся из провала или горба, сделанного в русле кистью. Возвращает id дорог.
+ */
+export function uncarveUnder(world, dabs) {
+  if (!dabs.length) return [];
+  const out = [];
+  for (const p of world.paths) {
+    if (p.kind !== 'road' || !p.carved || p.points.length < 2) continue;
+    const half = Math.max(...widthsOf(p)) / 2;
+    if (dabs.some(([x, z, r]) => nearestOnPath(p, x, z).d < 0.9 * r + half)) { delete p.carved; out.push(p.id); }
+  }
+  return out;
 }
 
 const samePoints = (a, b) => a.length === b.length && a.every((q, i) => q[0] === b[i][0] && q[1] === b[i][1]);
@@ -329,10 +489,13 @@ function carveOne(terrain, p, world, bed) {
   });
   grow(pts, rw);
   if (old && old.band !== band) grow(old.band.pts, orw);
-  const r = terrain.readRegion({ minX, minZ, maxX, maxZ }, isRiver ? { step: riverStep(terrain, ws), exact: true } : {});
-  if (!r) return { changed: 0, grade: 0 };
-  const { w: resX, cell, x0, z0, heights } = r; // точки области вокруг пути
-  const best = bindToAxis(r, pts, bw, rw);
+  const box = { minX, minZ, maxX, maxZ };
+  // река — одной областью на своём шаге (её уровень берётся из точек русла); дорога — по участкам сетки (editParts)
+  const r = isRiver ? terrain.readRegion(box, { step: riverStep(terrain, ws), exact: true }) : null;
+  if (isRiver && !r) return { changed: 0, grade: 0 };
+  const cell = r ? r.cell : roadStep(terrain);
+  const xOf = (k) => r.x0 + (k % r.w) * r.cell, zOf = (k) => r.z0 + Math.floor(k / r.w) * r.cell;
+  const best = r ? bindToAxis(r, pts, bw, rw) : null;
   // привязка к оси, по которой вырыто русло (другая линия или ширина — своя)
   const bestOld = !old ? null : old.band === band ? best : bindToAxis(r, old.band.pts, old.band.w, orw);
   const maxReach = Math.max(...rw);
@@ -340,17 +503,16 @@ function carveOne(terrain, p, world, bed) {
   // устье: внутри полосы главной реки приток только углубляет (дно и берега главной реки не засыпаются)
   const mouth = main ? { main, x: pts[pts.length - 1][0], z: pts[pts.length - 1][1] } : null;
   const mouthR = mouth ? mouth.main.width / 2 + maxReach + cell : 0;
-  const inMain = (k) => {
-    if (!mouth) return false;
-    const x = x0 + (k % resX) * cell, z = z0 + Math.floor(k / resX) * cell;
-    if (Math.hypot(x - mouth.x, z - mouth.z) > mouthR) return false;
+  const inMainXZ = (x, z) => {
+    if (!mouth || Math.hypot(x - mouth.x, z - mouth.z) > mouthR) return false;
     const m = nearestOnPath(mouth.main, x, z);
     return m.d <= m.w / 2 + cell;
   };
+  const inMain = (k) => inMainXZ(xOf(k), zOf(k));
 
   // притоки этой реки, уже врезанные: их русло в её полосе — не её дно, и засыпать их устья нельзя
   const inTribXZ = isRiver ? tributaryMask(world, p, cell) : () => false;
-  const inTrib = (k) => inTribXZ(x0 + (k % resX) * cell, z0 + Math.floor(k / resX) * cell);
+  const inTrib = (k) => inTribXZ(xOf(k), zOf(k));
 
   // продольный профиль: у дороги — полотно, у реки — уровень воды
   let prof, fill = null, lift = null; // lift — насколько воду подняло дно (см. MIN_BED)
@@ -371,7 +533,10 @@ function carveOne(terrain, p, world, bed) {
       // не берутся точки, которые углубили притоки этой реки, и у устья — те, что могла задеть главная река
       const O = old.band, oz = old.same ? zoneFrom : zoneStart(O.pts);
       const guess = (old.same ? h : O.pts.map(([x, z]) => terrain.heightAt(x, z))).map((v, i) => v + riverDepth(O.w[i]));
-      const oProf = bedLevels(r, bestOld, O.w, guess, (k, u) => u > oz - 1 || inMain(k) || inTrib(k), terrain.maxHeight);
+      let oProf = bedLevels(r, bestOld, O.w, guess, (k, u) => u > oz - 1 || inMain(k) || inTrib(k), terrain.maxHeight);
+      // вода не растёт по течению; провал или горб, сделанные в русле кистью, — не уровень реки
+      const head = Math.max(0, oz - 1);
+      if (head > 1) oProf = [...monotoneL1(oProf.slice(0, head)), ...oProf.slice(head)];
       fill = oProf;
       if (old.same) raw = oProf.slice();
       else {
@@ -410,34 +575,46 @@ function carveOne(terrain, p, world, bed) {
     prof = limitGrade(smooth(h, s, 6), s, gradeLimit(p));
   }
 
-  let changed = 0;
-  const keys = bestOld && bestOld !== best ? new Set([...best.keys(), ...bestOld.keys()]) : best.keys();
-  for (const k of keys) {
-    const n = best.get(k), o = bestOld?.get(k);
-    const hn = n ? along(bw, n[2]) / 2 : 0, ho = o ? along(old.band.w, o[2]) / 2 : 0;
-    let target, wt;
-    if (n && n[1] <= hn) {
-      // дорога — ровное полотно; река — русло-«корыто», глубже к середине
-      const level = along(prof, n[2]);
-      target = isRiver ? level - riverDepth(2 * hn) * (1 - (n[1] / hn) ** 2) : level;
-      wt = 1;
-    } else if (inMain(k)) {
-      continue; // в русле главной реки у притока нет откосов: он только углубляет своим руслом
-    } else if (o && o[1] <= ho) {
-      target = along(fill, o[2]); // прежнее русло за новым берегом — засыпать до бровки
-      wt = 1;
-    } else if (n && (!o || n[1] - hn < o[1] - ho - 1e-6 || (lift && along(lift, n[2]) > 1e-3))) {
-      // откосы — там, где берег новый (у вырытой реки прежние откосы уже есть: каждое смешивание с рельефом
-      // делало бы берег положе), и там, где воду подняло дно: берег поднимается до неё
-      target = along(prof, n[2]);
-      wt = 1 - smoothstep((n[1] - hn) / shoulderOf(2 * hn));
-      if (o && !(n[1] - hn < o[1] - ho - 1e-6) && target < heights[k]) continue;
-    } else continue;
-    let nh = heights[k] + (target - heights[k]) * wt;
-    if (nh > heights[k] && (inMain(k) || inTrib(k))) nh = heights[k];
-    nh = Math.max(0, Math.min(terrain.maxHeight, nh));
-    if (Math.abs(nh - heights[k]) > 1e-3) { heights[k] = nh; changed++; }
-  }
-  if (changed) terrain.writeRegion(r);
+  // точки области q: best — их привязка к новой оси, bestOld — к оси русла; ok(k) — можно ли менять точку
+  const applyTo = (q, best, bestOld, ok) => {
+    const heights = q.heights, X0 = q.x0, Z0 = q.z0, W = q.w, C = q.cell;
+    let changed = 0;
+    const keys = bestOld && bestOld !== best ? new Set([...best.keys(), ...bestOld.keys()]) : best.keys();
+    for (const k of keys) {
+      if (ok && !ok(k)) continue;
+      const x = X0 + (k % W) * C, z = Z0 + Math.floor(k / W) * C;
+      const n = best.get(k), o = bestOld?.get(k);
+      const hn = n ? along(bw, n[2]) / 2 : 0, ho = o ? along(old.band.w, o[2]) / 2 : 0;
+      let target, wt;
+      if (n && n[1] <= hn) {
+        // дорога — ровное полотно; река — русло-«корыто», глубже к середине
+        const level = along(prof, n[2]);
+        target = isRiver ? level - riverDepth(2 * hn) * (1 - (n[1] / hn) ** 2) : level;
+        wt = 1;
+      } else if (inMainXZ(x, z)) {
+        continue; // в русле главной реки у притока нет откосов: он только углубляет своим руслом
+      } else if (o && o[1] <= ho) {
+        target = along(fill, o[2]); // прежнее русло за новым берегом — засыпать до бровки
+        wt = 1;
+      } else if (n && (!o || n[1] - hn < o[1] - ho - 1e-6 || (lift && along(lift, n[2]) > 1e-3))) {
+        // откосы — там, где берег новый (у вырытой реки прежние откосы уже есть: каждое смешивание с рельефом
+        // делало бы берег положе), и там, где воду подняло дно: берег поднимается до неё
+        target = along(prof, n[2]);
+        wt = 1 - smoothstep((n[1] - hn) / shoulderOf(2 * hn));
+        if (o && !(n[1] - hn < o[1] - ho - 1e-6) && target < heights[k]) continue;
+      } else continue;
+      let nh = heights[k] + (target - heights[k]) * wt;
+      if (nh > heights[k] && (inMainXZ(x, z) || inTribXZ(x, z))) nh = heights[k];
+      nh = Math.max(0, Math.min(terrain.maxHeight, nh));
+      if (Math.abs(nh - heights[k]) > 1e-3) { heights[k] = nh; changed++; }
+    }
+    return changed;
+  };
+
+  let changed;
+  if (isRiver) {
+    changed = applyTo(r, best, bestOld, null);
+    if (changed) terrain.writeRegion(r);
+  } else changed = editParts(terrain, box, cell, (q, ok) => applyTo(q, bindToAxis(q, pts, bw, rw), null, ok));
   return { changed, grade: isRiver ? 0 : maxGrade(terrain, p.points, p.closed) };
 }

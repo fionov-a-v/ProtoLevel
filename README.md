@@ -117,12 +117,17 @@ WebGL: `bash tests/mk_smoke.sh`.
   surface (asphalt 8 %, gravel 12 %, dirt 15 %, trail 30 %), with smooth slopes on the sides. On a river it digs a
   riverbed as wide as the river, where the water never flows uphill. A tributary meets the main river's water level and
   does not fill in its bed. Carving the main river again re-carves its tributaries. The inspector shows the road's
-  current grade.
+  current grade. When a carved road is moved or its width changes, it is carved again along the new line, and the old
+  cut is smoothed back into the ground around it. Reshaping the terrain under a carved road with a brush marks it as no
+  longer carved. A road crossing a finer grid (near a stream, in a detailed area) keeps that area's detail and doesn't
+  make the grid finer along the whole road.
 - **Road surfaces:** asphalt, gravel, dirt, trail. Chosen while drawing or in the properties; sets the color and width.
 - **Extending the map:** start small (64 m). Move the camera to the edge, and “＋ 128 256 512 [custom] m” appears
   there: click a number, or type your own whole number of meters (up to 10 000) and press Enter. The N/S/W/E buttons
-  in the World panel use the same steps. The edge terrain continues, objects keep their coordinates, and the extension
-  can be undone. The map size has no fixed limit; very large maps are limited by the browser's memory.
+  in the World panel use the same steps. By default the edge terrain continues. Untick **Continue edge terrain** (next to
+  the steps, or in the pill at the edge) to get flat ground at the map's base height instead, with a smooth 32 m
+  transition from the edge; the base height is set right there. Objects keep their coordinates, and the extension can
+  be undone. The map size has no fixed limit; very large maps are limited by the browser's memory.
 - **Notes (N):** sticky notes in the world; clicking an object attaches the note to it.
 - **Shape editing:** drag points with the mouse, a gray midpoint adds a vertex, Del removes one; drag the whole shape;
   points can also be edited as text in the inspector.

@@ -1,9 +1,10 @@
-// Настройки мира: высоты рельефа (потолок высоты, сдвиг всего рельефа, масштаб перепадов), шаг карты высот в экспорте.
+// Настройки мира: высоты рельефа (потолок высоты, сдвиг всего рельефа, масштаб перепадов), шаг карты высот в экспорте,
+// рельеф новой полосы при расширении карты.
 
 import { r2 } from '../geom.js';
 import { getLang, t as tr } from '../i18n.js';
 import { exportResolution, exportStep, exportSteps } from '../io.js';
-import { app } from './state.js';
+import { app, state } from './state.js';
 import { $, toast } from './common.js';
 import { history, markDirty, rebuildAll } from './world.js';
 import { resetContourCache } from './contours-mode.js';
@@ -18,8 +19,27 @@ export function updateHeightInfo() {
   if (!t) return;
   const st = t.stats();
   $('#map-height-info').textContent = tr('Высоты {min}…{max} м из {top} м', { min: r1(st.min), max: r1(st.max), top: t.maxHeight });
+  const flat = $('#extend-flat');
+  if (document.activeElement !== flat) flat.value = r1(t.baseHeight);
+  flat.max = t.maxHeight;
   updateExportStep();
 }
+
+/**
+ * Продолжать ли рельеф края при расширении карты (галочка в панели «Мир» и у кнопок у краёв карты — одна).
+ * Без неё новая полоса — ровная земля на базовой высоте карты (поле под галочкой).
+ */
+export function setExtendKeep(on) {
+  state.extendKeep = on;
+  for (const el of document.querySelectorAll('.extend-keep input')) el.checked = on;
+  $('#extend-flat-opts').hidden = on;
+}
+$('#world-panel .extend-keep input').addEventListener('change', (e) => setExtendKeep(e.target.checked));
+$('#extend-flat').addEventListener('change', (e) => {
+  const t = app.world.terrain, v = parseFloat(e.target.value);
+  if (Number.isFinite(v)) { t.baseHeight = Math.min(t.maxHeight, Math.max(0, Math.round(v * 10) / 10)); markDirty(); }
+  e.target.value = r1(t.baseHeight);
+});
 
 const fmt = (v) => (getLang() === 'ru' ? String(v).replace('.', ',') : String(v));
 
@@ -105,6 +125,7 @@ dlg.addEventListener('close', () => {
   t.maxHeight = o.maxHeight;
   // рельеф, высоты под горизонталями и сами горизонтали — одной функцией (пересчитывать горизонтали не нужно)
   t.mapHeights((h) => mapHeight(h, st.min, o));
+  t.baseHeight = Math.round(mapHeight(t.baseHeight, st.min, o) * 10) / 10;
   for (const c of app.world.contours ?? []) c.level = r2(mapHeight(c.level, st.min, o));
   resetContourCache();
   if (o.follow) {

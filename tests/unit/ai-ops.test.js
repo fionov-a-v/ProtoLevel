@@ -152,6 +152,15 @@ test('ai-ops: paint_terrain, carve_path, sample_terrain', () => {
   ok(c.result.maxGrade <= 0.09);
   ok(w.paths[0].carved);
   fails(w, 'carve_path', { id: 'nope' }, /No path/);
+  // врезанную дорогу сдвинули: врезана по новой линии, бугор на старом месте снова на месте, ящик — на нём
+  const top = 5 + 8;
+  const m = run(w, 'move_entities', { ids: ['road_01'], dz: 20 });
+  deepEq(m.result.recarvedRoads, ['road_01']);
+  ok(m.changes.terrain);
+  ok(w.paths[0].carved, 'снова врезана');
+  near(w.terrain.heightAt(50, 40), top, 0.3, 'выемка в бугре засыпана');
+  ok(w.terrain.heightAt(50, 60) < top - 1, 'новая выемка');
+  near(w.objects[0].pos[1], w.terrain.heightAt(50, 40), 0.01, 'ящик поднялся с землёй');
 });
 
 test('ai-ops: scatter — только внутри многоугольника, повторяемо; clear_scatter', () => {

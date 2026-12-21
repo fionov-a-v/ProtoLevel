@@ -12,6 +12,7 @@ import {
   canvas, handlesGroup, labelRenderer, orbit, ortho, persp, scene, tc, top, viewport, vis,
 } from './scene.js';
 import { DIR_LABEL, extendMap, findEnt, noteAnchor } from './world.js';
+import { setExtendKeep } from './world-settings.js';
 import { startExtend, updateModeHint } from './tools.js';
 import { isMulti } from './selection.js';
 import { isHidden, isLocked } from './groups.js';
@@ -77,7 +78,8 @@ function updateCompass() {
 }
 
 // ======================= Кнопки расширения у краёв карты =======================
-// У края: «＋ 128 256 512 [введите] м →». Число — продлить на столько метров, в поле — своё число и Enter.
+// У края: «＋ 128 256 512 [введите] м → ☑ рельеф края». Число — продлить на столько метров, в поле — своё число
+// и Enter; галочка — продолжать ли рельеф края (общая с панелью «Мир»).
 // Создаются при первом показе: DIR_LABEL — из world.js, который сам импортирует этот модуль.
 const EDGE_ARROW = { north: '↑', south: '↓', east: '→', west: '←' };
 const EDGE_OUT = { north: [0, 1], south: [0, -1], east: [1, 0], west: [-1, 0] }; // наружу от края, мировые (x, z)
@@ -95,7 +97,7 @@ function makeEdgeButtons(dir) {
     b.type = 'button';
     b.textContent = n;
     b.dataset.step = n;
-    b.title = tr('Продлить карту на {n} м на {dir} (рельеф края продолжится, объекты не сдвинутся)', { n, dir: where });
+    b.title = tr('Продлить карту на {n} м на {dir} (объекты не сдвинутся)', { n, dir: where });
     b.addEventListener('click', () => extendMap(dir, n));
     el.append(b);
   }
@@ -108,6 +110,12 @@ function makeEdgeButtons(dir) {
     if (extendMap(dir, parseExtendAmount(inp.value))) { inp.value = ''; inp.blur(); }
   });
   el.append(inp, span('edge-unit', `${tr('м')} ${EDGE_ARROW[dir]}`));
+  // та же галочка, что в панели «Мир»
+  const keep = Object.assign(document.createElement('label'), { className: 'extend-keep edge-keep', title: tr('Продолжить рельеф края; снять — новая полоса ровная, на базовой высоте карты (панель «Мир»)') });
+  const cb = Object.assign(document.createElement('input'), { type: 'checkbox', checked: state.extendKeep });
+  cb.addEventListener('change', () => setExtendKeep(cb.checked));
+  keep.append(cb, tr('рельеф края'));
+  el.append(keep);
   el.addEventListener('pointerdown', (e) => e.stopPropagation());
   el.addEventListener('click', (e) => e.stopPropagation());
   const o = new CSS2DObject(el);
@@ -165,6 +173,9 @@ function updateEdgeButtons() {
     const typing = o.element.contains(document.activeElement);
     o.visible = !stroke && !app.draft && !app.playtest && (d < 1 || typing);
     if (!o.visible) continue;
+    // скрытая плашка не в документе: галочку, сменённую в другом месте, она берёт при показе
+    const keep = o.element.querySelector('.edge-keep input');
+    if (keep.checked !== state.extendKeep) keep.checked = state.extendKeep;
     o.position.set(x, T.heightAt(x, z) + 2, -z);
     placeOutside(o, dir, hintBottom);
   }
@@ -229,9 +240,13 @@ function frame() {
   if (stroke) {
     updateHover();
     if (app.hit) {
-      app.world.terrain.applyBrush(state.brush, app.hit.x, app.hit.z, state.radius, state.strength, dt, {
+      const n = app.world.terrain.applyBrush(state.brush, app.hit.x, app.hit.z, state.radius, state.strength, dt, {
         invert: stroke.invert, target: stroke.target, layer: state.layer, detail: state.detail,
       });
+      // где кисть меняла высоты (слой краски — не в счёт): круги через четверть радиуса
+      const last = stroke.dabs.at(-1);
+      if (n > 0 && state.brush !== 'paint' && (!last || last[2] !== state.radius ||
+        Math.hypot(last[0] - app.hit.x, last[1] - app.hit.z) > state.radius / 4)) stroke.dabs.push([app.hit.x, app.hit.z, state.radius]);
     }
   }
   app.world.terrain.setDetailView(state.tool === 'terrain' && state.brush === 'detail' && !app.playtest);

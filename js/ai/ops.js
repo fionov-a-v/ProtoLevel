@@ -7,7 +7,7 @@ import { KINDS, PATH_BY_ID, PATH_KINDS, PRESET_BY_ID, PRESETS, ROAD_SURFACES, SU
 import { buildWorldJson, normalizeNote, normalizeObject, normalizePath, normalizeWall, normalizeZone } from '../io.js';
 import { SIDES, TRANSITIONS, TRANSITION_BY_ID, normalizeContour } from '../contours.js';
 import { carvePath, maxGrade, recarveEdited } from '../carve.js';
-import { MIN_RIVER_WIDTH, canJoin, keepWidths, riverBeds, riverById, scaleWidths, syncJoins, tributariesOf } from '../rivers.js';
+import { MIN_RIVER_WIDTH, canJoin, carvedBeds, keepWidths, riverById, scaleWidths, syncJoins, tributariesOf } from '../rivers.js';
 import { SCATTER_IDS, SCATTER_PRESETS, defaultHeightRange, scatterDab } from '../scatter.js';
 import { buildBrief } from '../brief.js';
 import { centroid, pointInPolygon, polygonArea, polylineLength, r2 } from '../geom.js';
@@ -773,16 +773,17 @@ export function runOp(world, name, args = {}, { syncTerrain } = {}) {
   if (args === null || typeof args !== 'object' || Array.isArray(args)) throw new OpError('Arguments must be an object.');
   const changes = newChanges();
   const before = TERRAIN_OPS.has(name) ? grounded(world) : null;
-  const beds = WRITE_OPS.has(name) ? riverBeds(world) : null; // линии врезанных рек до правки
+  const beds = WRITE_OPS.has(name) ? carvedBeds(world) : null; // линии врезанных дорог и рек до правки
   const result = op(world, args, changes);
   // притоки остаются на своих реках: главную сдвинули, удалили или сменили ей вид
   if (WRITE_OPS.has(name)) for (const id of syncJoins(world)) if (!changes.updated.includes(id)) changes.updated.push(id);
-  // врезанные реки, которые правка сдвинула или сделала шире/уже, — русло под новую линию
-  const recarved = beds ? recarveEdited(world.terrain, world, beds) : [];
-  if (recarved.length) {
+  // врезанные дороги и реки, которые правка сдвинула или сделала шире/уже, — врезка под новую линию
+  const recarved = beds ? recarveEdited(world.terrain, world, beds) : { rivers: [], roads: [] };
+  for (const [key, ids] of [['recarvedRivers', recarved.rivers], ['recarvedRoads', recarved.roads]]) {
+    if (!ids.length) continue;
     changes.terrain = true;
-    for (const id of recarved) if (!changes.updated.includes(id)) changes.updated.push(id);
-    if (result && typeof result === 'object') result.recarvedRivers = recarved;
+    for (const id of ids) if (!changes.updated.includes(id)) changes.updated.push(id);
+    if (result && typeof result === 'object') result[key] = ids;
   }
   if (changes.contours) syncTerrain?.();
   if (before && (changes.terrain || (changes.contours && syncTerrain))) {

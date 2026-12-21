@@ -279,6 +279,7 @@ export function serializeProject(world) {
       sizeZ: t.sizeZ,
       cell: t.cell,
       maxHeight: t.maxHeight,
+      baseHeight: t.baseHeight,
       ...(t.customLayers?.length ? { customLayers: t.customLayers } : {}),
       // деление сетки, высоты, слои, высоты без горизонталей и закрепления шага — двоичный блок Terrain.encodeTree
       tree: { encoding: 'quadtree-base64', data: bytesToBase64(t.encodeTree()) },
@@ -304,6 +305,7 @@ export function deserializeProject(json) {
     x0: tj.origin?.[0] ?? 0, z0: tj.origin?.[1] ?? 0,
     cell: tj.cell ?? (tj.resolution ? tj.size / (tj.resolution - 1) : 1),
     maxHeight: tj.maxHeight,
+    baseHeight: tj.baseHeight,
     customLayers: tj.customLayers,
   };
   let terrain;

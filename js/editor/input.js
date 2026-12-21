@@ -4,6 +4,7 @@ import * as THREE from 'three';
 import { BRUSHES } from '../catalog.js';
 import { r2 } from '../geom.js';
 import { MIN_RIVER_WIDTH, keepWidths, mouthAt, setWidthAt } from '../rivers.js';
+import { uncarveUnder } from '../carve.js';
 import { t as tr } from '../i18n.js';
 import { app, state } from './state.js';
 import { $, DEG, LAYERS, ptsOf, toast } from './common.js';
@@ -298,7 +299,8 @@ canvas.addEventListener('pointerdown', (e) => {
         return;
       }
       history.record();
-      stroke = { target: state.flattenFixed ? state.flattenHeight : app.hit.y, invert: e.shiftKey };
+      // dabs — где мазок менял высоты: врезанные дороги там уже не ровные (uncarveUnder)
+      stroke = { target: state.flattenFixed ? state.flattenHeight : app.hit.y, invert: e.shiftKey, dabs: [] };
       canvas.setPointerCapture(e.pointerId);
       return;
     }
@@ -370,7 +372,17 @@ window.addEventListener('pointerup', () => {
     applyDetailZone(box, invert);
     updateHover();
   }
-  if (stroke) { stroke = null; app.world.terrain.endStroke(); rebuildDraped(); markDirty(); }
+  if (stroke) {
+    const roads = uncarveUnder(app.world, stroke.dabs);
+    stroke = null;
+    app.world.terrain.endStroke();
+    rebuildDraped();
+    markDirty();
+    if (roads.length) {
+      if (roads.includes(app.selectedId)) renderInspector();
+      toast(tr('Кисть изменила рельеф под дорогой {ids} — она больше не врезана. «Врезать в рельеф» выровняет её снова.', { ids: roads.join(', ') }));
+    }
+  }
   if (scatterStroke) {
     if (!scatterStroke.changed) history.discard();
     scatterStroke = null;

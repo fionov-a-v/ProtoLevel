@@ -27,6 +27,8 @@ import { t } from './i18n.js';
 // его задаёт память браузера (ровная земля хранится шагом 4 м, мелкие квадраты — только там, где рисовали).
 export const EXTEND_STEPS = [128, 256, 512];
 export const MAX_EXTEND = 10000;
+/** Длина перехода от края к ровной земле, если при расширении не продолжать рельеф края, м. */
+export const EXTEND_RAMP = 32;
 
 /** Шаг расширения из поля ввода: целое число метров 1…MAX_EXTEND или null. */
 export function parseExtendAmount(v) {
@@ -84,6 +86,7 @@ export function brushStep(r) { return STEP[levelForStep(r / 3)]; }
 
 const tkey = (tx, tz) => (tx + 32768) * 65536 + (tz + 32768);
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
+const smoothstep01 = (t) => (t <= 0 ? 0 : t >= 1 ? 1 : t * t * (3 - 2 * t));
 
 // Квадрат дерева. Лист: h — высоты 17×17 (строки с юга), s — слой краски, b — высоты без горизонталей
 // (NaN — точка не под горизонталями; null — нигде), pin — уровень, мельче которого квадрат не огрублять
@@ -297,6 +300,8 @@ export class Terrain {
     this.resX = Math.round(this.sizeX / cell) + 1;
     this.resZ = Math.round(this.sizeZ / cell) + 1;
     this.maxHeight = o.maxHeight ?? 60;
+    // базовая высота: ровная земля нового мира; на ней же новая полоса, если при расширении не продолжать край
+    this.baseHeight = clamp(o.baseHeight ?? 5, 0, this.maxHeight);
     const n = this.resX * this.resZ;
     if ((o.heights && o.heights.length !== n) || (o.splat && o.splat.length !== n)) throw new Error(t('Размер данных рельефа не совпадает с размером карты'));
     this._x1 = this.x0 + this.sizeX;
@@ -981,6 +986,27 @@ export class Terrain {
     return STEP[L];
   }
 
+  /**
+   * Где в box сетка мельче step: по плитке и шагу — прямоугольник таких квадратов в пределах box
+   * { minX, minZ, maxX, maxZ, step }, от крупного шага к мелкому. Правка на сетке step пишет туда интерполяцию
+   * своих точек — свои детали эти места сохранят, если их точки править отдельно, на их шаге.
+   */
+  finerParts(box, step) {
+    const parts = new Map();
+    this._leavesIn(box, (lf) => {
+      const st = STEP[lf.L], S = SIZE[lf.L];
+      if (st >= step || !this._inMap(lf)) return;
+      const minX = Math.max(box.minX, lf.ox), maxX = Math.min(box.maxX, lf.ox + S);
+      const minZ = Math.max(box.minZ, lf.oz), maxZ = Math.min(box.maxZ, lf.oz + S);
+      if (minX >= maxX || minZ >= maxZ) return;
+      const key = `${Math.floor(lf.ox / TILE)},${Math.floor(lf.oz / TILE)},${lf.L}`, p = parts.get(key);
+      if (!p) { parts.set(key, { minX, minZ, maxX, maxZ, step: st }); return; }
+      p.minX = Math.min(p.minX, minX); p.maxX = Math.max(p.maxX, maxX);
+      p.minZ = Math.min(p.minZ, minZ); p.maxZ = Math.max(p.maxZ, maxZ);
+    });
+    return [...parts.values()].sort((a, b) => b.step - a.step);
+  }
+
   /** Сколько листьев каждого уровня (шаг 4, 2, 1, 0,5 м) и точек в них. */
   leafStats() {
     const leaves = [0, 0, 0, 0];
@@ -1266,14 +1292,15 @@ export class Terrain {
 
   /**
    * Применить кисть. type: raise|lower|smooth|flatten|noise|paint|detail. cx, cz — мировые координаты.
-   * Рельеф дробится под кистью до её шага; укрупнение — в endStroke (кнопка отпущена).
+   * Рельеф дробится под кистью до её шага; укрупнение — в endStroke (кнопка отпущена). Возвращает число
+   * изменённых точек (у detail — 0).
    * detail: opts.detail — 1 или 0.5 (закрепить шаг сетки) или 'coarse' (огрубить); opts.invert меняет направление.
    */
   applyBrush(type, cx, cz, radius, strength, dt, opts = {}) {
-    if (type === 'detail') { this._detailBrush(cx, cz, radius, opts); return; }
+    if (type === 'detail') { this._detailBrush(cx, cz, radius, opts); return 0; }
     const box = { minX: cx - radius, minZ: cz - radius, maxX: cx + radius, maxZ: cz + radius };
     const r = this.readRegion(box, { step: this._brushStep(box, radius), pad: 1 });
-    if (!r) return;
+    if (!r) return 0;
     const { w, h, cell: st, x0, z0 } = r, H = r.heights;
     const r2 = radius * radius;
     const rate = strength * dt;
@@ -1311,7 +1338,7 @@ export class Terrain {
         if (H[i] < 0) H[i] = 0; else if (H[i] > this.maxHeight) H[i] = this.maxHeight;
       }
     }
-    if (any) this.writeRegion(r, { coarsen: false });
+    return any ? this.writeRegion(r, { coarsen: false }) : 0;
   }
 
   /** Конец мазка: укрупнить плитки, которые кисть раздробила. Возвращает, было ли что укрупнять. */
@@ -1387,8 +1414,9 @@ export class Terrain {
   /**
    * Новый террейн, расширенный на amount метров в сторону dir ('north' | 'south' | 'east' | 'west').
    * Новая полоса продолжает высоты края (без обрыва) и покрыта слоем 0 (трава). Прежние плитки переносятся как есть.
+   * opts.flat — высота (м): полоса — ровная земля на ней, от края к ней — плавный переход (EXTEND_RAMP, не длиннее полосы).
    */
-  extended(dir, amount) {
+  extended(dir, amount, { flat = null } = {}) {
     let { x0, z0, sizeX, sizeZ } = this;
     if (dir === 'east') sizeX += amount;
     else if (dir === 'west') { x0 -= amount; sizeX += amount; }
@@ -1399,16 +1427,23 @@ export class Terrain {
     const edge = dir === 'east' ? { ...ob, minX: ob.maxX } : dir === 'west' ? { ...ob, maxX: ob.minX } : dir === 'north' ? { ...ob, minZ: ob.maxZ } : { ...ob, maxZ: ob.minZ };
     let anyB = false;
     this._eachLeaf((lf) => { if (lf.b) anyB = true; });
+    const ramp = Math.min(EXTEND_RAMP, amount), level = flat === null ? 0 : clamp(flat, 0, this.maxHeight);
+    // насколько точка за прежним краем (в сторону расширения)
+    const out = dir === 'east' ? (x) => x - ob.maxX : dir === 'west' ? (x) => ob.minX - x : null;
+    const outZ = dir === 'north' ? (z) => z - ob.maxZ : dir === 'south' ? (z) => ob.minZ - z : null;
     const smp = {
       M: levelForStep(this._finestStep(edge)),
-      h: (x, z) => this.heightAt(x, z),
+      h: flat === null ? (x, z) => this.heightAt(x, z) : (x, z) => {
+        const t = smoothstep01((out ? out(x) : outZ(z)) / ramp), e = this.heightAt(x, z);
+        return e + (level - e) * t;
+      },
       s: (x, z) => (inOld(x, z) ? this.layerAt(x, z) : 0),
       b: anyB ? (x, z) => (inOld(x, z) ? this._baseAt(x, z) : NaN) : null,
     };
     const tiles = new Map();
     for (const key of this._tileKeys()) tiles.set(key, cloneNode(this._tileByKey(key)));
     return new Terrain({
-      cell: this.cell, maxHeight: this.maxHeight, customLayers: this.customLayers,
+      cell: this.cell, maxHeight: this.maxHeight, baseHeight: this.baseHeight, customLayers: this.customLayers,
       sizeX, sizeZ, x0, z0, _tiles: tiles, _sampler: smp,
       _prepare: (T) => { for (const key of tiles.keys()) { const r = T._tileByKey(key); if (r) T._fixOutside(r, ob, smp); } },
     });
@@ -1445,7 +1480,7 @@ export class Terrain {
   // Правки ищутся только в плитках, помеченных изменёнными (_mark): всё, что меняет данные, обязано их пометить.
 
   /** Потолок высоты и свои слои — их отмена хранит целиком (это мало). */
-  undoSettings() { return { maxHeight: this.maxHeight, customLayers: structuredClone(this.customLayers) }; }
+  undoSettings() { return { maxHeight: this.maxHeight, baseHeight: this.baseHeight, customLayers: structuredClone(this.customLayers) }; }
 
   /** Копия формы и всех плиток — опорная точка для patchTo. Плитки копии и заплаток не меняются. */
   copyState() {
@@ -1503,7 +1538,7 @@ export class Terrain {
       if (node) tiles.set(key, cloneNode(node)); else tiles.delete(key);
     }
     const terrain = new Terrain({
-      cell: this.cell, maxHeight: this.maxHeight, customLayers: this.customLayers,
+      cell: this.cell, maxHeight: this.maxHeight, baseHeight: this.baseHeight, customLayers: this.customLayers,
       x0: p.x0, z0: p.z0, sizeX: p.sizeX, sizeZ: p.sizeZ, _tiles: tiles,
     });
     return { terrain, inverse: { ...shapeOf(this), tiles: inv } };

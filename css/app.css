@@ -293,6 +293,8 @@ textarea.mono { font-family: ui-monospace, monospace; font-size: 12px; }
   color: #fff; font: 500 12px/1.2 system-ui, sans-serif; }
 .edge-ext input::placeholder { color: #9cc3dd; }
 .edge-ext input:focus { border-color: #8fd3ff; }
+.edge-ext .edge-keep { display: inline-flex; align-items: center; gap: 4px; padding: 0 6px 0 2px; color: #cfe6f5; cursor: pointer; white-space: nowrap; }
+.edge-ext .edge-keep input { -moz-appearance: auto; appearance: auto; width: auto; margin: 0; padding: 0; border: 0; background: none; accent-color: #8fd3ff; }
 .edge-ext input:invalid { border-color: var(--danger); }
 .edge-ext .edge-plus { font-size: 15px; margin-right: 1px; }
 .edge-ext .edge-unit { margin-left: 2px; }
