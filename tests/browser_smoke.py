@@ -2,7 +2,8 @@
 """Проверка редактора в настоящем браузере (headless Chromium через Playwright) — для CI.
 
 1. tests/unit.html — юнит-тесты в браузере (те же, что `npm test`, но в Chromium).
-2. index.html?2d на русском и английском — редактор загружается без ошибок, по каждому шаблону создаётся мир,
+2. Первый вход открывает пример «Деревня у реки» один раз. index.html?2d на русском и английском — редактор
+   загружается без ошибок, по каждому шаблону создаётся мир,
    на английском в интерфейсе не остаётся русского текста.
 3. tests/ui-smoke.html — та же проверка шаблонов в 3D-ветке кода (рендерер-заглушка вместо WebGL).
 
@@ -102,6 +103,44 @@ CYRILLIC_LEFT = """() => {
 }"""
 
 
+WORLD_STATE = """() => ({
+  name: document.querySelector('#world-name').value,
+  objects: document.querySelectorAll('#scene-list .list-item').length,
+  saved: !!localStorage.getItem('protolevel.autosave.v1'),
+})"""
+
+
+def wait_editor(page):
+    page.wait_for_function("document.querySelector('#mode-hint')?.textContent.length > 0", timeout=30000)
+
+
+def first_visit_checks(browser, base):
+    """Первый вход — пример «Деревня у реки», он сразу в автосохранении; больше пример сам не появляется."""
+    print('· первый вход (index.html?2d, en)')
+    page, errors = open_page(browser, base + '/index.html?2d', 'en')
+    wait_editor(page)
+    r = page.evaluate(WORLD_STATE)
+    check(r['name'] == 'Riverside village' and r['objects'] >= 10 and r['saved'],
+          f'первый вход: ожидался сохранённый пример «Riverside village», получено {r}')
+    page.reload()
+    wait_editor(page)
+    r = page.evaluate(WORLD_STATE)
+    check(r['name'] == 'Riverside village', f'второй вход: пример не восстановлен из автосохранения: {r}')
+    page.evaluate(MAKE_WORLD, 'empty')
+    page.wait_for_timeout(1000)  # автосохранение через 0,7 с после правки
+    page.reload()
+    wait_editor(page)
+    r = page.evaluate(WORLD_STATE)
+    check(r['objects'] == 0, f'после «Нового мира» снова открылся пример: {r}')
+    page.evaluate("localStorage.removeItem('protolevel.autosave.v1')")
+    page.reload()
+    wait_editor(page)
+    r = page.evaluate(WORLD_STATE)
+    check(r['objects'] == 0, f'без автосохранения у вернувшегося пользователя снова открылся пример: {r}')
+    check(not errors, f'первый вход: ошибки JS: {errors[:5]}')
+    page.context.close()
+
+
 def editor_checks(browser, base, path, lang, templates):
     print(f'· {path} ({lang})')
     page, errors = open_page(browser, base + path, lang)
@@ -155,6 +194,7 @@ def main():
             check(not errors, f'unit.html: ошибки JS: {errors[:5]}')
             page.context.close()
 
+            first_visit_checks(browser, base)
             for lang in ('ru', 'en'):
                 editor_checks(browser, base, '/index.html?2d', lang, ['village', 'arena', 'pass', 'empty'])
             editor_checks(browser, base, '/tests/ui-smoke.html', 'ru', ['village', 'pass'])

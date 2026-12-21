@@ -398,6 +398,7 @@ export default {
  "3D недоступен: {reason}": "3D is unavailable: {reason}",
  "2D-режим: {reason}. Вид сверху, все инструменты работают.": "2D mode: {reason}. Top view, all tools work.",
  "Восстановлен автосейв «{name}»": "Autosave “{name}” restored",
+ "Это пример «{name}»: осмотритесь или нажмите ▶ Прогулка. Свой мир — Файл → Новый мир…": "This is the “{name}” sample: look around or press ▶ Playtest. To start your own world: File → New world…",
  "{sx}×{sz} м, высоты {min}–{max} м": "{sx}×{sz} m, heights {min}–{max} m",
  "изолинии через {step} м": "contours every {step} m",
  "С (+Z)": "N (+Z)",

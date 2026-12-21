@@ -82,6 +82,7 @@ WebGL: `bash tests/mk_smoke.sh`.
   the Scene and Groups tabs and the properties of the selection, split into collapsible sections.
 - **World templates:** the New world dialog can start from a ready example: Riverside village (open world),
   Arena (team-versus-team combat), Mountain pass (linear level), or from an empty map.
+  The first time you open the editor it shows Riverside village, so there is something to explore and walk through.
 - **Terrain:** Raise, Lower, Smooth, Flatten, Noise, Paint and Detail brushes. 8 built-in surface layers plus your own
   (“＋ Custom layer”: name and color, stored in the world, exported to `world.json`, Unity and Godot).
 - **The terrain grid adapts to detail:** flat ground is stored as 4 m squares. Where you paint, the grid gets finer by
