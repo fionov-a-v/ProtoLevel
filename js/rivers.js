@@ -23,6 +23,16 @@ export function widthsOf(p) {
   return Array.isArray(p.widths) && p.widths.length === p.points.length ? p.widths : p.points.map(() => p.width);
 }
 
+/** Линии врезанных рек мира: id → { points, widths, closed, joins } — запомнить до правки (см. recarveEdited в carve.js). */
+export function riverBeds(world) {
+  const out = new Map();
+  for (const p of world.paths) {
+    if (p.kind !== 'river' || !p.carved || p.points.length < 2) continue;
+    out.set(p.id, { points: p.points.map((q) => [...q]), widths: [...widthsOf(p)], closed: !!p.closed, joins: p.joins ?? null });
+  }
+  return out;
+}
+
 /** Ширина на отрезке seg (от точки seg к следующей) в доле t. */
 export function widthOn(ws, seg, t) {
   const a = ws[seg], b = ws[(seg + 1) % ws.length];

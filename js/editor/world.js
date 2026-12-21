@@ -6,7 +6,8 @@ import { MAX_EXTEND } from '../terrain.js';
 import { applyTransform, buildObjectMesh } from '../objects.js';
 import { buildContour, buildNote, buildPath, buildWall, buildZone, disposeVisual, labelOf, paintOverlay } from '../annotations.js';
 import { centroid, r2 } from '../geom.js';
-import { syncJoins } from '../rivers.js';
+import { riverBeds, syncJoins } from '../rivers.js';
+import { recarveEdited } from '../carve.js';
 import { History } from '../history.js';
 import * as io from '../io.js';
 import { t as tr } from '../i18n.js';
@@ -18,7 +19,7 @@ import { registerCatalog, renderPrefabPanel } from './prefabs.js';
 import { renderSceneList } from './scene-list.js';
 import { annoRoot, objectsRoot, orbit, persp, ruler, scatterView, scene, top, vis } from './scene.js';
 import { select, selectMany, updateHandles, updateSelBox } from './selection.js';
-import { refreshInspectorValues } from './inspector.js';
+import { refreshInspectorValues, renderInspector } from './inspector.js';
 import { cancelDraft, renderScatterCounts, setTool } from './tools.js';
 import { updateOrtho } from './view.js';
 import { minimap } from './view2d-mode.js';
@@ -33,6 +34,10 @@ import { CONTOUR_COLOR, cview, resetContourCache, syncContours } from './contour
 // tUndo.open — последняя запись, чья заплатка ещё не посчитана: record() вызывают ДО правки, поэтому заплатку
 // считают при следующем обращении к истории, когда правка закончена.
 const tUndo = { base: null, open: null };
+// Линии врезанных рек на момент последнего history.record — до правки ({ snap: запись, beds }). После правки
+// (markDirty) реки, которые потеряли отметку carved (сдвинули точки, сменили ширину), перекапываются под новую
+// линию в том же шаге отмены.
+let bedsBefore = null;
 
 /** Досчитать заплатку открытой записи и подтянуть копию рельефа к текущему. */
 function settleTerrainUndo() {
@@ -55,9 +60,11 @@ export const history = new History(
       layers: JSON.stringify({ ...Object.fromEntries(io.LAYER_KEYS.map((k) => [k, app.world[k]])), contours: app.world.contours ?? [], scatter: app.world.scatter ?? {}, groups: app.world.groups ?? [] }),
     };
     tUndo.open = snap;
+    bedsBefore = { snap, beds: riverBeds(app.world) };
     return snap;
   },
   (snap, cur) => {
+    bedsBefore = null; // отмена и повтор возвращают и реки, и рельеф — перекапывать нечего
     const T = app.world.terrain, st = snap.settings;
     // потолок и свои слои — до заплатки: от слоёв зависят цвета вершин
     const layersChanged = JSON.stringify(st.customLayers ?? []) !== JSON.stringify(T.customLayers);
@@ -80,6 +87,7 @@ export const history = new History(
 export let saveTimer = null;
 export function markDirty() {
   syncRivers();
+  recarveRivers();
   syncContours(); // горизонтали поменялись — рельеф под ними пересчитывается
   minimap.invalidate();
   clearTimeout(saveTimer);
@@ -91,6 +99,18 @@ export function syncRivers() {
   for (const id of ids) rebuildVis(id);
   if (ids.length) { updateHandles(); refreshInspectorValues(); }
   return ids;
+}
+/** Врезанные реки, у которых правка сняла отметку carved, — русло под новую линию (в том же шаге отмены). */
+function recarveRivers() {
+  const b = bedsBefore;
+  bedsBefore = null;
+  // запись могли отбросить (history.discard — правки не было): её линии уже не «до правки»
+  if (!b?.beds.size || history.undoStack.at(-1) !== b.snap) return;
+  const ids = recarveEdited(app.world.terrain, app.world, b.beds);
+  if (!ids.length) return;
+  rebuildDraped();
+  if (ids.includes(app.selectedId)) renderInspector();
+  toast(tr('Русло перекопано под изменённую реку: {ids}. Ctrl+Z — отменить.', { ids: ids.join(', ') }), false, true);
 }
 export function autosaveNow() {
   clearTimeout(saveTimer);

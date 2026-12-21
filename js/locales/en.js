@@ -883,5 +883,5 @@ export default {
  "притоки: {ids}": "tributaries: {ids}",
  " · впадает в {main}": " · flows into {main}",
  "Ручей": "Brook",
- "Русло {id} перекопано под новую ширину, уровень воды прежний. Ctrl+Z — отменить.": "{id}: the riverbed was re-dug for the new width, the water level stays the same. Ctrl+Z to undo."
+ "Русло перекопано под изменённую реку: {ids}. Ctrl+Z — отменить.": "Riverbed re-dug to fit the edited river: {ids}. Ctrl+Z to undo."
 };

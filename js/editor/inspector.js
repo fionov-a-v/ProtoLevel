@@ -5,7 +5,7 @@ import {
   ZONE_BY_ID, ZONE_KINDS, pathColor,
 } from '../catalog.js';
 import { polygonArea, polylineLength, r1, r2 } from '../geom.js';
-import { carvePath, gradeLimit, maxGrade, recarveWidths } from '../carve.js';
+import { carvePath, gradeLimit, maxGrade } from '../carve.js';
 import { MIN_RIVER_WIDTH, canJoin, keepWidths, riverById, scaleWidths, setWidthAt, syncJoins, tributariesOf, widthsOf } from '../rivers.js';
 import { tn, t as tr } from '../i18n.js';
 import { app } from './state.js';
@@ -281,10 +281,8 @@ $('#inspector-body').addEventListener('change', (ev) => {
     const w = parseFloat(el.value);
     if (i < 0 || !Number.isFinite(w)) { refreshInspectorValues(); return; }
     history.record();
-    const old = widthsOf(e), carved = e.carved;
     setWidthAt(e, i, Math.max(MIN_RIVER_WIDTH, r2(w)));
-    delete e.carved; // русло было под прежней шириной
-    if (carved) recarveRiver(e, old);
+    delete e.carved; // русло было под прежней шириной (markDirty перекопает его под новую)
     rebuildVis(e.id);
     updateHandles();
     renderInspector();
@@ -326,10 +324,8 @@ $('#inspector-body').addEventListener('change', (ev) => {
       if (f === 'rotY') num = ((num % 360) + 360) % 360;
       if (f === 'width' && type === 'path') {
         // у реки с разной шириной — вся река в той же пропорции; русло или полотно под прежней шириной
-        const old = widthsOf(e), carved = e.carved;
         if (e.kind === 'river') scaleWidths(e, Math.max(MIN_RIVER_WIDTH, r2(num))); else e.width = r2(num);
         delete e.carved;
-        if (carved && e.kind === 'river') recarveRiver(e, old);
         break;
       }
       if (f.includes('.')) { const [a, i] = f.split('.'); e[a][+i] = r2(num); } else e[f] = r2(num);
@@ -376,14 +372,6 @@ $('#inspector-body').addEventListener('click', (e) => {
 });
 
 /** Врезать выбранную дорогу/реку в рельеф. */
-/** Ширина врезанной реки сменилась: русло — под новую ширину на прежнем уровне воды (в том же шаге отмены). */
-export function recarveRiver(e, oldWidths) {
-  const r = recarveWidths(app.world.terrain, e, oldWidths, app.world);
-  if (!r.changed) return;
-  rebuildDraped();
-  toast(tr('Русло {id} перекопано под новую ширину, уровень воды прежний. Ctrl+Z — отменить.', { id: e.id }), false, true);
-}
-
 function carveSelected() {
   const f = findEnt(app.selectedId);
   if (f?.type !== 'path' || !['road', 'river'].includes(f.e.kind) || f.e.points.length < 2) return;

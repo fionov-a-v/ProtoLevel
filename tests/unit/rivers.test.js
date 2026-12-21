@@ -1,9 +1,9 @@
 // Реки: ширина в каждой точке, притоки, врезка с устьем, полоса воды, ИИ-операции и сохранение.
 import { test, eq as same, deepEq, near, ok, throws } from './harness.js';
 import { Terrain } from '../../js/terrain.js';
-import { carvePath, recarveWidths, riverLevelAt } from '../../js/carve.js';
+import { carvePath, recarveEdited, recarveRiver, riverLevelAt } from '../../js/carve.js';
 import {
-  bandDist, canJoin, clipAtMouth, keepWidths, mouthAt, nearestOnPath, remapWidths, riverDepth, sampleBand, scaleWidths,
+  bandDist, canJoin, clipAtMouth, keepWidths, mouthAt, nearestOnPath, remapWidths, riverBeds, riverDepth, sampleBand, scaleWidths,
   setWidthAt, syncJoins, tidyWidths, waterLift, widthOn, widthsOf,
 } from '../../js/rivers.js';
 import { buildWorldJson, deserializeProject, emptyWorld, layersFromWorldJson, normalizePath, serializeProject } from '../../js/io.js';
@@ -177,7 +177,7 @@ test('реки: ширину врезанной реки сменили — ру
   setWidthAt(r, 1, 16); // плёс
   setWidthAt(r, 2, 3);  // протока
   delete r.carved;
-  recarveWidths(t, r, old);
+  recarveRiver(t, r, { points: r.points.map((q) => [...q]), widths: old, closed: false });
   eq(r.carved, true);
   const after = at.map(([x, z]) => riverLevelAt(t, r, x, z));
   for (let i = 0; i < at.length; i++) near(after[i], before[i], 0.02, `уровень воды у точки ${i} не сдвинулся`);
@@ -188,6 +188,50 @@ test('реки: ширину врезанной реки сменили — ру
   near(t.heightAt(40.7 + nx * 3, 30.2 + nz * 3), before[1], 0.1, 'старое русло засыпано');
   // дальше — повторная врезка ничего не меняет
   eq(carvePath(t, r).changed, 0);
+});
+
+test('реки: вершину врезанной реки сдвинули — русло под новой линией без двойной глубины, старое засыпано', () => {
+  const ground = (x, z) => 20 + z * 0.03 + Math.sin(x / 17) * 1.5;
+  for (const shift of [2, 15]) {
+    const t = new Terrain({ sizeX: 200, sizeZ: 200, cell: 1, maxHeight: 60, baseHeight: 10 });
+    shapeTerrain(t, ground);
+    const r = river({ id: 'r', points: [[100.3, 190.2], [99.7, 140.1], [101.2, 100.4], [100.1, 60.3], [99.6, 10.2]], width: 8 });
+    const w = { paths: [r] };
+    carvePath(t, r);
+    const L = riverLevelAt(t, r, 101.2, 100.4);
+    const far = [[100.1, 180], [99.8, 20]].map(([x, z]) => t.heightAt(x, z));
+    const beds = riverBeds(w);
+    delete r.carved; // отметку сняли, а линия та же (сменили перепады высот) — не перекапывать
+    eq(recarveEdited(t, w, beds), []);
+    r.points[2] = [101.2 + shift, 100.4]; // так делает любая правка линии
+    eq(recarveEdited(t, w, beds), ['r'], `сдвиг ${shift}: перекопана`);
+    eq(r.carved, true);
+    const L1 = riverLevelAt(t, r, 101.2 + shift, 100.4);
+    if (shift === 2) near(L1, L, 0.02, 'новое русло по старому — вода на прежнем уровне');
+    else ok(L1 > L && L1 < ground(101.2 + shift, 100.4), 'в стороне — уровень по земле');
+    near(t.heightAt(101.2 + shift, 100.4), L1 - riverDepth(8), 0.05, `сдвиг ${shift}: дно на глубину русла, не вдвое`);
+    if (shift === 15) near(t.heightAt(101.2, 100.4), L, 0.05, 'старое русло засыпано до прежней воды');
+    eq([[100.1, 180], [99.8, 20]].map(([x, z]) => t.heightAt(x, z)), far, 'дальние участки не тронуты');
+    eq(carvePath(t, r).changed, 0, 'повторная врезка — без изменений');
+  }
+});
+
+test('реки: ИИ сдвигает врезанную реку с притоком — обе перекопаны, устье на новой оси', () => {
+  const w = emptyWorld({ name: 'R', sizeX: 200, sizeZ: 200, baseHeight: 10, maxHeight: 40 });
+  shapeTerrain(w.terrain, (x, z) => 20 + z * 0.03 + Math.abs(x - 100) * 0.04);
+  runOp(w, 'draw_path', { kind: 'river', id: 'river_01', points: [[100, 190], [100, 100], [100, 10]], width: 10 });
+  runOp(w, 'draw_path', { kind: 'river', id: 'river_02', points: [[180, 150], [140, 120], [100, 104]], width: 3, joins: 'river_01' });
+  runOp(w, 'carve_path', { id: 'river_02' });
+  runOp(w, 'carve_path', { id: 'river_01' });
+  const L = riverLevelAt(w.terrain, w.paths[0], 100, 60);
+  const { result, changes } = runOp(w, 'move_entities', { ids: ['river_01'], dx: -20 });
+  eq(result.recarvedRivers, ['river_01', 'river_02'], 'главная раньше притока');
+  eq(changes.terrain, true);
+  ok(w.paths.every((p) => p.carved), 'обе врезаны');
+  eq(w.paths[1].points[2], [80, 104], 'устье на новой оси');
+  near(w.terrain.heightAt(100, 60), L, 0.1, 'старое русло засыпано до прежней воды');
+  ok(w.terrain.heightAt(80, 60) < riverLevelAt(w.terrain, w.paths[0], 80, 60) - riverDepth(10) + 0.05, 'новое русло вырыто');
+  eq(runOp(w, 'carve_path', { id: 'river_01' }).result.carvedCells, 0, 'всё на месте');
 });
 
 test('реки: узкий ручей врезается на сетке 0,5 м', () => {
@@ -245,7 +289,7 @@ test('реки: ИИ-операции — widths, joins, перенос усть
   // у врезанной реки сменили ширину — русло перекопано на прежнем уровне, река врезана
   const lv = riverLevelAt(w.terrain, w.paths[0], 90, 60);
   const u = runOp(w, 'update_entities', { updates: [{ id: 'river_01', widths: [4, 14, 10, 4] }] });
-  eq(u.result.recarved, ['river_01']);
+  eq(u.result.recarvedRivers, ['river_01']);
   eq(u.changes.terrain, true);
   eq(w.paths[0].carved, true);
   near(riverLevelAt(w.terrain, w.paths[0], 90, 60), lv, 0.02);
@@ -285,6 +329,16 @@ test('реки: повторная врезка реки шаблона не м�
   const lv = at.map(([x, z]) => riverLevelAt(T, rv, x, z, w));
   const old = widthsOf(rv);
   setWidthAt(rv, 4, 21.5);
-  recarveWidths(T, rv, old, w);
+  recarveRiver(T, rv, { points: rv.points.map((q) => [...q]), widths: old, closed: false }, w);
   at.forEach(([x, z], i) => near(riverLevelAt(T, rv, x, z, w), lv[i], 0.01, `уровень у (${x}, ${z})`));
+  // новую вершину оттянули на 10 м вбок, на старый откос: ниже по течению вода не опускается
+  const beds = riverBeds(w);
+  rv.points.splice(4, 0, [70, 120]);
+  rv.widths.splice(4, 0, 9);
+  delete rv.carved;
+  eq(recarveEdited(T, w, beds), ['river_01']);
+  near(riverLevelAt(T, rv, 70, 120, w), lv[3], 0.01, 'у новой вершины');
+  at.slice(3).forEach(([x, z], i) => near(riverLevelAt(T, rv, x, z, w), lv[3 + i], 0.01, `уровень у (${x}, ${z}) после сдвига`));
+  near(T.heightAt(80, 120), lv[3], 0.02, 'старое русло засыпано до воды');
+  eq(carvePath(T, rv, w).changed, 0);
 });

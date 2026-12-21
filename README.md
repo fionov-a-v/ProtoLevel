@@ -108,7 +108,8 @@ WebGL: `bash tests/mk_smoke.sh`.
   for each kind (say, trees 6–12 m), and keep plants off roads, water and steep slopes. Shift erases.
 - **Rivers and tributaries:** a river's width can change from point to point. Drag the blue points on the banks, or
   type the width of the selected point in the inspector, so the river spreads out into a pool or narrows into a channel.
-  If the river is carved, its bed is re-dug for the new width right away, and the water level stays the same.
+  If the river is carved, its bed is re-dug right away when you change the width or move points: where the new bed
+  follows the old one, the water keeps its level, and the old bed off to the side is filled in.
   Drag a river's end onto another river and it snaps to that river's axis: the river becomes a tributary. A tributary
   follows the main river when you move it.
 - **Carving into the terrain:** the **Carve into terrain** button on a road levels the roadbed and limits the grade by

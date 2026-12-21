@@ -3,14 +3,14 @@
 import * as THREE from 'three';
 import { BRUSHES } from '../catalog.js';
 import { r2 } from '../geom.js';
-import { MIN_RIVER_WIDTH, keepWidths, mouthAt, setWidthAt, widthsOf } from '../rivers.js';
+import { MIN_RIVER_WIDTH, keepWidths, mouthAt, setWidthAt } from '../rivers.js';
 import { t as tr } from '../i18n.js';
 import { app, state } from './state.js';
 import { $, DEG, LAYERS, ptsOf, toast } from './common.js';
 import { redo, saveProject, undo } from './files.js';
 import { isHidden, isLocked } from './groups.js';
 import { renderSceneList } from './scene-list.js';
-import { recarveRiver, refreshInspectorValues, renderInspector } from './inspector.js';
+import { refreshInspectorValues, renderInspector } from './inspector.js';
 import {
   RING_N, brushRing, canvas, orbit, ringGeo, ruler, setWheelHandler, tc, top, viewport,
 } from './scene.js';
@@ -284,7 +284,7 @@ canvas.addEventListener('pointerdown', (e) => {
     history.record();
     if (h.bank !== undefined) {
       app.activeVertex = { id: app.selectedId, index: h.bank };
-      wdrag = { index: h.bank, old: widthsOf(f.e), carved: !!f.e.carved }; // ширина, под которую вырыто русло
+      wdrag = { index: h.bank };
       canvas.setPointerCapture(e.pointerId);
       updateHandles();
       refreshInspectorValues();
@@ -337,16 +337,7 @@ window.addEventListener('pointerup', () => {
     markDirty();
     renderScatterCounts();
   }
-  if (wdrag) {
-    // у врезанной реки русло — под новую ширину на прежнем уровне воды
-    const f = findEnt(app.selectedId);
-    if (wdrag.carved && f?.type === 'path') {
-      if (String(widthsOf(f.e)) === String(wdrag.old)) f.e.carved = true; else recarveRiver(f.e, wdrag.old);
-    }
-    wdrag = null;
-    renderInspector();
-    markDirty();
-  }
+  if (wdrag) { wdrag = null; renderInspector(); markDirty(); } // markDirty перекопает русло врезанной реки
   if (vdrag) {
     const f = findEnt(app.selectedId);
     if (f?.type === 'path' && f.e.joins !== vdrag.joins) {
