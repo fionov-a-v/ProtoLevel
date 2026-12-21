@@ -86,9 +86,10 @@ WebGL: `bash tests/mk_smoke.sh`.
   (“＋ Custom layer”: name and color, stored in the world, exported to `world.json`, Unity and Godot).
 - **The terrain grid adapts to detail:** flat ground is stored as 4 m squares. Where you paint, the grid gets finer by
   itself, down to 2, 1 or 0.5 m (about a third of the brush radius), and coarser again when you release the button if
-  the shape allows (2 cm tolerance). The Detail brush (8) pins a 1 or 0.5 m step, and Coarsen (or Shift) unpins it;
-  while it is selected, the 3D view colors the terrain by grid step. Large flat maps take several times less memory
-  and file space.
+  the shape allows (2 cm tolerance). The Detail brush (8) pins a 1 or 0.5 m step, and Coarsen (or Shift) unpins it.
+  It works with the brush or with a box: switch to **Box** (or press 8 again) and drag a rectangle to set the step in
+  all of it. While Detail is selected, the 3D view colors the terrain by grid step. Large flat maps take several times
+  less memory and file space.
 - **Contours (lasso, H):** the Lasso brush (7) outlines an area — freehand by dragging, or by points with clicks
   (press 7 again to switch; close with a click on the first point, Enter or a double-click) — and turns it into a contour — a plateau at the chosen
   level with a transition around it: smooth, straight, convex, concave or cliff, with its width, outside or inside

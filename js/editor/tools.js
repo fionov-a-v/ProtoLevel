@@ -185,7 +185,8 @@ export function setTool(tool, { panel } = {}) {
   if (tool !== 'ruler' && state.tool === 'ruler') { ruler.clear(); updateRulerInfo(null); }
   state.tool = tool;
   showPanel(panel ?? (tool === 'place' ? 'objects' : tool));
-  canvas.style.cursor = ['wall', 'zone', 'path', 'note', 'place', 'ruler'].includes(tool) || (tool === 'terrain' && state.brush === 'lasso') ? 'crosshair' : '';
+  canvas.style.cursor = ['wall', 'zone', 'path', 'note', 'place', 'ruler'].includes(tool) ||
+    (tool === 'terrain' && (state.brush === 'lasso' || (state.brush === 'detail' && state.detailShape === 'box'))) ? 'crosshair' : '';
   brushRing.visible = false;
   renderDrawPanel();
   updateGizmo();
@@ -202,7 +203,7 @@ export function setBrush(id) {
   $('#lasso-opts').style.display = id === 'lasso' ? '' : 'none';
   $('#detail-opts').style.display = id === 'detail' ? '' : 'none';
   $('#terrain-panel').classList.toggle('lasso', id === 'lasso');
-  if (state.tool === 'terrain') canvas.style.cursor = id === 'lasso' ? 'crosshair' : '';
+  if (state.tool === 'terrain') canvas.style.cursor = id === 'lasso' || (id === 'detail' && state.detailShape === 'box') ? 'crosshair' : '';
   if (id === 'lasso') renderLassoPanel();
   if (state.tool !== 'terrain') setTool('terrain');
   updateModeHint();
@@ -212,6 +213,14 @@ export function setBrush(id) {
 export function setDetailMode(mode) {
   state.detail = mode === 'coarse' || mode === 0.5 ? mode : 1;
   document.querySelectorAll('#detail-mode [data-detail]').forEach((b) => b.classList.toggle('active', b.dataset.detail === String(state.detail)));
+  updateModeHint();
+}
+
+/** «Детализация» кистью ('brush') или рамкой ('box'). */
+export function setDetailShape(shape) {
+  state.detailShape = shape === 'box' ? 'box' : 'brush';
+  document.querySelectorAll('#detail-shape [data-shape]').forEach((b) => b.classList.toggle('active', b.dataset.shape === state.detailShape));
+  if (state.tool === 'terrain' && state.brush === 'detail') canvas.style.cursor = state.detailShape === 'box' ? 'crosshair' : '';
   updateModeHint();
 }
 
@@ -291,7 +300,12 @@ export function updateModeHint() {
   else if (tool === 'terrain' && lassoByPoints()) t = tr('Лассо по точкам: ЛКМ — точка, щелчок по первой / Enter / двойной щелчок — замкнуть, Backspace — убрать точку, Esc — отмена');
   else if (tool === 'terrain' && state.brush === 'lasso' && lassoOpts.mode === 'points') t = tr('Лассо по точкам: щёлкайте по контуру области (зажимать не нужно); 7 — обводка от руки, H — горизонтали');
   else if (tool === 'terrain' && state.brush === 'lasso') t = tr('Лассо: обведите область мышью, задайте уровень и переход слева; Enter — применить, Esc — отмена, 7 — по точкам, H — горизонтали');
-  else if (tool === 'terrain' && state.brush === 'detail') t = tr('Детализация: ЛКМ — закрепить шаг {step} под кистью, Shift — огрубить, [ ] — радиус', { step: state.detail === 'coarse' ? tr('4 м (огрубить)') : state.detail === 0.5 ? tr('0,5 м') : tr('1 м') });
+  else if (tool === 'terrain' && state.brush === 'detail') {
+    const step = state.detail === 'coarse' ? tr('4 м (огрубить)') : state.detail === 0.5 ? tr('0,5 м') : tr('1 м');
+    t = state.detailShape === 'box'
+      ? tr('Детализация рамкой: протяните рамку — в ней шаг {step}, Shift — огрубить, Esc — отмена, 8 — кистью', { step })
+      : tr('Детализация: ЛКМ — закрепить шаг {step} под кистью, Shift — огрубить, [ ] — радиус, 8 — рамкой', { step });
+  }
   else if (tool === 'terrain') t = tr('Кисть «{name}»: ЛКМ — рисовать, Shift — инверсия, [ ] — радиус', { name: BRUSHES.find((b) => b.id === state.brush).label });
   else if (tool === 'place') t = tr('Расстановка «{name}»: ЛКМ — поставить, Q/E — поворот ({rot}°), Esc — закончить', { name: PRESET_BY_ID[state.placePreset]?.label, rot: state.ghostRot });
   else if (tool === 'wall') t = tr('Стена «{name}»: ЛКМ — точки, двойной клик/Enter — готово, Esc — отмена', { name: WALL_BY_ID[state.wallType].label });

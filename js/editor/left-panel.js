@@ -4,7 +4,7 @@ import { BRUSHES, KINDS, PRESETS } from '../catalog.js';
 import { parseExtendAmount } from '../terrain.js';
 import { t as tr } from '../i18n.js';
 import { app, state } from './state.js';
-import { DRAW_DEFS, cancelPlacement, openPanel, renderDrawPanel, renderScatterCounts, renderScatterHeights, renderScatterPanel, setScatterHeight, setBrush, setDetailMode, setRadius, setScatterRadius, setTool, startPlacement, updateDraftPreview, updateModeHint } from './tools.js';
+import { DRAW_DEFS, cancelPlacement, openPanel, renderDrawPanel, renderScatterCounts, renderScatterHeights, renderScatterPanel, setScatterHeight, setBrush, setDetailMode, setDetailShape, setRadius, setScatterRadius, setTool, startPlacement, updateDraftPreview, updateModeHint } from './tools.js';
 import { applySnapSettings } from './input.js';
 import { extendMap, history, markDirty, rebuildAll } from './world.js';
 import { focusSelected } from './operations.js';
@@ -66,6 +66,11 @@ export function buildLeftPanel() {
     if (b) setDetailMode(b.dataset.detail === 'coarse' ? 'coarse' : +b.dataset.detail);
   });
   setDetailMode(state.detail);
+  $('#detail-shape').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-shape]');
+    if (b) setDetailShape(b.dataset.shape);
+  });
+  setDetailShape(state.detailShape);
   $('#flatten-height').addEventListener('change', (e) => { state.flattenHeight = +e.target.value || 0; });
   $('#opt-snap').addEventListener('change', (e) => { state.snap = e.target.checked; applySnapSettings(); });
   $('#opt-ground').addEventListener('change', (e) => { state.ground = e.target.checked; });

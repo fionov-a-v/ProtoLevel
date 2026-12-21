@@ -11,6 +11,7 @@ export const state = {
   placePreset: null,
   ghostRot: 0,
   detail: 1,               // кисть «Детализация»: 1 | 0.5 (шаг сетки, м) | 'coarse' (огрубить)
+  detailShape: 'brush',    // «Детализация» кистью ('brush') или рамкой ('box')
   flattenFixed: false,
   flattenHeight: 5,
   snap: true,

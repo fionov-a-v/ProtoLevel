@@ -25,7 +25,7 @@ import {
 } from './operations.js';
 import {
   addDraftPoint, cancelDraft, cancelPlacement, finishDraft, openPanel, renderScatterCounts, scatterAt, setBrush,
-  setRadius, setScatterRadius, setTool, snapXZ, updateDraftPreview, updateModeHint, updateRuler,
+  setDetailShape, setRadius, setScatterRadius, setTool, snapXZ, updateDraftPreview, updateModeHint, updateRuler,
   updateRulerInfo,
 } from './tools.js';
 import { setTopView, updateOrtho } from './view.js';
@@ -42,6 +42,15 @@ let wdrag = null; // ручка ширины реки на берегу
 let bodyDrag = null; // перетаскивание стены/зоны/пути/заметки целиком
 export let scatterStroke = null; // мазок кисти разброса
 let boxSel = null;        // рамка выбора (Shift+перетаскивание): { x0, y0, x1, y1 } в координатах окна
+let zoneSel = null;       // рамка «Детализации»: { a: [x, z], b: [x, z], invert } — углы в метрах мира
+
+/** Рамка «Детализации», которую сейчас тянут: { minX, minZ, maxX, maxZ } в метрах или null. */
+export function detailZoneBox() {
+  if (!zoneSel) return null;
+  const [ax, az] = zoneSel.a, [bx, bz] = zoneSel.b;
+  return { minX: Math.min(ax, bx), minZ: Math.min(az, bz), maxX: Math.max(ax, bx), maxZ: Math.max(az, bz) };
+}
+const detailByBox = () => state.tool === 'terrain' && state.brush === 'detail' && state.detailShape === 'box';
 
 setWheelHandler(onWheel);
 tc.addEventListener('dragging-changed', (e) => {
@@ -107,8 +116,25 @@ export function updateHover() {
     ? `X ${app.hit.x.toFixed(1)}   Z ${app.hit.z.toFixed(1)}   ${tr('высота {h} м', { h: app.hit.y.toFixed(2) })}   ${app.world.terrain.layers[app.world.terrain.layerAt(app.hit.x, app.hit.z)]?.label ?? ''}`
     : '—';
 
-  brushRing.visible = ((state.tool === 'terrain' && state.brush !== 'lasso') || state.tool === 'scatter') && !!app.hit;
-  if (brushRing.visible) {
+  if (detailByBox()) {
+    // рамка «Детализации» — по земле вдоль её сторон (те же точки, что у кольца кисти)
+    if (zoneSel && app.hit) zoneSel.b = (({ x, z }) => [x, z])(snapXZ(app.hit.x, app.hit.z));
+    const b = detailZoneBox();
+    brushRing.visible = !!b;
+    if (b) {
+      const p = ringGeo.attributes.position.array, T = app.world.terrain;
+      const w = b.maxX - b.minX, d = b.maxZ - b.minZ, per = 2 * (w + d) || 1;
+      brushRing.material.color.set(zoneSel.invert || state.detail === 'coarse' ? 0xffb35c : 0xffffff);
+      for (let i = 0; i < RING_N; i++) {
+        let s = (i / RING_N) * per, x, z;
+        if (s < w) { x = b.minX + s; z = b.minZ; } else if ((s -= w) < d) { x = b.maxX; z = b.minZ + s; }
+        else if ((s -= d) < w) { x = b.maxX - s; z = b.maxZ; } else { s -= w; x = b.minX; z = b.maxZ - s; }
+        p[i * 3] = x; p[i * 3 + 1] = T.heightAt(x, z) + 0.15; p[i * 3 + 2] = -z;
+      }
+      ringGeo.attributes.position.needsUpdate = true;
+    }
+  } else brushRing.visible = ((state.tool === 'terrain' && state.brush !== 'lasso') || state.tool === 'scatter') && !!app.hit;
+  if (brushRing.visible && !detailByBox()) {
     const p = ringGeo.attributes.position.array;
     const rad = state.tool === 'scatter' ? state.scatterRadius : state.radius;
     brushRing.material.color.set(state.tool === 'scatter' ? 0x9be27a : 0xffffff);
@@ -146,6 +172,7 @@ canvas.addEventListener('pointermove', (e) => {
     updateOrtho();
   }
   if (stroke) stroke.invert = e.shiftKey;
+  if (zoneSel) zoneSel.invert = e.shiftKey;
   if (boxSel) { boxSel.x1 = e.clientX; boxSel.y1 = e.clientY; updateBoxEl(); return; }
   updateHover();
   if (lassoActive()) { lassoMove(); return; }
@@ -263,6 +290,13 @@ canvas.addEventListener('pointerdown', (e) => {
         toast(tr('Высота выравнивания: {h} м', { h: state.flattenHeight }));
         return;
       }
+      if (detailByBox()) {
+        const { x, z } = snapXZ(app.hit.x, app.hit.z);
+        zoneSel = { a: [x, z], b: [x, z], invert: e.shiftKey };
+        canvas.setPointerCapture(e.pointerId);
+        updateHover();
+        return;
+      }
       history.record();
       stroke = { target: state.flattenFixed ? state.flattenHeight : app.hit.y, invert: e.shiftKey };
       canvas.setPointerCapture(e.pointerId);
@@ -330,6 +364,12 @@ canvas.addEventListener('dblclick', () => {
 
 window.addEventListener('pointerup', () => {
   if (lassoActive()) lassoUp();
+  if (zoneSel) {
+    const box = detailZoneBox(), invert = zoneSel.invert;
+    zoneSel = null;
+    applyDetailZone(box, invert);
+    updateHover();
+  }
   if (stroke) { stroke = null; app.world.terrain.endStroke(); rebuildDraped(); markDirty(); }
   if (scatterStroke) {
     if (!scatterStroke.changed) history.discard();
@@ -445,6 +485,8 @@ window.addEventListener('keydown', (e) => {
     const id = BRUSHES[+digit[1] - 1].id;
     // 7 ещё раз при открытом лассо — переключить обводку: от руки ↔ по точкам
     if (id === 'lasso' && state.tool === 'terrain' && state.brush === 'lasso') setLassoMode(lassoOpts.mode === 'points' ? 'free' : 'points');
+    // 8 ещё раз при «Детализации» — кистью ↔ рамкой
+    else if (id === 'detail' && state.tool === 'terrain' && state.brush === 'detail' && !zoneSel) setDetailShape(state.detailShape === 'box' ? 'brush' : 'box');
     else setBrush(id);
     return;
   }
@@ -481,6 +523,7 @@ window.addEventListener('keydown', (e) => {
     case 'End': dropToGround(); break;
     case 'Delete': case 'Backspace': deleteSelected(); break;
     case 'Escape':
+      if (zoneSel) { zoneSel = null; updateHover(); break; } // рамку «Детализации» — отменить
       if (state.tool === 'place') cancelPlacement();
       else if (state.tool !== 'select') setTool('select');
       else if (app.activeVertex) { app.activeVertex = null; updateHandles(); refreshInspectorValues(); }
@@ -490,6 +533,26 @@ window.addEventListener('keydown', (e) => {
   }
   e.preventDefault();
 });
+
+/** Шаг сетки в рамке «Детализации» (как кисть: 1 или 0,5 м, огрубить — Shift или «Огрубить»), одним шагом отмены. */
+function applyDetailZone(box, invert) {
+  const T = app.world.terrain;
+  const w = r2(box.maxX - box.minX), d = r2(box.maxZ - box.minZ);
+  if (w < 0.5 || d < 0.5) { toast(tr('Рамка не протянута: зажмите кнопку и ведите мышь')); return; }
+  const coarse = (state.detail === 'coarse') !== invert;
+  const step = state.detail === 0.5 ? 0.5 : 1;
+  const points = coarse ? 0 : (w / step) * (d / step);
+  if (points > 1e6 && !confirm(tr('В рамке {w} × {d} м с шагом {step} м будет около {n} млн точек сетки рельефа: редактор займёт больше памяти и станет медленнее. Продолжить?', { w, d, step: String(step).replace('.', ','), n: (points / 1e6).toFixed(1).replace('.', ',') }))) return;
+  history.record();
+  const changed = T.detailZone(box, { detail: state.detail, invert });
+  T.endStroke();
+  if (!changed) { history.discard(); toast(tr('В рамке сетка уже такая')); return; }
+  rebuildDraped();
+  markDirty();
+  toast(coarse
+    ? tr('Сетка в рамке {w} × {d} м огрублена. Ctrl+Z — отменить.', { w, d })
+    : tr('В рамке {w} × {d} м закреплён шаг {step} м. Ctrl+Z — отменить.', { w, d, step: String(step).replace('.', ',') }), false, true);
+}
 
 function setGizmoMode(mode) {
   if (state.tool !== 'select') setTool('select');

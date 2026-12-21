@@ -12,7 +12,7 @@ import { brushRing, canvas, handlesGroup, orbit, persp, ruler, top, viewport } f
 import { selectedEnts } from './selection.js';
 import { findEnt } from './world.js';
 import { snapXZ } from './tools.js';
-import { pointerInside } from './input.js';
+import { detailZoneBox, pointerInside } from './input.js';
 import { updateOrtho } from './view.js';
 import { drawPlaytest2D } from './playtest-mode.js';
 import { contourStep2D, drawContours2D } from './contours-mode.js';
@@ -109,7 +109,12 @@ export function draw2D() {
   }
 
   // кисть, «призрак» расставляемого объекта, линейка
-  if (brushRing.visible && app.hit) {
+  const zone = detailZoneBox();
+  if (zone) {
+    // рамка «Детализации»
+    ctx.strokeStyle = brushRing.material.color.getStyle(); ctx.lineWidth = 1.5;
+    ctx.strokeRect(X(zone.minX), Y(zone.maxZ), (zone.maxX - zone.minX) * kv, (zone.maxZ - zone.minZ) * kv);
+  } else if (brushRing.visible && app.hit) {
     const rad = state.tool === 'scatter' ? state.scatterRadius : state.radius;
     ctx.beginPath(); ctx.arc(X(app.hit.x), Y(app.hit.z), rad * kv, 0, Math.PI * 2);
     ctx.strokeStyle = state.tool === 'scatter' ? '#9be27a' : '#fff'; ctx.lineWidth = 1.5; ctx.stroke();

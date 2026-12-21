@@ -732,10 +732,10 @@ export class Terrain {
   }
 
   /** Попробовать слить квадраты дерева n сверху вниз. force = { cx, cz, r } — огрубить с потерей в круге. */
+  /** Слить квадрат n, где можно; force(n) — квадраты, которые сливаются и с потерей деталей (иначе — в допуске). */
   _tryCollapse(n, force) {
     if (!n.kids) return false;
-    const S = SIZE[n.L];
-    if ((!force || Math.hypot(n.ox + S / 2 - force.cx, n.oz + S / 2 - force.cz) <= force.r) && this._collapse(n, !!force)) return true;
+    if ((!force || force(n)) && this._collapse(n, !!force)) return true;
     let any = false;
     for (const k of n.kids) if (this._tryCollapse(k, force)) any = true;
     return any;
@@ -1324,30 +1324,57 @@ export class Terrain {
     return true;
   }
 
-  _detailBrush(cx, cz, radius, { detail = 1, invert = false } = {}) {
-    const coarse = (detail === 'coarse') !== !!invert;
+  _detailBrush(cx, cz, radius, opts) {
     const box = { minX: cx - radius, minZ: cz - radius, maxX: cx + radius, maxZ: cz + radius };
     const hit = (n) => {
       const S = SIZE[n.L], dx = clamp(cx, n.ox, n.ox + S) - cx, dz = clamp(cz, n.oz, n.oz + S) - cz;
       return dx * dx + dz * dz <= radius * radius;
     };
+    // огрубляются с потерей квадраты, чей центр в круге: чем шире кисть, тем крупнее сетка
+    const inside = (n) => { const S = SIZE[n.L]; return Math.hypot(n.ox + S / 2 - cx, n.oz + S / 2 - cz) <= radius; };
+    this._detail(box, hit, inside, opts);
+  }
+
+  /**
+   * Детализация прямоугольником box = { minX, minZ, maxX, maxZ }; opts — как у кисти «Детализация» (detail: 1 | 0.5 |
+   * 'coarse', invert — наоборот). Мельчает и закрепляется сетка квадратов, которые заходят в рамку; с потерей мелких
+   * деталей огрубляются только квадраты целиком в рамке, остальные — в пределах допуска (как после мазка: endStroke).
+   */
+  detailZone(box, opts = {}) {
+    const hit = (n) => { const S = SIZE[n.L]; return n.ox < box.maxX && n.ox + S > box.minX && n.oz < box.maxZ && n.oz + S > box.minZ; };
+    const inside = (n) => { const S = SIZE[n.L]; return n.ox >= box.minX && n.ox + S <= box.maxX && n.oz >= box.minZ && n.oz + S <= box.maxZ; };
+    return this._detail(box, hit, inside, opts);
+  }
+
+  /**
+   * Кисть или рамка «Детализация»: hit(n) — квадрат задет, inside(n) — огрублять его с потерей деталей.
+   * Возвращает, изменились ли деление или закрепления (укрупнение в допуске — позже, в endStroke).
+   */
+  _detail(box, hit, inside, { detail = 1, invert = false } = {}) {
+    const coarse = (detail === 'coarse') !== !!invert;
+    let changed = false;
     if (!coarse) {
       const Lt = detail === 0.5 ? MAX_LEVEL : MAX_LEVEL - 1;
       const go = (n) => {
         if (!this._inMap(n) || !hit(n)) return;
         if (!n.kids) {
-          if (n.L >= Lt) { if (n.pin < Lt) { n.pin = Lt; this._mark(n, false); } return; }
+          if (n.L >= Lt) { if (n.pin < Lt) { n.pin = Lt; this._mark(n, false); changed = true; } return; }
           this._split(n);
+          changed = true;
         }
         for (const k of n.kids) go(k);
       };
       this._tilesIn(box, go);
     } else {
-      this._leavesIn(box, (lf) => { if (lf.pin && hit(lf)) { lf.pin = 0; this._mark(lf, false); } });
-      // в круге — слить с потерей; снятые закрепления дают укрупнить и соседние квадраты в пределах допуска (endStroke)
-      this._tilesIn(box, (root) => { this._tryCollapse(root, { cx, cz, r: radius }); this._pending.add(tkey(root.ox / TILE, root.oz / TILE)); });
+      this._leavesIn(box, (lf) => { if (lf.pin && hit(lf)) { lf.pin = 0; this._mark(lf, false); changed = true; } });
+      // inside — слить с потерей; снятые закрепления дают укрупнить и соседние квадраты в пределах допуска (endStroke)
+      this._tilesIn(box, (root) => {
+        if (this._tryCollapse(root, inside)) changed = true;
+        this._pending.add(tkey(root.ox / TILE, root.oz / TILE));
+      });
     }
     this._syncMesh();
+    return changed;
   }
 
   _tilesIn(box, fn) {

@@ -199,6 +199,33 @@ test('terrain: кисть «Детализация» закрепляет шаг
   t.refreshCopy(s2, null);
 });
 
+test('terrain: «Детализация» рамкой — шаг во всём прямоугольнике, огрубляется только внутри', () => {
+  const t = flat();
+  const s = t.undoCopy();
+  const box = { minX: 20, minZ: 30, maxX: 61, maxZ: 47 };
+  ok(t.detailZone(box, { detail: 0.5 }), 'деление изменилось');
+  t.endStroke();
+  for (const [x, z] of [[20.2, 30.2], [60.8, 46.8], [40, 40]]) eq(t.stepAt(x, z), 0.5, `в рамке у (${x}, ${z})`);
+  eq(t.stepAt(130, 40), 4, 'за рамкой — прежняя сетка (у края — переход 1 и 2 м по правилу 2:1)');
+  eq(t.stepAt(40, 150), 4);
+  eq(t.detailZone(box, { detail: 0.5 }), false, 'второй раз менять нечего');
+  ok(t.detailZone(box, { detail: 1 }) === false, 'шаг 1 м там уже есть (мельче)');
+  checkTree(t, 'рамка'); checkMesh(t, 'рамка');
+  // огрубить правую часть: закрепления сняты там, где рамка задевает, огрублено только целиком внутри
+  ok(t.detailZone({ minX: 40, minZ: 0, maxX: 120, maxZ: 120 }, { detail: 'coarse' }));
+  t.endStroke();
+  eq(t.stepAt(25, 35), 0.5, 'левая часть рамки осталась');
+  eq(t.stepAt(50, 40), 1, 'огрублено до перехода к оставшейся части (правило 2:1)');
+  eq(t.stepAt(100, 40), 2);
+  ok(t.detailZone({ minX: 0, minZ: 0, maxX: 120, maxZ: 120 }, { detail: 1, invert: true }), 'Shift — огрубить');
+  t.endStroke();
+  eq(t.leafStats().pinned, 0);
+  eq(t.stepAt(25, 35), 4);
+  checkTree(t, 'огрубить рамкой'); checkMesh(t, 'огрубить рамкой');
+  ok(sameTerrain(t, flat()), 'ровная карта та же');
+  t.refreshCopy(s, null);
+});
+
 test('terrain: «Огрубить» после «Детализации» на разноцветной земле возвращает прежнюю сетку', () => {
   const t = flat();
   const r = t.readRegion({ minX: 96, minZ: 96, maxX: 160, maxZ: 160 });
