@@ -188,7 +188,7 @@ export const TERRAIN_MAX_VERTS_SIDE = 513;
 
 /** Сетка рельефа: прореживание до maxSide вершин по стороне, цвет вершины — слой поверхности. */
 export function terrainPrimitive(terrain, maxSide = TERRAIN_MAX_VERTS_SIDE) {
-  const { resX, resZ, cell, x0, z0, heights: H, splat } = terrain;
+  const { w: resX, h: resZ, cell, x0, z0, heights: H, splat } = terrain.readRegion(terrain.bounds, { step: terrain.cell });
   const step = Math.max(1, Math.ceil((Math.max(resX, resZ) - 1) / (maxSide - 1)));
   const axis = (res) => {
     const a = [];

@@ -1,6 +1,7 @@
 // Горизонтали — инструмент рельефа: замкнутые контуры с уровнем (высотой) и переходом к окружению.
-// Рельеф внутри и вокруг горизонталей вычисляется из них. Исходные высоты под ними хранятся в terrain.base
-// (NaN — точка не под влиянием горизонталей), поэтому контур можно двигать, сжимать и удалять без следов.
+// Рельеф внутри и вокруг горизонталей вычисляется из них. Исходные высоты под ними рельеф хранит рядом с высотами
+// (поле base областей readRegion/writeRegion; NaN — точка не под влиянием горизонталей), поэтому контур можно двигать,
+// сжимать и удалять без следов (с точностью укрупнения сетки, см. DETAIL_TOL в js/terrain.js).
 // Без DOM и Three.js — проверяется юнит-тестами (tests/unit/contours.test.js).
 //
 // Вложенность: горизонталь внутри другой (все её точки внутри) — дочерняя. Порядок применения — от внешних
@@ -161,11 +162,13 @@ export function adjacentPair(contours, idA, idB) {
 }
 
 // ---------- рельеф ----------
-function indexBox(T, b, pad = 1) {
+// Работа идёт в области сетки r (Terrain.readRegion): индексы точек — от её юго-западного угла.
+/** Точки области r в прямоугольнике мира b = [minX, minZ, maxX, maxZ] с запасом pad: [ix0, iz0, ix1, iz1]. */
+function indexBox(r, b, pad = 1) {
   const cl = (v, hi) => Math.min(hi, Math.max(0, v));
   return [
-    cl(Math.floor((b[0] - T.x0) / T.cell) - pad, T.resX - 1), cl(Math.floor((b[1] - T.z0) / T.cell) - pad, T.resZ - 1),
-    cl(Math.ceil((b[2] - T.x0) / T.cell) + pad, T.resX - 1), cl(Math.ceil((b[3] - T.z0) / T.cell) + pad, T.resZ - 1),
+    cl(Math.floor((b[0] - r.x0) / r.cell) - pad, r.w - 1), cl(Math.floor((b[1] - r.z0) / r.cell) - pad, r.h - 1),
+    cl(Math.ceil((b[2] - r.x0) / r.cell) + pad, r.w - 1), cl(Math.ceil((b[3] - r.z0) / r.cell) + pad, r.h - 1),
   ];
 }
 const clip = (a, b) => {
@@ -173,22 +176,22 @@ const clip = (a, b) => {
   return r[0] > r[2] || r[1] > r[3] ? null : r;
 };
 
-/** Применить дерево горизонталей к рабочим высотам W (прямоугольник box) — inf отмечает точки под влиянием. */
-function applyTree(tree, T, W, inf, box) {
-  const bw = box[2] - box[0] + 1;
-  const cont = new Int16Array(bw * (box[3] - box[1] + 1)).fill(-1); // самая внутренняя горизонталь над точкой
-  for (const n of tree.order) scanFill(n.c.points, T.x0, T.z0, T.cell, box, (ix, iz) => { cont[(iz - box[1]) * bw + ix - box[0]] = n.ord; });
-  const X = (ix) => T.x0 + ix * T.cell, Z = (iz) => T.z0 + iz * T.cell;
+/** Применить дерево горизонталей к рабочим высотам W области r — inf отмечает точки под влиянием. */
+function applyTree(tree, r, W, inf) {
+  const bw = r.w, box = [0, 0, r.w - 1, r.h - 1];
+  const cont = new Int16Array(r.w * r.h).fill(-1); // самая внутренняя горизонталь над точкой
+  for (const n of tree.order) scanFill(n.c.points, r.x0, r.z0, r.cell, box, (ix, iz) => { cont[iz * bw + ix] = n.ord; });
+  const X = (ix) => r.x0 + ix * r.cell, Z = (iz) => r.z0 + iz * r.cell;
   for (const n of tree.order) {
     n.E ??= edgesOf(n.c.points);
     const type = effectiveTransition(n), L = n.c.level;
     const width = type === 'cliff' || type === 'neighbor' ? 0 : n.c.width;
     const out = n.c.side !== 'in';
-    const sb = clip(indexBox(T, grow(n.bbox, out ? width : 0)), box);
+    const sb = clip(indexBox(r, grow(n.bbox, out ? width : 0)), box);
     if (sb) {
       for (let iz = sb[1]; iz <= sb[3]; iz++) {
         for (let ix = sb[0]; ix <= sb[2]; ix++) {
-          const j = (iz - box[1]) * bw + ix - box[0];
+          const j = iz * bw + ix;
           const o = cont[j];
           if (o >= n.ord && o < n.end) {
             if (!out && width > 0) {
@@ -207,11 +210,11 @@ function applyTree(tree, T, W, inf, box) {
     const nk = n.children.filter((k) => k.c.transition === 'neighbor');
     if (!nk.length) continue;
     for (const k of nk) k.E ??= edgesOf(k.c.points);
-    const db = clip(indexBox(T, n.bbox), box);
+    const db = clip(indexBox(r, n.bbox), box);
     if (!db) continue;
     for (let iz = db[1]; iz <= db[3]; iz++) {
       for (let ix = db[0]; ix <= db[2]; ix++) {
-        const j = (iz - box[1]) * bw + ix - box[0];
+        const j = iz * bw + ix;
         if (cont[j] !== n.ord) continue;
         const x = X(ix), z = Z(iz);
         const dP = edgeDist(n.E, x, z);
@@ -229,8 +232,8 @@ const contourKey = (c) => JSON.stringify([c.level, c.transition, c.width, c.side
 
 /**
  * Пересчитать рельеф после правки горизонталей: prev — какими они были применены, next — какие сейчас.
- * Меняются только деревья, где что-то изменилось. Возвращает прямоугольник изменённых точек сетки
- * [ix0, iz0, ix1, iz1] или null, если менять нечего.
+ * Меняются только деревья, где что-то изменилось; сетка рельефа обновляется. Возвращает число изменённых
+ * точек сетки или null, если пересчитывать нечего.
  */
 export function applyContours(T, prev, next) {
   const pk = new Map(prev.map((c) => [c.id, contourKey(c)]));
@@ -245,30 +248,20 @@ export function applyContours(T, prev, next) {
   // горизонталь из 1–2 точек (ещё не контур) тоже могла раньше влиять
   for (const c of prev) if (changed.has(c.id) && !pf.byId.has(c.id) && c.points.length) area = union(area, bboxOf(c.points));
   if (!area) return null;
-  const box = indexBox(T, area);
-  if (box[0] > box[2] || box[1] > box[3]) return null;
-  const n = T.resX * T.resZ;
-  if (!T.base || T.base.length !== n) T.base = new Float32Array(n).fill(NaN);
-  const B = T.base, H = T.heights;
-  const bw = box[2] - box[0] + 1, bh = box[3] - box[1] + 1;
-  const W = new Float32Array(bw * bh), inf = new Uint8Array(bw * bh);
-  for (let iz = 0; iz < bh; iz++) {
-    for (let ix = 0; ix < bw; ix++) {
-      const i = (box[1] + iz) * T.resX + box[0] + ix, b = B[i];
-      W[iz * bw + ix] = Number.isNaN(b) ? H[i] : b;
-    }
+  const r = T.readRegion({ minX: area[0], minZ: area[1], maxX: area[2], maxZ: area[3] }, { pad: 1, base: true });
+  if (!r) return null;
+  const H = r.heights, B = r.base ??= new Float32Array(r.w * r.h).fill(NaN);
+  const W = new Float32Array(r.w * r.h), inf = new Uint8Array(r.w * r.h);
+  for (let j = 0; j < W.length; j++) W[j] = Number.isNaN(B[j]) ? H[j] : B[j];
+  const all = [0, 0, r.w - 1, r.h - 1];
+  for (const tr of nf.trees) if (clip(indexBox(r, tr.bbox), all)) applyTree(tr, r, W, inf);
+  for (let j = 0; j < W.length; j++) {
+    if (inf[j]) {
+      if (Number.isNaN(B[j])) B[j] = H[j];
+      H[j] = Math.min(T.maxHeight, Math.max(0, W[j]));
+    } else if (!Number.isNaN(B[j])) { H[j] = B[j]; B[j] = NaN; }
   }
-  for (const tr of nf.trees) if (clip(indexBox(T, tr.bbox), box)) applyTree(tr, T, W, inf, box);
-  for (let iz = 0; iz < bh; iz++) {
-    for (let ix = 0; ix < bw; ix++) {
-      const i = (box[1] + iz) * T.resX + box[0] + ix, j = iz * bw + ix;
-      if (inf[j]) {
-        if (Number.isNaN(B[i])) B[i] = H[i];
-        H[i] = Math.min(T.maxHeight, Math.max(0, W[j]));
-      } else if (!Number.isNaN(B[i])) { H[i] = B[i]; B[i] = NaN; }
-    }
-  }
-  return box;
+  return T.writeRegion(r);
 }
 
 // ---------- промежуточные горизонтали ----------
@@ -421,7 +414,7 @@ export function autoStep(range) {
  * (каждая majorEvery-я линия — основная, толще). Обходит только ячейки, через которые линия проходит.
  */
 export function isolineSegments(T, step, majorEvery = 5) {
-  const { resX, resZ, heights: H, cell, x0, z0 } = T;
+  const { w: resX, h: resZ, heights: H, cell, x0, z0 } = T.readRegion(T.bounds, { step: T.cell });
   const minor = [], major = [];
   const p = [];
   for (let iz = 0; iz < resZ - 1; iz++) {

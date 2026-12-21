@@ -82,8 +82,13 @@ WebGL: `bash tests/mk_smoke.sh`.
   the Scene and Groups tabs and the properties of the selection, split into collapsible sections.
 - **World templates:** the New world dialog can start from a ready example: Riverside village (open world),
   Arena (team-versus-team combat), Mountain pass (linear level), or from an empty map.
-- **Terrain:** Raise, Lower, Smooth, Flatten, Noise and Paint brushes. 8 built-in surface layers plus your own
+- **Terrain:** Raise, Lower, Smooth, Flatten, Noise, Paint and Detail brushes. 8 built-in surface layers plus your own
   (“＋ Custom layer”: name and color, stored in the world, exported to `world.json`, Unity and Godot).
+- **The terrain grid adapts to detail:** flat ground is stored as 4 m squares. Where you paint, the grid gets finer by
+  itself, down to 2, 1 or 0.5 m (about a third of the brush radius), and coarser again when you release the button if
+  the shape allows (2 cm tolerance). The Detail brush (8) pins a 1 or 0.5 m step, and Coarsen (or Shift) unpins it;
+  while it is selected, the 3D view colors the terrain by grid step. Large flat maps take several times less memory
+  and file space.
 - **Contours (lasso, H):** the Lasso brush (7) outlines an area — freehand by dragging, or by points with clicks
   (press 7 again to switch; close with a click on the first point, Enter or a double-click) — and turns it into a contour — a plateau at the chosen
   level with a transition around it: smooth, straight, convex, concave or cliff, with its width, outside or inside
@@ -140,7 +145,8 @@ WebGL: `bash tests/mk_smoke.sh`.
 - **Camera:** 3D view and top view (T), id labels, a 1 m and 10 m grid, a compass.
 - **Saving and history:** undo/redo, autosave in the browser, project to a file.
 - **Export → Archive .zip:** `brief.md` (the world in words), `world.json` (exact data), `topdown.png` (top-down map with
-  coordinates and ids), `terrain_height.raw`.
+  coordinates and ids), `terrain_height.raw`. The heightmap is a uniform grid; its step (0.5–4 m) is chosen in the
+  World panel, by default 1 m, or 0.5 m if the map has that much detail.
 - **Export → Model .glb:** the blockout as one glTF 2.0 file; see [glTF / GLB](#gltf--glb-blender-godot-unreal) below.
 - **Copy for AI:** brief.md + world.json to the clipboard, ready to paste into a chat.
 - **2D map:** view topdown.png right in the editor.

@@ -1,11 +1,75 @@
 import { test, eq, near, ok } from './harness.js';
-import { MAX_EXTEND, Terrain, parseExtendAmount } from '../../js/terrain.js';
+import { DETAIL_TOL, MAX_EXTEND, Terrain, brushStep, parseExtendAmount } from '../../js/terrain.js';
 import { carvePath, maxGrade, gradeLimit, MAX_GRADE, riverDepth } from '../../js/carve.js';
+import { baseAt, grid, setPoint, shapeTerrain } from './fixtures.js';
 
 function slope(grade, { sizeX = 80, sizeZ = 20, base = 5 } = {}) {
   const t = new Terrain({ sizeX, sizeZ, cell: 1, maxHeight: 60, baseHeight: base });
-  for (let iz = 0; iz < t.resZ; iz++) for (let ix = 0; ix < t.resX; ix++) t.heights[iz * t.resX + ix] = base + ix * grade;
+  shapeTerrain(t, (x, z, ix) => base + ix * grade);
   return t;
+}
+const flat = (o = {}) => new Terrain({ sizeX: 256, sizeZ: 256, cell: 1, maxHeight: 60, baseHeight: 5, ...o });
+
+/** Рельеф и деление сетки одинаковы: точки сетки 1 м (высота, слой, base) и число листьев каждого уровня. */
+function sameTerrain(a, b) {
+  if (a.x0 !== b.x0 || a.z0 !== b.z0 || a.sizeX !== b.sizeX || a.sizeZ !== b.sizeZ) return false;
+  const ga = grid(a), gb = grid(b);
+  return ga.heights.every((h, i) => h === gb.heights[i]) && ga.splat.every((v, i) => v === gb.splat[i])
+    && !ga.base === !gb.base && (!ga.base || ga.base.every((v, i) => Object.is(v, gb.base[i])))
+    && JSON.stringify(a.leafStats()) === JSON.stringify(b.leafStats());
+}
+
+/**
+ * Дерево квадратов цело: соседи по краю отличаются не больше чем на уровень (2:1), край карты — на сетке
+ * пересекающих его квадратов, точки края листа совпадают с поверхностью соседа (щелей нет).
+ */
+function checkTree(t, label) {
+  const SIZE = [64, 32, 16, 8], STEP = [4, 2, 1, 0.5];
+  t._eachLeaf((lf) => {
+    const S = SIZE[lf.L], st = STEP[lf.L];
+    for (let k = 0; k <= 16; k++) {
+      for (const [x, z, nx, nz] of [[lf.ox, lf.oz + k * st, -1e-3, 0], [lf.ox + S, lf.oz + k * st, 1e-3, 0], [lf.ox + k * st, lf.oz, 0, -1e-3], [lf.ox + k * st, lf.oz + S, 0, 1e-3]]) {
+        const nb = t._leafAt(x + nx, z + nz);
+        if (!nb) continue;
+        // в углу пробная точка попадает к соседу по диагонали — правило 2:1 только для соседей по краю
+        if (k > 0 && k < 16) ok(Math.abs(nb.L - lf.L) <= 1, `${label}: соседи ${lf.L} и ${nb.L} уровня у (${x}, ${z})`);
+        if (!t.contains(x, z)) continue;
+        // высота точки края в соседе — билинейно по его сетке
+        const ns = STEP[nb.L], fx = (x - nb.ox) / ns, fz = (z - nb.oz) / ns;
+        const ix = Math.min(Math.floor(fx), 15), iz = Math.min(Math.floor(fz), 15), tx = fx - ix, tz = fz - iz, i = iz * 17 + ix;
+        const H = nb.h, v = (H[i] * (1 - tx) + H[i + 1] * tx) * (1 - tz) + (H[i + 17] * (1 - tx) + H[i + 18] * tx) * tz;
+        const own = lf.h[(Math.round((z - lf.oz) / st)) * 17 + Math.round((x - lf.ox) / st)];
+        near(own, v, 1e-4, `${label}: стык у (${x}, ${z})`);
+      }
+    }
+    if (lf.L < 3) ok(!t._misaligned(lf.L, lf.ox, lf.oz), `${label}: край карты не на сетке квадрата (${lf.ox}, ${lf.oz})`);
+  });
+}
+
+/**
+ * Сетка для отрисовки совпадает с рельефом: блок вершин на каждый лист в карте, вершина — точка сетки листа
+ * (за краем карты — на краю), высота — heightAt; у общих вершин соседних листьев одинаковы нормаль и цвет.
+ */
+function checkMesh(t, label) {
+  const seen = new Map();
+  let blocks = 0;
+  for (const ch of t._chunks) {
+    const a = ch.geom.attributes, P = a.position.array, N = a.normal.array, C = a.color.array;
+    eq(P.length / 3, ch.leaves.length * 289, `${label}: вершин в куске`);
+    if (ch.leaves.length) eq(ch.geom.drawRange.count, ch.leaves.length * 16 * 16 * 6, `${label}: треугольники куска`);
+    const s = ch.geom.boundingSphere;
+    for (let v = 0; v < P.length / 3; v++) {
+      const x = P[v * 3], y = P[v * 3 + 1], z = -P[v * 3 + 2];
+      ok(t.contains(x, z), `${label}: вершина за краем карты`);
+      near(y, t.heightAt(x, z), 1e-4, `${label}: высота вершины (${x}, ${z})`);
+      ok(Math.hypot(x - s.center.x, y - s.center.y, -z - s.center.z) <= s.radius + 1e-3, `${label}: вершина вне сферы куска`);
+      const key = `${N[v * 4]},${N[v * 4 + 1]},${N[v * 4 + 2]}|${C[v * 4]},${C[v * 4 + 1]},${C[v * 4 + 2]}`, pk = `${x},${z}`;
+      if (seen.has(pk)) eq(key, seen.get(pk), `${label}: общая вершина (${x}, ${z})`);
+      else seen.set(pk, key);
+    }
+    blocks += ch.leaves.length;
+  }
+  eq(blocks, t.leafStats().leaves.reduce((p, q) => p + q, 0), `${label}: блок на каждый лист`);
 }
 
 test('terrain: размеры, границы, heightAt с интерполяцией и краем', () => {
@@ -14,8 +78,8 @@ test('terrain: размеры, границы, heightAt с интерполяц�
   eq(t.resZ, 5);
   eq(t.bounds.maxX, 10);
   near(t.heightAt(2.5, 1), 5 + 1.25);
-  near(t.heightAt(-100, 1), 5, 1e-9, 'за западным краем — значение края');
-  near(t.heightAt(100, 1), 10, 1e-9, 'за восточным краем — значение края');
+  near(t.heightAt(-100, 1), 5, 1e-6, 'за западным краем — значение края');
+  near(t.heightAt(100, 1), 10, 1e-6, 'за восточным краем — значение края');
 });
 
 test('terrain: неверный размер данных — ошибка', () => {
@@ -24,23 +88,130 @@ test('terrain: неверный размер данных — ошибка', () 
   ok(err, 'ожидалась ошибка');
 });
 
-test('terrain: расширение на запад сдвигает угол, а не объекты', () => {
-  const t = slope(0.1, { sizeX: 16, sizeZ: 8 });
-  const e = t.extended('west', 8);
-  eq(e.x0, -8);
-  eq(e.sizeX, 24);
-  near(e.heightAt(3, 2), t.heightAt(3, 2), 1e-6, 'старые координаты — те же высоты');
-  near(e.heightAt(-8, 2), t.heightAt(0, 2), 1e-6, 'новая полоса продолжает край');
-  eq(e.layerAt(-8, 2), 0);
+test('terrain: ровная карта — крупные квадраты; край не по плитке — мельче только у края', () => {
+  const t = flat();
+  eq(String(t.leafStats().leaves), '16,0,0,0', '256×256 м — 16 квадратов по 64 м (шаг 4 м)');
+  const big = new Terrain({ sizeX: 2048, sizeZ: 2048 });
+  eq(big.leafStats().points, 1024 * 289, '2048×2048 м — 1024 квадрата вместо 4,2 млн точек');
+  const o = new Terrain({ sizeX: 300, sizeZ: 200, x0: -50, z0: 10, baseHeight: 5 });
+  const st = o.leafStats().leaves;
+  ok(st[0] > 0 && st[1] + st[2] > 0, `у края, который не на сетке 4 м, квадраты мельче: ${st}`);
+  checkTree(o, 'край не по плитке');
+  checkMesh(o, 'край не по плитке');
+  eq(o.heightAt(-50, 10), 5); eq(o.heightAt(250, 210), 5);
+  const z = new Terrain({ sizeX: 1, sizeZ: 1 });
+  checkTree(z, '1×1 м'); checkMesh(z, '1×1 м');
+  near(z.stats().mean, 5);
 });
 
-test('terrain: карта растёт за 1024 м, шаг до 10000 м', () => {
-  const t = slope(0, { sizeX: 1024, sizeZ: 2 });
-  const e = t.extended('east', 10000);
-  eq(e.sizeX, 11024);
-  eq(e.resX, 11025);
-  eq(e.bounds.maxX, 11024);
-  near(e.heightAt(11000, 1), t.heightAt(1024, 1), 1e-6, 'новая полоса продолжает край');
+test('terrain: правка дробит квадраты до шага правки, возврат правки укрупняет обратно', () => {
+  const t = flat();
+  const r0 = t.readRegion({ minX: 100, minZ: 100, maxX: 120, maxZ: 120 });
+  eq(r0.cell, 1, 'шаг области по умолчанию — 1 м');
+  const r = t.readRegion({ minX: 100, minZ: 100, maxX: 120, maxZ: 120 });
+  for (let i = 0; i < r.heights.length; i++) r.heights[i] += 1;
+  eq(t.writeRegion(r), 21 * 21);
+  eq(t.heightAt(110, 110), 6); eq(t.heightAt(100, 100), 6); eq(t.heightAt(99, 110), 5);
+  eq(t.stepAt(100, 110), 1, 'у края площадки — шаг 1 м');
+  eq(t.stepAt(10, 10), 4, 'вдали — как было');
+  checkTree(t, 'площадка'); checkMesh(t, 'площадка');
+  eq(t.writeRegion(r0), 21 * 21);
+  eq(String(t.leafStats().leaves), '16,0,0,0', 'правку вернули — сетка снова крупная');
+  eq(t.heightAt(110, 110), 5);
+  checkMesh(t, 'возврат');
+});
+
+test('terrain: укрупнение в пределах допуска 2 см, слой краски держит мелкую сетку по краю пятна', () => {
+  const t = flat();
+  // пологий бугор: на сетке 1 м записан точно, крупная сетка передаёт его с ошибкой меньше 2 см
+  const r = t.readRegion({ minX: 64, minZ: 64, maxX: 128, maxZ: 128 });
+  const bump = (x, z) => 5 + 0.4 * Math.exp(-((x - 96) ** 2 + (z - 96) ** 2) / 800);
+  for (let j = 0; j < r.h; j++) for (let i = 0; i < r.w; i++) r.heights[j * r.w + i] = bump(r.x0 + i, r.z0 + j);
+  t.writeRegion(r);
+  ok(t.stepAt(96, 96) > 1, `пологий бугор укрупнён до шага ${t.stepAt(96, 96)} м`);
+  let err = 0;
+  for (let z = 64; z <= 128; z++) for (let x = 64; x <= 128; x++) err = Math.max(err, Math.abs(t.heightAt(x, z) - Math.fround(bump(x, z))));
+  ok(err <= DETAIL_TOL + 1e-6, `ошибка укрупнения ${err.toFixed(4)} м`);
+  // крутой бугор (ошибка больше допуска) остаётся мелким
+  const s = t.readRegion({ minX: 180, minZ: 180, maxX: 200, maxZ: 200 });
+  for (let j = 0; j < s.h; j++) for (let i = 0; i < s.w; i++) s.heights[j * s.w + i] = 5 + Math.max(0, 3 - Math.hypot(s.x0 + i - 190, s.z0 + j - 190) / 2);
+  t.writeRegion(s);
+  eq(t.stepAt(190, 190), 1); eq(t.heightAt(190, 190), 8, 'вершина на месте');
+  checkTree(t, 'бугры'); checkMesh(t, 'бугры');
+  // покраска: внутри пятна крупно, мелко — по краю
+  const u = flat({ sizeX: 512, sizeZ: 512 });
+  const p = u.readRegion({ minX: 128, minZ: 128, maxX: 384, maxZ: 384 });
+  p.splat.fill(3);
+  u.writeRegion(p);
+  eq(u.stepAt(256, 256), 4, 'внутри пятна — крупно');
+  ok(u.stepAt(384, 256) < 4, 'по краю пятна — мелко');
+  const g = grid(u);
+  let bad = 0;
+  for (let j = 0; j < g.h; j++) for (let i = 0; i < g.w; i++) if (g.splat[j * g.w + i] !== (i >= 128 && i <= 384 && j >= 128 && j <= 384 ? 3 : 0)) bad++;
+  eq(bad, 0, 'укрупнение не сдвинуло край пятна ни в одной точке сетки 1 м');
+  checkTree(u, 'пятно'); checkMesh(u, 'пятно');
+});
+
+test('terrain: кисть дробит по своему шагу, отпущенная кнопка укрупняет; шаг — треть радиуса', () => {
+  eq(brushStep(1), 0.5); eq(brushStep(3), 1); eq(brushStep(8), 2); eq(brushStep(12), 4); eq(brushStep(60), 4);
+  const t = flat();
+  for (let k = 0; k < 10; k++) t.applyBrush('raise', 128, 128, 3, 1, 0.05, {}); // на стыке четырёх плиток
+  eq(t.stepAt(128, 128), 1, 'кисть радиуса 3 м — шаг 1 м');
+  ok(t.heightAt(128, 128) > 10, 'подняла');
+  checkTree(t, 'мазок'); checkMesh(t, 'мазок');
+  const fine = t.leafStats().points;
+  t.endStroke();
+  ok(t.leafStats().points <= fine, 'после мазка сетка не мельче');
+  for (let k = 0; k < 10; k++) t.applyBrush('raise', 40, 200, 12, 1, 0.05, {});
+  eq(t.stepAt(40, 200), 4, 'широкая кисть не дробит ровную землю (шаг 4 м)');
+  t.applyBrush('paint', 200, 40, 5, 1, 1, { layer: 3 });
+  t.applyBrush('smooth', 0, 0, 6, 1, 1, {}); // у края карты
+  t.endStroke();
+  eq(t.layerAt(200, 40), 3);
+  checkTree(t, 'после кистей'); checkMesh(t, 'после кистей');
+});
+
+test('terrain: кисть «Детализация» закрепляет шаг, «Огрубить» снимает закрепление; отмена хранит деление', () => {
+  const t = flat();
+  const s = t.undoCopy();
+  t.applyBrush('detail', 40, 40, 5, 0, 0, { detail: 0.5 });
+  eq(t.stepAt(40, 40), 0.5);
+  t.endStroke();
+  eq(t.stepAt(40, 40), 0.5, 'закреплённый шаг не укрупняется');
+  ok(t.leafStats().pinned > 0);
+  checkTree(t, 'детализация'); checkMesh(t, 'детализация');
+  // запись поверх закреплённого участка — в его шаге
+  const r = t.readRegion({ minX: 38, minZ: 38, maxX: 42, maxZ: 42 });
+  eq(r.cell, 0.5, 'область над мелким участком — в его шаге');
+  r.heights[0] = 7; t.writeRegion(r);
+  eq(t.stepAt(40, 40), 0.5);
+  const p = t.patchTo(s);
+  ok(p && p.tiles.size <= 3, `в заплатке плитка правки и соседи, раздробленные по правилу 2:1: ${p?.tiles.size}`);
+  t.applyBrush('detail', 40, 40, 40, 0, 0, { detail: 1, invert: true }); // Shift — огрубить
+  t.applyBrush('detail', 40, 40, 40, 0, 0, { detail: 'coarse' });
+  eq(t.leafStats().pinned, 0, 'закрепления сняты');
+  eq(t.stepAt(40, 40), 4, 'огрублено');
+  checkTree(t, 'огрубить'); checkMesh(t, 'огрубить');
+  const s2 = t.undoCopy();
+  t.applyPatch(p);
+  ok(sameTerrain(t, flat()), 'отмена вернула ровную карту');
+  eq(t.leafStats().pinned, 0);
+  t.refreshCopy(s2, null);
+});
+
+test('terrain: «Огрубить» после «Детализации» на разноцветной земле возвращает прежнюю сетку', () => {
+  const t = flat();
+  const r = t.readRegion({ minX: 96, minZ: 96, maxX: 160, maxZ: 160 });
+  for (let j = 0; j < r.h; j++) for (let i = 0; i < r.w; i++) r.splat[j * r.w + i] = (r.x0 + i) < 121 ? 2 : (r.z0 + j) % 6 < 3 ? 4 : 0;
+  t.writeRegion(r);
+  const g0 = grid(t), st0 = JSON.stringify(t.leafStats());
+  t.applyBrush('detail', 120, 120, 6, 0, 0, { detail: 0.5 }); t.endStroke();
+  eq(t.stepAt(120, 120), 0.5);
+  t.applyBrush('detail', 120, 120, 6, 0, 0, { detail: 'coarse' }); t.endStroke();
+  eq(JSON.stringify(t.leafStats()), st0, 'деление как до детализации');
+  const g = grid(t);
+  ok(g.splat.every((v, i) => v === g0.splat[i]) && g.heights.every((v, i) => v === g0.heights[i]), 'точки сетки 1 м те же');
+  checkTree(t, 'огрубить'); checkMesh(t, 'огрубить');
 });
 
 test('terrain: шаг расширения из поля ввода', () => {
@@ -51,59 +222,147 @@ test('terrain: шаг расширения из поля ввода', () => {
   for (const bad of ['', '0', '10001', '-5', '12.5', '1e3', 'abc', null, undefined]) eq(parseExtendAmount(bad), null, `«${bad}»`);
 });
 
-const sameCells = (a, b) => a.resX === b.resX && a.resZ === b.resZ && a.x0 === b.x0 && a.z0 === b.z0
-  && a.heights.every((h, i) => h === b.heights[i]) && a.splat.every((v, i) => v === b.splat[i])
-  && !a.base === !b.base
-  && (!a.base || a.base.every((v, i) => Object.is(v, b.base[i])));
-
-test('terrain: заплатка отмены хранит только изменённые клетки и меняется местами с рельефом', () => {
-  const t = slope(0.1, { sizeX: 200, sizeZ: 200 });
-  const before = t.copyState();
-  eq(t.patchTo(before), null, 'без правок заплатки нет');
-  // «мазок»: пятно 5×5 и одна клетка покраски в стороне
-  for (let iz = 50; iz < 55; iz++) for (let ix = 60; ix < 65; ix++) t.heights[iz * t.resX + ix] += 2;
-  t.splat[120 * t.resX + 7] = 3;
-  const after = t.copyState();
-  const p = t.patchTo(before);
-  eq(p.heights.length, 5 * 5 + 1, 'в заплатке только изменённые клетки');
-  ok(p.heights.length * 1000 < t.resX * t.resZ, 'в тысячу раз меньше копии карты');
-  const r = t.applyPatch(p);
-  eq(r.terrain, t, 'размер тот же — рельеф тот же');
-  ok(sameCells(t, before), 'отмена вернула рельеф');
-  t.applyPatch(r.inverse);
-  ok(sameCells(t, after), 'обратная заплатка повторила правку');
-  const copy = t.refreshCopy(before, r.inverse);
-  ok(sameCells(copy, after), 'копия подтянулась к рельефу');
+test('terrain: расширение на запад сдвигает угол, а не объекты', () => {
+  const t = slope(0.1, { sizeX: 16, sizeZ: 8 });
+  const e = t.extended('west', 8);
+  eq(e.x0, -8);
+  eq(e.sizeX, 24);
+  near(e.heightAt(3, 2), t.heightAt(3, 2), 1e-6, 'старые координаты — те же высоты');
+  near(e.heightAt(-8, 2), t.heightAt(0, 2), 1e-6, 'новая полоса продолжает край');
+  eq(e.layerAt(-8, 2), 0);
+  checkTree(e, 'запад'); checkMesh(e, 'запад');
 });
 
-test('terrain: заплатка отмены — высоты без горизонталей (base) и их отсутствие', () => {
-  const t = slope(0.1, { sizeX: 40, sizeZ: 40 });
-  const before = t.copyState();
-  eq(before.base, null);
-  t.base = new Float32Array(t.resX * t.resZ).fill(NaN);
-  t.base[10 * t.resX + 10] = 7;
+test('terrain: карта растёт за 1024 м, шаг до 10000 м; мелкий край продолжается без обрыва', () => {
+  const t = slope(0, { sizeX: 1024, sizeZ: 2 });
+  const e = t.extended('east', 10000);
+  eq(e.sizeX, 11024);
+  eq(e.resX, 11025);
+  eq(e.bounds.maxX, 11024);
+  near(e.heightAt(11000, 1), t.heightAt(1024, 1), 1e-6, 'новая полоса продолжает край');
+  // у восточного края — крутой бугор на сетке 1 м: полоса повторяет профиль края
+  const m = flat({ sizeX: 100, sizeZ: 100 });
+  const r = m.readRegion({ minX: 90, minZ: 40, maxX: 100, maxZ: 60 });
+  for (let j = 0; j < r.h; j++) for (let i = 0; i < r.w; i++) r.heights[j * r.w + i] = 5 + Math.max(0, 4 - Math.abs(r.z0 + j - 50));
+  m.writeRegion(r);
+  const x = m.extended('east', 37);
+  for (let z = 40; z <= 60; z++) near(x.heightAt(130, z), m.heightAt(100, z), DETAIL_TOL + 1e-6, `профиль края у z=${z}`);
+  near(x.heightAt(95, 50), m.heightAt(95, 50), DETAIL_TOL + 1e-6, 'старая часть — на месте');
+  checkTree(x, 'восток'); checkMesh(x, 'восток');
+});
+
+test('terrain: отмена — заплатка из изменённых плиток, меняется местами с рельефом', () => {
+  const t = slope(0.1, { sizeX: 640, sizeZ: 640 });
+  const before = t.undoCopy();
+  eq(t.patchTo(before), null, 'без правок заплатки нет');
+  setPoint(t, 100, 100, 30);
+  setPoint(t, 600, 20, null, 3);
   const after = t.copyState();
-  const r = t.applyPatch(t.patchTo(before));
-  eq(t.base, null, 'горизонталей не было — base снова null');
+  const p = t.patchTo(before);
+  ok(p.tiles.size >= 2 && p.tiles.size <= 6, `в заплатке плитки правок и соседи, раздробленные по правилу 2:1: ${p.tiles.size} из 100`);
+  const r = t.applyPatch(p);
+  eq(r.terrain, t, 'размер тот же — рельеф тот же');
+  const ref = slope(0.1, { sizeX: 640, sizeZ: 640 });
+  ok(sameTerrain(t, ref), 'отмена вернула рельеф и деление');
+  checkMesh(t, 'отмена');
   t.applyPatch(r.inverse);
-  ok(sameCells(t, after), 'повтор вернул base');
-  eq(t.base[10 * t.resX + 10], 7);
+  eq(t.heightAt(100, 100), 30, 'обратная заплатка повторила правку');
+  eq(t.layerAt(600, 20), 3);
+  const copy = t.refreshCopy(before, r.inverse);
+  eq(t.patchTo(copy), null, 'копия подтянулась к рельефу');
+  ok([...copy.tiles.values()].every((n) => n !== null), 'в копии все плитки');
+  eq(t.patchTo(after), null, 'и совпадает с состоянием после правки');
+});
+
+test('terrain: отмена — высоты без горизонталей (base) и их отсутствие', () => {
+  const t = slope(0.1, { sizeX: 40, sizeZ: 40 });
+  const before = t.undoCopy();
+  eq(t.readRegion(t.bounds, { base: true }).base, null);
+  const r = t.readRegion({ minX: 10, minZ: 10, maxX: 10, maxZ: 10 }, { base: true });
+  r.base = Float32Array.of(7);
+  eq(t.writeRegion(r), 1);
+  eq(baseAt(t, 10, 10), 7);
+  const inv = t.applyPatch(t.patchTo(before)).inverse;
+  eq(t.readRegion(t.bounds, { base: true }).base, null, 'горизонталей не было — base снова нет');
+  t.applyPatch(inv);
+  eq(baseAt(t, 10, 10), 7, 'повтор вернул base');
 });
 
 test('terrain: отмена расширения карты обрезает её, повтор — достраивает полосу', () => {
   const t = slope(0.1, { sizeX: 64, sizeZ: 32 });
-  t.splat[5] = 2;
+  setPoint(t, 5, 0, null, 2);
   const before = t.copyState();
   const e = t.extended('west', 16);
   const after = e.copyState();
   const p = e.patchTo(before);
-  eq(p.heights.length, 0, 'для отмены расширения хранить нечего');
+  ok(p.tiles.size <= 2, `для отмены — плитки полосы: ${p.tiles.size}`);
   const r = e.applyPatch(p);
   ok(r.terrain !== e, 'новый рельеф прежнего размера');
-  ok(sameCells(r.terrain, before), 'отмена вернула карту');
-  eq(r.inverse.heights.length, 16 * 33, 'для повтора — только новая полоса');
+  ok(sameTerrain(r.terrain, t), 'отмена вернула карту');
   const back = r.terrain.applyPatch(r.inverse);
-  ok(sameCells(back.terrain, after), 'повтор вернул расширенную карту');
+  eq(back.terrain.patchTo(after), null, 'повтор вернул расширенную карту');
+  ok(sameTerrain(back.terrain, e));
+});
+
+test('terrain: области сетки — чтение, запись только изменённого, сетка и пометки для отмены', () => {
+  const t = new Terrain({ sizeX: 300, sizeZ: 200, x0: -50, z0: 10, cell: 1, maxHeight: 60, baseHeight: 5 });
+  eq(t.readRegion({ minX: 400, minZ: 20, maxX: 500, maxZ: 30 }), null, 'вне карты — null');
+  const r = t.readRegion({ minX: 9.5, minZ: 20.2, maxX: 12, maxZ: 22 }, { pad: 1 });
+  eq(String([r.x0, r.z0, r.w, r.h, r.cell]), '8,19,6,5,1', 'край округляется наружу, плюс запас');
+  eq(r.base, undefined, 'base — только по запросу');
+  const e = t.readRegion({ minX: -100, minZ: 0, maxX: -49.5, maxZ: 10 });
+  eq(String([e.x0, e.z0, e.w, e.h]), '-50,10,2,1', 'обрезка по краю карты, правый край −49,5 → точка −49');
+  eq(t.readRegion(t.bounds, { step: 4 }).cell, 4, 'шаг можно задать');
+  // запись: две точки, сетка обновлена ровно там
+  const s = t.undoCopy();
+  r.heights[2 * r.w + 2] = 9; r.splat[0] = 4;
+  eq(t.writeRegion(r), 2);
+  eq(t.heightAt(10, 21), 9);
+  eq(t.layerAt(8, 19), 4);
+  const lf = t._leafAt(10, 21), P = lf.ch.geom.attributes.position.array;
+  let found = false;
+  for (let v = lf.blk * 289; v < (lf.blk + 1) * 289; v++) if (P[v * 3] === 10 && P[v * 3 + 2] === -21) { eq(P[v * 3 + 1], 9, 'вершина сетки поднята'); found = true; }
+  ok(found, 'вершина есть');
+  ok(t.patchTo(s).tiles.size === 1, 'отмена видит правку');
+  eq(t.writeRegion(r), 0, 'повторная запись — ничего не меняет');
+  checkTree(t, 'область'); checkMesh(t, 'область');
+  // base: null, пока горизонталей нет; NaN в области его не создаёт, число — создаёт
+  const b = t.readRegion({ minX: 0, minZ: 50, maxX: 3, maxZ: 52 }, { base: true });
+  eq(b.base, null);
+  b.base = new Float32Array(b.w * b.h).fill(NaN);
+  eq(t.writeRegion(b), 0); eq(t.readRegion(t.bounds, { base: true }).base, null);
+  b.base[1] = 3;
+  eq(t.writeRegion(b), 1);
+  near(baseAt(t, 1, 50), 3, 1e-6);
+  let err = null;
+  try { t.writeRegion({ x0: 249, z0: 10, cell: 1, w: 5, h: 1, heights: new Float32Array(5) }); } catch (x) { err = x; }
+  ok(err instanceof RangeError, 'область за краем — ошибка');
+  err = null;
+  try { t.writeRegion({ x0: 0, z0: 20, cell: 0.75, w: 2, h: 1, heights: new Float32Array(2) }); } catch (x) { err = x; }
+  ok(err instanceof RangeError, 'шаг области не из 4, 2, 1, 0,5 м — ошибка');
+});
+
+test('terrain: высоты и слои целиком — stats, mapHeights, layerCounts', () => {
+  const t = slope(0.5, { sizeX: 10, sizeZ: 4 });
+  const st = t.stats();
+  eq(st.min, 5); eq(st.max, 10);
+  eq(String(st.minAt), '0,0', 'первая самая низкая — юго-западный угол');
+  eq(String(st.maxAt), '10,0', 'первая самая высокая — на востоке, южная строка');
+  let n = 0;
+  t.forEachHeight(() => n++);
+  eq(n, 11 * 5);
+  const r = t.readRegion({ minX: 2, minZ: 1, maxX: 2, maxZ: 1 }, { base: true });
+  r.base = Float32Array.of(7); t.writeRegion(r);
+  t.mapHeights((h) => h * 2);
+  eq(t.heightAt(10, 0), 20);
+  near(baseAt(t, 2, 1), 14, 1e-6, 'высоты под горизонталями — той же функцией');
+  checkMesh(t, 'mapHeights');
+  const g = t.readRegion(t.bounds, { step: 1 });
+  g.splat.fill(2, 0, 7);
+  t.writeRegion(g);
+  const c = t.layerCounts();
+  eq(c.length, t.layers.length);
+  eq(c[2], 7); eq(c[0], 11 * 5 - 7);
 });
 
 test('carve: лимиты уклона по покрытию', () => {

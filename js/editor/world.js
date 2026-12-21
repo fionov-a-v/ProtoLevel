@@ -26,7 +26,8 @@ import { CONTOUR_COLOR, cview, resetContourCache, syncContours } from './contour
 
 // ======================= История / автосохранение =======================
 // Рельеф в истории — заплатки (Terrain.patchTo): только клетки, которые изменила правка, а не копия всей карты.
-// tUndo.base — копия рельефа на момент последнего обращения к истории (одна на всю историю).
+// tUndo.base — копия рельефа на момент последнего обращения к истории (одна на всю историю). Правки после неё
+// рельеф ищет только в кусках, где обновлялась сетка (см. Terrain.patchTo).
 // tUndo.open — последняя запись, чья заплатка ещё не посчитана: record() вызывают ДО правки, поэтому заплатку
 // считают при следующем обращении к истории, когда правка закончена.
 const tUndo = { base: null, open: null };
@@ -34,7 +35,8 @@ const tUndo = { base: null, open: null };
 /** Досчитать заплатку открытой записи и подтянуть копию рельефа к текущему. */
 function settleTerrainUndo() {
   const T = app.world.terrain;
-  if (!tUndo.base) { tUndo.base = T.copyState(); tUndo.open = null; return; }
+  T.endStroke(); // мазок, чей конец не дошёл (кнопку отпустили вне окна), — укрупнить до записи
+  if (!tUndo.base) { tUndo.base = T.undoCopy(); tUndo.open = null; return; }
   const p = T.patchTo(tUndo.base);
   // открытую запись могли отбросить (history.discard): тогда правка просто остаётся в рельефе
   if (tUndo.open && history.undoStack.at(-1) === tUndo.open) tUndo.open.terrain = p;

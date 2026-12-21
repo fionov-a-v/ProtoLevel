@@ -230,10 +230,11 @@ function frame() {
     updateHover();
     if (app.hit) {
       app.world.terrain.applyBrush(state.brush, app.hit.x, app.hit.z, state.radius, state.strength, dt, {
-        invert: stroke.invert, target: stroke.target, layer: state.layer,
+        invert: stroke.invert, target: stroke.target, layer: state.layer, detail: state.detail,
       });
     }
   }
+  app.world.terrain.setDetailView(state.tool === 'terrain' && state.brush === 'detail' && !app.playtest);
   if (app.playtest) updatePlaytest(dt);
   else if (!app.topView) orbit.update();
   updateIsolines();

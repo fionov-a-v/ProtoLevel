@@ -185,10 +185,18 @@ export function setBrush(id) {
   $('#flatten-opts').style.display = id === 'flatten' ? '' : 'none';
   $('#paint-opts').style.display = id === 'paint' ? '' : 'none';
   $('#lasso-opts').style.display = id === 'lasso' ? '' : 'none';
+  $('#detail-opts').style.display = id === 'detail' ? '' : 'none';
   $('#terrain-panel').classList.toggle('lasso', id === 'lasso');
   if (state.tool === 'terrain') canvas.style.cursor = id === 'lasso' ? 'crosshair' : '';
   if (id === 'lasso') renderLassoPanel();
   if (state.tool !== 'terrain') setTool('terrain');
+  updateModeHint();
+}
+
+/** Кисть «Детализация»: 1 | 0.5 — закреплять шаг сетки, 'coarse' — огрублять. */
+export function setDetailMode(mode) {
+  state.detail = mode === 'coarse' || mode === 0.5 ? mode : 1;
+  document.querySelectorAll('#detail-mode [data-detail]').forEach((b) => b.classList.toggle('active', b.dataset.detail === String(state.detail)));
   updateModeHint();
 }
 
@@ -268,6 +276,7 @@ export function updateModeHint() {
   else if (tool === 'terrain' && lassoByPoints()) t = tr('Лассо по точкам: ЛКМ — точка, щелчок по первой / Enter / двойной щелчок — замкнуть, Backspace — убрать точку, Esc — отмена');
   else if (tool === 'terrain' && state.brush === 'lasso' && lassoOpts.mode === 'points') t = tr('Лассо по точкам: щёлкайте по контуру области (зажимать не нужно); 7 — обводка от руки, H — горизонтали');
   else if (tool === 'terrain' && state.brush === 'lasso') t = tr('Лассо: обведите область мышью, задайте уровень и переход слева; Enter — применить, Esc — отмена, 7 — по точкам, H — горизонтали');
+  else if (tool === 'terrain' && state.brush === 'detail') t = tr('Детализация: ЛКМ — закрепить шаг {step} под кистью, Shift — огрубить, [ ] — радиус', { step: state.detail === 'coarse' ? tr('4 м (огрубить)') : state.detail === 0.5 ? tr('0,5 м') : tr('1 м') });
   else if (tool === 'terrain') t = tr('Кисть «{name}»: ЛКМ — рисовать, Shift — инверсия, [ ] — радиус', { name: BRUSHES.find((b) => b.id === state.brush).label });
   else if (tool === 'place') t = tr('Расстановка «{name}»: ЛКМ — поставить, Q/E — поворот ({rot}°), Esc — закончить', { name: PRESET_BY_ID[state.placePreset]?.label, rot: state.ghostRot });
   else if (tool === 'wall') t = tr('Стена «{name}»: ЛКМ — точки, двойной клик/Enter — готово, Esc — отмена', { name: WALL_BY_ID[state.wallType].label });

@@ -48,15 +48,14 @@ export function syncContours({ live = false } = {}) {
   const w = app.world;
   if (!w) return false;
   w.contours ??= [];
-  const box = applyContours(w.terrain, applied, w.contours);
+  const changed = applyContours(w.terrain, applied, w.contours); // сетку рельефа обновляет сама
   applied = structuredClone(w.contours);
-  if (box) w.terrain._updateRegion(box[0] - 1, box[1] - 1, box[2] + 1, box[3] + 1);
   if (live) {
-    if (box) { drapePending = true; for (const c of w.contours) rebuildVis(c.id); }
-    return !!box;
+    if (changed) { drapePending = true; for (const c of w.contours) rebuildVis(c.id); }
+    return !!changed;
   }
-  if (box || drapePending) { drapePending = false; rebuildDraped(); }
-  return !!box;
+  if (changed || drapePending) { drapePending = false; rebuildDraped(); }
+  return !!changed;
 }
 
 let liveTimer = null;
@@ -343,13 +342,14 @@ export function renderLassoPanel() {
   const T = app.world.terrain;
   // под горизонталью рельеф уже поднят — исходный диапазон берём из базы
   let lo = Infinity, hi = -Infinity;
-  if (T.base) {
-    let x0 = Infinity, z0 = Infinity, x1 = -Infinity, z1 = -Infinity;
-    for (const [x, z] of pend.points) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); z0 = Math.min(z0, z); z1 = Math.max(z1, z); }
-    for (let iz = Math.max(0, Math.floor((z0 - T.z0) / T.cell)); iz <= Math.min(T.resZ - 1, Math.ceil((z1 - T.z0) / T.cell)); iz++) {
-      for (let ix = Math.max(0, Math.floor((x0 - T.x0) / T.cell)); ix <= Math.min(T.resX - 1, Math.ceil((x1 - T.x0) / T.cell)); ix++) {
-        const b = T.base[iz * T.resX + ix];
-        if (Number.isNaN(b) || !pointInPolygon([T.x0 + ix * T.cell, T.z0 + iz * T.cell], pend.points)) continue;
+  let x0 = Infinity, z0 = Infinity, x1 = -Infinity, z1 = -Infinity;
+  for (const [x, z] of pend.points) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); z0 = Math.min(z0, z); z1 = Math.max(z1, z); }
+  const r = T.readRegion({ minX: x0, minZ: z0, maxX: x1, maxZ: z1 }, { base: true });
+  if (r?.base) {
+    for (let iz = 0; iz < r.h; iz++) {
+      for (let ix = 0; ix < r.w; ix++) {
+        const b = r.base[iz * r.w + ix];
+        if (Number.isNaN(b) || !pointInPolygon([r.x0 + ix * r.cell, r.z0 + iz * r.cell], pend.points)) continue;
         lo = Math.min(lo, b); hi = Math.max(hi, b);
       }
     }

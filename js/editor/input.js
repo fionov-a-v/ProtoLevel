@@ -299,7 +299,7 @@ canvas.addEventListener('dblclick', () => {
 
 window.addEventListener('pointerup', () => {
   if (lassoActive()) lassoUp();
-  if (stroke) { stroke = null; rebuildDraped(); markDirty(); }
+  if (stroke) { stroke = null; app.world.terrain.endStroke(); rebuildDraped(); markDirty(); }
   if (scatterStroke) {
     if (!scatterStroke.changed) history.discard();
     scatterStroke = null;
@@ -400,7 +400,7 @@ window.addEventListener('keydown', (e) => {
       return;
     }
   }
-  const digit = code.match(/^Digit([1-7])$/);
+  const digit = code.match(/^Digit([1-8])$/);
   if (digit) {
     const id = BRUSHES[+digit[1] - 1].id;
     // 7 ещё раз при открытом лассо — переключить обводку: от руки ↔ по точкам

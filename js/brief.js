@@ -40,11 +40,8 @@ export function buildBrief(world) {
   L.push(tr('- Размер карты: {sx}×{sz} м, от ({x0}, {z0}) до ({x1}, {z1}). Высоты: от {min} до {max} м (средняя {mean} м, предел террейна {limit} м).', {
     sx: t.sizeX, sz: t.sizeZ, x0: S.minX, z0: S.minZ, x1: S.maxX, z1: S.maxZ, min: r1(st.min), max: r1(st.max), mean: r1(st.mean), limit: t.maxHeight,
   }));
-  let hi = 0, lo = 0;
-  for (let i = 1; i < t.heights.length; i++) { if (t.heights[i] > t.heights[hi]) hi = i; if (t.heights[i] < t.heights[lo]) lo = i; }
-  const ipt = (i) => [S.minX + (i % t.resX) * t.cell, S.minZ + Math.floor(i / t.resX) * t.cell];
   if (st.max - st.min > 1) {
-    const [hx, hz] = ipt(hi), [lx, lz] = ipt(lo);
+    const [hx, hz] = st.maxAt, [lx, lz] = st.minAt;
     L.push(tr('- Самая высокая точка ≈ {hi} м в {hp} ({hs}); самая низкая ≈ {lo} м в {lp} ({ls}).', {
       hi: r1(st.max), hp: fmtP(hx, hz), hs: sectorName(hx, hz, S), lo: r1(st.min), lp: fmtP(lx, lz), ls: sectorName(lx, lz, S),
     }));
@@ -52,9 +49,8 @@ export function buildBrief(world) {
     L.push(tr('- Рельеф практически плоский.'));
   }
   const LAYERS_T = layersOf(t);
-  const counts = new Array(LAYERS_T.length).fill(0);
-  for (const v of t.splat) counts[v]++;
-  const layerStr = LAYERS_T.map((l) => [l, counts[l.index] / t.splat.length]).filter(([, f]) => f > 0)
+  const counts = t.layerCounts(), total = counts.reduce((a, b) => a + b, 0);
+  const layerStr = LAYERS_T.map((l) => [l, counts[l.index] / total]).filter(([, f]) => f > 0)
     .sort((a, b) => b[1] - a[1]).map(([l, f]) => `${l.label.toLowerCase()} (${l.id}) ${f < 0.01 ? '<1' : Math.round(f * 100)}%`).join(', ');
   L.push(tr('- Поверхность: {list}.', { list: layerStr }));
   L.push('', tr('По секторам (3×3, север сверху):'), '');

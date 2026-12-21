@@ -529,15 +529,16 @@ const OPS = {
     const layer = resolveLayer(world, a.layer);
     const T = world.terrain;
     const b = polyBox(poly);
+    const r = T.readRegion({ minX: b.x0, minZ: b.z0, maxX: b.x1, maxZ: b.z1 });
     let n = 0;
-    for (let iz = Math.max(0, Math.floor((b.z0 - T.z0) / T.cell)); iz <= Math.min(T.resZ - 1, Math.ceil((b.z1 - T.z0) / T.cell)); iz++) {
-      for (let ix = Math.max(0, Math.floor((b.x0 - T.x0) / T.cell)); ix <= Math.min(T.resX - 1, Math.ceil((b.x1 - T.x0) / T.cell)); ix++) {
-        if (!pointInPolygon([T.x0 + ix * T.cell, T.z0 + iz * T.cell], poly)) continue;
-        const i = iz * T.resX + ix;
-        if (T.splat[i] !== layer.index) { T.splat[i] = layer.index; n++; }
+    for (let iz = 0; r && iz < r.h; iz++) {
+      for (let ix = 0; ix < r.w; ix++) {
+        if (!pointInPolygon([r.x0 + ix * r.cell, r.z0 + iz * r.cell], poly)) continue;
+        const i = iz * r.w + ix;
+        if (r.splat[i] !== layer.index) { r.splat[i] = layer.index; n++; }
       }
     }
-    if (n) ch.terrain = true;
+    if (n) { T.writeRegion(r); ch.terrain = true; }
     return { layer: layer.id, cellsPainted: n };
   },
 

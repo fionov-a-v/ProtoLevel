@@ -108,8 +108,8 @@ export function renderTopdown(world, { maxPx = 2048 } = {}) {
   ctx.font = `600 ${fs}px system-ui, sans-serif`; ctx.fillStyle = '#fff';
   ctx.fillText(tr('Поверхность'), lx, ly); ly += fs + 8;
   ctx.font = `${fs - 1}px system-ui, sans-serif`;
-  const usedLayers = new Set(t.splat);
-  for (const l of layersOf(t)) if (usedLayers.has(l.index)) legend(l.color, `${l.char}  ${l.label} (${l.id})`);
+  const counts = t.layerCounts();
+  for (const l of layersOf(t)) if (counts[l.index]) legend(l.color, `${l.char}  ${l.label} (${l.id})`);
   const section = (title, items) => {
     if (!items.length) return;
     ly += 8;
@@ -159,7 +159,7 @@ function wrapText(ctx, text, x, y, maxW, lh, maxLines) {
 
 /** Отмывка рельефа: canvas resX × resZ (строка 0 — север), цвет слоя × освещение с северо-запада. */
 export function shadeTerrain(t) {
-  const resX = t.resX, resZ = t.resZ, H = t.heights;
+  const g = t.readRegion(t.bounds, { step: t.cell }), resX = g.w, resZ = g.h, H = g.heights;
   const small = document.createElement('canvas');
   small.width = resX; small.height = resZ;
   const sctx = small.getContext('2d');
@@ -172,12 +172,12 @@ export function shadeTerrain(t) {
       const i = iz * resX + ix;
       const xw = Math.max(ix - 1, 0), xe = Math.min(ix + 1, resX - 1);
       const zs = Math.max(iz - 1, 0), zn = Math.min(iz + 1, resZ - 1);
-      const dx = (H[iz * resX + xe] - H[iz * resX + xw]) / ((xe - xw) * t.cell);
-      const dz = (H[zn * resX + ix] - H[zs * resX + ix]) / ((zn - zs) * t.cell);
+      const dx = (H[iz * resX + xe] - H[iz * resX + xw]) / ((xe - xw) * g.cell);
+      const dz = (H[zn * resX + ix] - H[zs * resX + ix]) / ((zn - zs) * g.cell);
       const nl = Math.hypot(dx, 1, dz);
       const dot = (-dx * L[0] + L[1] - dz * L[2]) / (nl * ll);
       const shade = 0.55 + 0.6 * Math.max(0, dot);
-      const c = LAYER_RGB[t.splat[i]] ?? LAYER_RGB[0];
+      const c = LAYER_RGB[g.splat[i]] ?? LAYER_RGB[0];
       const o = ((resZ - 1 - iz) * resX + ix) * 4; // строка 0 изображения = север
       img.data[o] = Math.min(255, c[0] * shade);
       img.data[o + 1] = Math.min(255, c[1] * shade);
@@ -191,7 +191,7 @@ export function shadeTerrain(t) {
 
 /** Изолинии (marching squares) в координатах X(x), Y(z). Возвращает шаг изолиний, м. */
 export function drawContours(ctx, t, X, Y, { alpha = 1, step: fixed = null } = {}) {
-  const resX = t.resX, resZ = t.resZ, H = t.heights, b = t.bounds;
+  const b = t.bounds, g = t.readRegion(b, { step: t.cell }), resX = g.w, resZ = g.h, H = g.heights;
   const st = t.stats();
   const range = st.max - st.min;
   const step = fixed ?? (range > 120 ? 20 : range > 50 ? 10 : range > 12 ? 5 : range > 4 ? 2 : 1);
@@ -213,8 +213,8 @@ export function drawContours(ctx, t, X, Y, { alpha = 1, step: fixed = null } = {
           edge(c, d, ix + 1, iz + 1, ix, iz + 1);
           edge(d, a, ix, iz + 1, ix, iz);
           for (let p = 0; p + 1 < pts.length; p += 2) {
-            ctx.moveTo(X(b.minX + pts[p][0] * t.cell), Y(b.minZ + pts[p][1] * t.cell));
-            ctx.lineTo(X(b.minX + pts[p + 1][0] * t.cell), Y(b.minZ + pts[p + 1][1] * t.cell));
+            ctx.moveTo(X(b.minX + pts[p][0] * g.cell), Y(b.minZ + pts[p][1] * g.cell));
+            ctx.lineTo(X(b.minX + pts[p + 1][0] * g.cell), Y(b.minZ + pts[p + 1][1] * g.cell));
           }
         }
       }

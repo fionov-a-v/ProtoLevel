@@ -67,7 +67,7 @@ export function maxGrade(terrain, points, closed) {
 const smoothstep = (t) => (t <= 0 ? 0 : t >= 1 ? 1 : t * t * (3 - 2 * t));
 
 /**
- * Врезать путь (дорогу или реку) в рельеф. Меняет terrain.heights, не вызывает перерисовку.
+ * Врезать путь (дорогу или реку) в рельеф (сетка рельефа обновляется).
  * Возвращает { changed: число изменённых точек сетки, grade: итоговый макс. уклон }.
  */
 export function carvePath(terrain, p) {
@@ -90,8 +90,12 @@ export function carvePath(terrain, p) {
 
   // для каждой точки сетки рядом с путём — ближайшая точка профиля
   const reach = half + shoulder;
-  const { resX, resZ, cell, x0, z0, heights } = terrain;
-  const best = new Map(); // индекс точки сетки → [расстояние, длина вдоль пути]
+  let minX = Infinity, minZ = Infinity, maxX = -Infinity, maxZ = -Infinity;
+  for (const [x, z] of pts) { minX = Math.min(minX, x); maxX = Math.max(maxX, x); minZ = Math.min(minZ, z); maxZ = Math.max(maxZ, z); }
+  const r = terrain.readRegion({ minX: minX - reach, minZ: minZ - reach, maxX: maxX + reach, maxZ: maxZ + reach });
+  if (!r) return { changed: 0, grade: 0 };
+  const { w: resX, h: resZ, cell, x0, z0, heights } = r; // точки области вокруг пути
+  const best = new Map(); // индекс точки области → [расстояние, длина вдоль пути]
   for (let i = 0; i < pts.length - 1; i++) {
     const [ax, az] = pts[i], [bx, bz] = pts[i + 1];
     const dx = bx - ax, dz = bz - az, l2 = dx * dx + dz * dz;
@@ -130,5 +134,6 @@ export function carvePath(terrain, p) {
     const nh = heights[k] + (target - heights[k]) * w;
     if (Math.abs(nh - heights[k]) > 1e-3) { heights[k] = Math.max(0, Math.min(terrain.maxHeight, nh)); changed++; }
   }
+  if (changed) terrain.writeRegion(r);
   return { changed, grade: isRiver ? 0 : maxGrade(terrain, p.points, p.closed) };
 }

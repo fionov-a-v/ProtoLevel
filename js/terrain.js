@@ -5,13 +5,26 @@ import { t } from './i18n.js';
 // Мировые координаты (как в Unity): x — восток, z — север, y — вверх.
 // В Three.js север = -Z, поэтому позиция вершины = (x, h, -z).
 //
-// Террейн — прямоугольник [x0, x0 + sizeX] × [z0, z0 + sizeZ] с шагом сетки cell (1 м).
-// Начало (x0, z0) может быть отрицательным: при расширении на запад/юг координаты уже
-// расставленных объектов не меняются — сдвигается только край террейна.
-// heights[iz * resX + ix] — высота в метрах, iz = 0 — южный край, ix = 0 — западный.
+// Террейн — прямоугольник [x0, x0 + sizeX] × [z0, z0 + sizeZ]. Начало (x0, z0) может быть отрицательным:
+// при расширении на запад/юг координаты уже расставленных объектов не меняются — сдвигается только край.
+//
+// Хранение — адаптивная сетка. Карта делится на плитки 64×64 м, привязанные к мировой сетке. Плитка — дерево
+// квадратов: 64, 32, 16, 8 м. У каждого квадрата-листа одинаковая сетка 17×17 точек, поэтому шаг 4, 2, 1 или 0,5 м.
+// Ровный рельеф хранится крупно, мелко — только там, где его рисовали и где форма этого требует:
+// - правка дробит квадраты до шага правки (новые точки — интерполяция, форма не меняется);
+// - после правки (кнопка отпущена) четыре соседних квадрата сливаются в один, если крупный передаёт их
+//   с ошибкой не больше DETAIL_TOL и внутри один слой краски;
+// - соседние квадраты отличаются не больше чем вдвое (правило 2:1), а крайние точки мелкого на стыке с крупным
+//   лежат на крае крупного — щелей нет;
+// - кисть «Детализация» закрепляет мелкий шаг (1 м или 0,5 м) там, где его нельзя огрублять, и огрубляет обратно.
+//
+// Как точки лежат в памяти, знает только этот файл. Другие модули читают высоты через heightAt / layerAt,
+// а с сеткой работают областями: readRegion даёт копию точек прямоугольника на равномерной сетке, writeRegion
+// возвращает правку (только изменённые точки), сам дробит квадраты и обновляет сетку для отрисовки.
+// cell (1 м) — шаг сетки по умолчанию: в нём сохраняется проект и выгружаются карты высот (resX × resZ точек).
 
 // Расширение карты у края: готовые шаги и предел одного шага, м. Предела у размера самой карты нет:
-// его задаёт память браузера (сетка 1 м, около 70 байт на вершину).
+// его задаёт память браузера (ровная земля хранится шагом 4 м, мелкие квадраты — только там, где рисовали).
 export const EXTEND_STEPS = [128, 256, 512];
 export const MAX_EXTEND = 10000;
 
@@ -33,9 +46,6 @@ export const UNDERLAY = {
   alpha: { value: 0 },
 };
 
-// Цвет вершины: слой × оттенок шума (0.93…1). Оттенков SHADES, цвет — 4 байта в sRGB (как в текстурах),
-// шейдер переводит его обратно в линейный: на экране то же, что с дробными числами, а памяти вчетверо меньше.
-const SHADES = 64;
 const linearToSrgb = (v) => (v <= 0.0031308 ? 12.92 * v : 1.055 * v ** (1 / 2.4) - 0.055);
 
 export function hash2(x, z) {
@@ -53,92 +63,278 @@ export function fbm(x, z) {
   return valueNoise(x, z) * 0.6 + valueNoise(x * 2.1 + 17, z * 2.1 + 5) * 0.3 + valueNoise(x * 4.3 + 3, z * 4.3 + 11) * 0.1;
 }
 
-// ---------- заплатки для отмены (см. Terrain.patchTo) ----------
-const geomOf = (t) => ({ x0: t.x0, z0: t.z0, sizeX: t.sizeX, sizeZ: t.sizeZ, resX: t.resX, resZ: t.resZ });
+// ---------- плитки и дерево квадратов ----------
+export const TILE = 64;                    // плитка, м
+const N = 16, P = N + 1, PP = P * P;       // клеток и точек по стороне квадрата, точек в квадрате
+export const MAX_LEVEL = 3;
+const SIZE = [64, 32, 16, 8];              // сторона квадрата по уровню, м
+export const DETAIL_STEPS = [4, 2, 1, 0.5]; // шаг сетки по уровню, м
+const STEP = DETAIL_STEPS;
+/** Допуск укрупнения: слияние квадратов меняет высоты не больше чем на столько, м. */
+export const DETAIL_TOL = 0.02;
+const EPS = 1e-3; // сдвиг пробной точки за край квадрата, м (найти соседа)
 
-/** Клетка i рельефа A отличается от клетки j рельефа B (base: null — то же, что NaN везде). */
-function cellDiffers(A, i, B, j) {
-  if (A.heights[i] !== B.heights[j] || A.splat[i] !== B.splat[j]) return true;
-  if (!A.base && !B.base) return false;
-  const a = A.base ? A.base[i] : NaN, b = B.base ? B.base[j] : NaN;
-  return a !== b && (a === a || b === b);
+/** Уровень с самым крупным шагом, не больше s (но не мельче 0,5 м). */
+export function levelForStep(s) {
+  for (let L = 0; L < MAX_LEVEL; L++) if (STEP[L] <= s + 1e-9) return L;
+  return MAX_LEVEL;
 }
+/** Шаг кисти радиуса r: не больше трети радиуса, 0,5…4 м. */
+export function brushStep(r) { return STEP[levelForStep(r / 3)]; }
 
-/** Изменённые клетки двух рельефов одного размера: тройки [строка, первая клетка, сколько] или null. */
-function diffSpans(A, B) {
-  const { resX, resZ } = A, out = [];
-  for (let iz = 0; iz < resZ; iz++) {
-    let first = -1, last = -1;
-    for (let ix = 0, i = iz * resX; ix < resX; ix++, i++) {
-      if (cellDiffers(A, i, B, i)) { if (first < 0) first = ix; last = ix; }
+const tkey = (tx, tz) => (tx + 32768) * 65536 + (tz + 32768);
+const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
+
+// Квадрат дерева. Лист: h — высоты 17×17 (строки с юга), s — слой краски, b — высоты без горизонталей
+// (NaN — точка не под горизонталями; null — нигде), pin — уровень, мельче которого квадрат не огрублять
+// (кисть «Детализация»). Внутренний квадрат: kids — четыре четверти [юго-запад, юго-восток, северо-запад,
+// северо-восток], данных нет. err — ошибка, уже внесённая укрупнением в текущем проходе; ch, blk — кусок
+// отрисовки и номер блока вершин в нём.
+// Лист: L — уровень, (ox, oz) — угол, h/s/b — высоты, слои и base в точках 17×17, pin — закреплённый уровень,
+// err — накопленная за укрупнение ошибка высот, sl — уровень сетки, на которой слои заданы («исходные»):
+// мельче листа, если он получен слиянием (слой в точках той сетки — ближайшей точки листа, как layerAt).
+function makeLeaf(L, ox, oz) {
+  return { L, ox, oz, kids: null, h: new Float32Array(PP), s: new Uint8Array(PP), b: null, pin: 0, err: 0, sl: L, ch: null, blk: -1 };
+}
+function cloneNode(n) {
+  if (n.kids) return { L: n.L, ox: n.ox, oz: n.oz, kids: n.kids.map(cloneNode), h: null, s: null, b: null, pin: 0, err: 0, sl: n.L, ch: null, blk: -1 };
+  return { L: n.L, ox: n.ox, oz: n.oz, kids: null, h: n.h.slice(), s: n.s.slice(), b: n.b ? n.b.slice() : null, pin: n.pin, err: 0, sl: n.sl, ch: null, blk: -1 };
+}
+/** Два дерева одинаковы: то же деление, те же точки и закрепления (b: null — то же, что NaN везде). */
+function nodeEq(a, b) {
+  if (!a || !b) return a === b;
+  if (!a.kids !== !b.kids) return false;
+  if (a.kids) {
+    for (let k = 0; k < 4; k++) if (!nodeEq(a.kids[k], b.kids[k])) return false;
+    return true;
+  }
+  if (a.pin !== b.pin || a.sl !== b.sl) return false;
+  const ah = a.h, bh = b.h, as = a.s, bs = b.s;
+  for (let i = 0; i < PP; i++) if (ah[i] !== bh[i] || as[i] !== bs[i]) return false;
+  if (a.b || b.b) {
+    for (let i = 0; i < PP; i++) {
+      const x = a.b ? a.b[i] : NaN, y = b.b ? b.b[i] : NaN;
+      if (x !== y && (x === x || y === y)) return false;
     }
-    if (first >= 0) out.push(iz, first, last - first + 1);
   }
-  return out.length ? Int32Array.from(out) : null;
+  return true;
+}
+/** Лист, в котором точка (x, z) квадрата n; на линии деления — восточная/северная четверть. */
+function descend(n, x, z) {
+  while (n.kids) { const h = SIZE[n.L + 1]; n = n.kids[(z >= n.oz + h ? 2 : 0) + (x >= n.ox + h ? 1 : 0)]; }
+  return n;
+}
+function eachLeaf(n, fn) {
+  if (n.kids) for (const k of n.kids) eachLeaf(k, fn);
+  else fn(n);
+}
+/** Билинейно по сетке 17×17 из угла i; точки с нулевым весом не участвуют (NaN в них не портит результат). */
+function bilNaN(A, i, tx, tz) {
+  const a = tx > 0 ? (tx < 1 ? A[i] * (1 - tx) + A[i + 1] * tx : A[i + 1]) : A[i];
+  if (tz <= 0) return a;
+  const c = tx > 0 ? (tx < 1 ? A[i + P] * (1 - tx) + A[i + P + 1] * tx : A[i + P + 1]) : A[i + P];
+  return tz < 1 ? a * (1 - tz) + c * tz : c;
+}
+function setBase(lf, k, v) {
+  if (v === v) { if (!lf.b) lf.b = new Float32Array(PP).fill(NaN); lf.b[k] = v; } else if (lf.b) lf.b[k] = NaN;
 }
 
-/** Заплатка «тот же размер»: значения s в клетках spans. */
-function packSpans(s, spans) {
-  let n = 0;
-  for (let r = 2; r < spans.length; r += 3) n += spans[r];
-  const p = { ...geomOf(s), spans, heights: new Float32Array(n), splat: new Uint8Array(n), base: s.base ? new Float32Array(n) : null, baseNull: !s.base };
-  let j = 0;
-  for (let r = 0; r < spans.length; r += 3) {
-    const a = spans[r] * s.resX + spans[r + 1], e = a + spans[r + 2];
-    p.heights.set(s.heights.subarray(a, e), j);
-    p.splat.set(s.splat.subarray(a, e), j);
-    if (p.base) p.base.set(s.base.subarray(a, e), j);
-    j += e - a;
-  }
-  return p;
+// ---------- рельеф в файле проекта ----------
+// Двоичный блок (little-endian): 'PLQT', версия 1, байт 0, ntx u16, ntz u16, tx0 i32, tz0 i32 — прямоугольник плиток.
+// Дальше плитки по строкам с юга (внутри строки — с запада), каждая — дерево в прямом обходе: байт узла, у листа —
+// его точки. Байт узла: бит 0 — делится на четыре (дети: юго-запад, юго-восток, северо-запад, северо-восток);
+// у листа биты 1–2 — закреплённый уровень, 3–4 — уровень исходных слоёв (sl), 5 — высоты одинаковы,
+// 6 — слой один, 7 — есть base. Точки листа: высоты u16 (значение / 65535 × maxHeight; одна, если одинаковы),
+// слои u8 (один, если один), base u16 (значение / 65534 × maxHeight, 65535 — нет), по 17×17 с юго-западной.
+const TREE_MAGIC = [0x50, 0x4c, 0x51, 0x54]; // 'PLQT'
+
+function encodeTree(T) {
+  let size = 18;
+  T._eachNode((n) => { size += 1 + (n.kids ? 0 : PP * 5); });
+  const buf = new Uint8Array(size), dv = new DataView(buf.buffer);
+  buf.set(TREE_MAGIC, 0); buf[4] = 1;
+  dv.setUint16(6, T._ntx, true); dv.setUint16(8, T._ntz, true);
+  dv.setInt32(10, T._tx0, true); dv.setInt32(14, T._tz0, true);
+  let o = 18;
+  const kh = 65535 / T.maxHeight, kb = 65534 / T.maxHeight;
+  const q = (v, k, max) => Math.max(0, Math.min(max, Math.round(v * k)));
+  const node = (n) => {
+    if (n.kids) { buf[o++] = 1; for (const k of n.kids) node(k); return; }
+    const H = n.h, S = n.s, B = n.b;
+    const h0 = q(H[0], kh, 65535);
+    let flat = true, uni = true, hasB = false;
+    for (let i = 0; i < PP; i++) {
+      if (flat && q(H[i], kh, 65535) !== h0) flat = false;
+      if (S[i] !== S[0]) uni = false;
+      if (B && B[i] === B[i]) hasB = true;
+    }
+    buf[o++] = (n.pin << 1) | (n.sl << 3) | (flat ? 32 : 0) | (uni ? 64 : 0) | (hasB ? 128 : 0);
+    if (flat) { dv.setUint16(o, h0, true); o += 2; } else for (let i = 0; i < PP; i++, o += 2) dv.setUint16(o, q(H[i], kh, 65535), true);
+    if (uni) buf[o++] = S[0]; else { buf.set(S, o); o += PP; }
+    if (hasB) for (let i = 0; i < PP; i++, o += 2) dv.setUint16(o, B[i] === B[i] ? q(B[i], kb, 65534) : 65535, true);
+  };
+  for (const key of T._tileKeys()) node(T._tileByKey(key));
+  return buf.slice(0, o);
 }
 
-/** Заплатка «другой размер»: форма s и её клетки вне keep = [ix, iz, w, h] (общая часть, она берётся из рельефа). */
-function packOutside(s, keep) {
-  const { resX, resZ } = s;
-  const [kx, kz, kw, kh] = keep ?? [0, 0, 0, 0];
-  const m = resX * resZ - kw * kh;
-  const p = { ...geomOf(s), keep, heights: new Float32Array(m), splat: new Uint8Array(m), base: s.base ? new Float32Array(m) : null, baseNull: !s.base };
+/** Плитки из блока encodeTree для рельефа T (его форма уже задана): Map tkey → дерево. Ошибка — блок не подходит. */
+function decodeTree(bytes, T) {
+  const bad = () => new Error(t('Рельеф в файле проекта повреждён'));
+  if (!(bytes instanceof Uint8Array) || bytes.length < 18 || TREE_MAGIC.some((v, i) => bytes[i] !== v)) throw bad();
+  if (bytes[4] !== 1) throw new Error(t('Рельеф в файле проекта записан более новой версией ProtoLevel. Обновите редактор.'));
+  const dv = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  if (dv.getUint16(6, true) !== T._ntx || dv.getUint16(8, true) !== T._ntz || dv.getInt32(10, true) !== T._tx0 || dv.getInt32(14, true) !== T._tz0) throw bad();
+  let o = 18;
+  const kh = T.maxHeight / 65535, kb = T.maxHeight / 65534;
+  const need = (n) => { if (o + n > bytes.length) throw bad(); };
+  const node = (L, ox, oz) => {
+    need(1);
+    const f = bytes[o++];
+    if (f & 1) {
+      if (L >= MAX_LEVEL || f !== 1) throw bad();
+      const hS = SIZE[L + 1];
+      const kids = [node(L + 1, ox, oz), node(L + 1, ox + hS, oz), node(L + 1, ox, oz + hS), node(L + 1, ox + hS, oz + hS)];
+      return { L, ox, oz, kids, h: null, s: null, b: null, pin: 0, err: 0, sl: L, ch: null, blk: -1 };
+    }
+    const lf = makeLeaf(L, ox, oz);
+    lf.pin = (f >> 1) & 3; lf.sl = (f >> 3) & 3;
+    if (lf.pin > L) throw bad();
+    if (f & 32) { need(2); lf.h.fill(dv.getUint16(o, true) * kh); o += 2; } else { need(PP * 2); for (let i = 0; i < PP; i++, o += 2) lf.h[i] = dv.getUint16(o, true) * kh; }
+    if (f & 64) { need(1); lf.s.fill(bytes[o++]); } else { need(PP); lf.s.set(bytes.subarray(o, o + PP)); o += PP; }
+    if (f & 128) {
+      need(PP * 2);
+      lf.b = new Float32Array(PP);
+      for (let i = 0; i < PP; i++, o += 2) { const v = dv.getUint16(o, true); lf.b[i] = v === 65535 ? NaN : v * kb; }
+    }
+    return lf;
+  };
+  const tiles = new Map();
+  for (let j = 0; j < T._ntz; j++) {
+    for (let i = 0; i < T._ntx; i++) {
+      const tx = T._tx0 + i, tz = T._tz0 + j;
+      tiles.set(tkey(tx, tz), node(0, tx * TILE, tz * TILE));
+    }
+  }
+  if (o !== bytes.length) throw bad();
+  return tiles;
+}
+
+// ---------- отрисовка кусками ----------
+// Сетка рисуется кусками 128×128 м (2×2 плитки), привязанными к мировой сетке. В куске — блоки по 17×17 вершин,
+// по блоку на лист. Треугольники всех блоков одинаковы, поэтому индекс общий на все куски рельефа: кусок рисует
+// столько блоков, сколько у него листьев (drawRange). Невидимые куски не рисуются, правка обновляет только
+// свои листья, а при дроблении и слиянии — свой кусок. Вершины листа за краем карты стягиваются на край
+// (треугольники там вырождаются), поэтому карта может кончаться посреди квадрата.
+const CHUNK_TILES = 2;
+/** Общий индекс на cap блоков 17×17 (по 16×16 клеток, по два треугольника). */
+function leafIndex(cap) {
+  const idx = cap * PP > 65536 ? new Uint32Array(cap * N * N * 6) : new Uint16Array(cap * N * N * 6);
   let k = 0;
-  for (let iz = 0; iz < resZ; iz++) {
-    for (let ix = 0; ix < resX; ix++) {
-      if (ix >= kx && ix < kx + kw && iz >= kz && iz < kz + kh) continue;
-      const i = iz * resX + ix;
-      p.heights[k] = s.heights[i]; p.splat[k] = s.splat[i];
-      if (p.base) p.base[k] = s.base[i];
-      k++;
+  for (let b = 0; b < cap; b++) {
+    const o = b * PP;
+    for (let iz = 0; iz < N; iz++) {
+      for (let ix = 0; ix < N; ix++) {
+        const a = o + iz * P + ix, b1 = a + 1, c = a + P, d = c + 1;
+        idx[k++] = a; idx[k++] = b1; idx[k++] = d;
+        idx[k++] = a; idx[k++] = d; idx[k++] = c;
+      }
     }
   }
-  return p;
+  return new THREE.BufferAttribute(idx, 1);
 }
+/** Добавить к атрибуту диапазон для отправки в видеопамять, слив его с ещё не отправленным. */
+function addRange(a, start, count) {
+  const r = a.updateRanges;
+  if (r.length) {
+    const s = Math.min(r[0].start, start), e = Math.max(r[0].start + r[0].count, start + count);
+    r[0].start = s; r[0].count = e - s;
+  } else a.addUpdateRange(start, count);
+  a.needsUpdate = true;
+}
+
+// ---------- источники точек для построения дерева ----------
+// { M — самый мелкий уровень, который нужен; h, s, b — высота, слой и высота без горизонталей в точке (x, z) }.
+function flatSampler(h0) { return { M: 0, h: () => h0, s: () => 0, b: null }; }
+/** Равномерная сетка resX × resZ с шагом cell (старый формат, загрузка проекта). */
+function gridSampler(T, H, S, B, h0) {
+  const { resX, resZ, cell, x0, z0 } = T;
+  const at = (A, x, z) => {
+    const fx = clamp((x - x0) / cell, 0, resX - 1), fz = clamp((z - z0) / cell, 0, resZ - 1);
+    const ix = Math.min(Math.floor(fx), resX - 2), iz = Math.min(Math.floor(fz), resZ - 2);
+    const tx = fx - ix, tz = fz - iz, i = iz * resX + ix;
+    if (resX < 2 || resZ < 2) return A[Math.round(fz) * resX + Math.round(fx)];
+    const a = tx > 0 ? (A[i] * (1 - tx) + A[i + 1] * tx) : A[i];
+    if (tz <= 0) return a;
+    const c = tx > 0 ? (A[i + resX] * (1 - tx) + A[i + resX + 1] * tx) : A[i + resX];
+    return a * (1 - tz) + c * tz;
+  };
+  return {
+    M: levelForStep(cell),
+    h: H ? (x, z) => at(H, x, z) : () => h0,
+    s: S ? (x, z) => S[Math.round(clamp((z - z0) / cell, 0, resZ - 1)) * resX + Math.round(clamp((x - x0) / cell, 0, resX - 1))] : () => 0,
+    b: B ? (x, z) => at(B, x, z) : null,
+  };
+}
+
+const sameShape = (a, b) => a.x0 === b.x0 && a.z0 === b.z0 && a.sizeX === b.sizeX && a.sizeZ === b.sizeZ;
+const shapeOf = (t) => ({ x0: t.x0, z0: t.z0, sizeX: t.sizeX, sizeZ: t.sizeZ });
 
 export class Terrain {
   /**
    * @param {object} o
-   * sizeX, sizeZ — размеры в метрах; x0, z0 — юго-западный угол; cell — шаг сетки.
+   * sizeX, sizeZ — размеры в метрах; x0, z0 — юго-западный угол; cell — шаг сетки сохранения и выгрузки (1 м).
+   * heights, splat, base — необязательно: равномерная сетка resX × resZ (старый формат проекта).
    * Для старых проектов поддерживается { size, resolution }.
    */
   constructor(o = {}) {
     const cell = o.cell ?? (o.resolution && o.size ? o.size / (o.resolution - 1) : 1);
+    const half = (v) => Math.round(v * 2) / 2; // края карты — на сетке 0,5 м (самый мелкий шаг)
     this.cell = cell;
-    this.sizeX = o.sizeX ?? o.size ?? 256;
-    this.sizeZ = o.sizeZ ?? o.size ?? 256;
-    this.x0 = o.x0 ?? 0;
-    this.z0 = o.z0 ?? 0;
+    this.sizeX = half(o.sizeX ?? o.size ?? 256);
+    this.sizeZ = half(o.sizeZ ?? o.size ?? 256);
+    this.x0 = half(o.x0 ?? 0);
+    this.z0 = half(o.z0 ?? 0);
     this.resX = Math.round(this.sizeX / cell) + 1;
     this.resZ = Math.round(this.sizeZ / cell) + 1;
     this.maxHeight = o.maxHeight ?? 60;
     const n = this.resX * this.resZ;
-    this.heights = o.heights ?? new Float32Array(n).fill(o.baseHeight ?? 5);
-    this.splat = o.splat ?? new Uint8Array(n);
-    if (this.heights.length !== n || this.splat.length !== n) throw new Error(t('Размер данных рельефа не совпадает с размером карты'));
-    // высоты без влияния горизонталей (NaN — точка не под горизонталями); null — горизонталей не было, см. js/contours.js
-    this.base = o.base?.length === n ? o.base : null;
+    if ((o.heights && o.heights.length !== n) || (o.splat && o.splat.length !== n)) throw new Error(t('Размер данных рельефа не совпадает с размером карты'));
+    this._x1 = this.x0 + this.sizeX;
+    this._z1 = this.z0 + this.sizeZ;
     this.customLayers = normalizeCustomLayers(o.customLayers);
     this._colorsFromLayers();
 
     this.version = 0; // растёт при каждом изменении высот/слоёв (для кэшей 2D-вида и миникарты)
     this.gridUniform = { value: 1 };
+    this.levelsUniform = { value: 0 }; // показать шаг сетки (кисть «Детализация»)
+
+    // плитки: плотный массив по прямоугольнику плиток, которые задевает карта
+    this._tx0 = Math.floor(this.x0 / TILE);
+    this._tz0 = Math.floor(this.z0 / TILE);
+    this._ntx = Math.max(1, Math.ceil(this._x1 / TILE) - this._tx0);
+    this._ntz = Math.max(1, Math.ceil(this._z1 / TILE) - this._tz0);
+    this._tiles = new Array(this._ntx * this._ntz);
+    this._udirty = new Set();  // плитки, изменённые после последнего refreshCopy/undoCopy (там patchTo ищет правки)
+    this._pending = new Set(); // плитки, которые укрупнить в конце мазка (endStroke)
+    this._rebuild = new Set(); // куски отрисовки, где поменялось деление
+    this._refresh = new Set(); // листья, чьи вершины пересчитать
+    this._opKeys = null;       // плитки, задетые текущей операцией
+    this._chunks = null;
+    const lb = o.base?.length === n ? o.base : null;
+    const given = o._tiles ?? (o.tree ? decodeTree(o.tree, this) : null); // tree — блок из encodeTree (файл проекта)
+    const smp = o._sampler ?? (o.heights || o.splat || lb ? gridSampler(this, o.heights, o.splat, lb, o.baseHeight ?? 5) : flatSampler(o.baseHeight ?? 5));
+    for (let j = 0; j < this._ntz; j++) {
+      for (let i = 0; i < this._ntx; i++) {
+        const tx = this._tx0 + i, tz = this._tz0 + j;
+        this._tiles[j * this._ntx + i] = given?.get(tkey(tx, tz)) ?? this._buildNode(0, tx * TILE, tz * TILE, smp);
+      }
+    }
+    o._prepare?.(this);
+    this._alignAll();
+    this._balanceAll();
+    this._conformAll();
+    for (const key of this._tileKeys()) this._udirty.add(key); // первая заплатка сравнивает всю карту
+
     // Подложка (зоны, дороги, реки): canvas на весь террейн; верх canvas = север.
     const k = Math.min(4, 2048 / Math.max(this.sizeX, this.sizeZ));
     this.overlayCanvas = document.createElement('canvas');
@@ -150,24 +346,44 @@ export class Terrain {
     this.material = new THREE.MeshLambertMaterial({ vertexColors: true });
     this.material.onBeforeCompile = (shader) => {
       shader.uniforms.uGrid = this.gridUniform;
+      shader.uniforms.uLevels = this.levelsUniform;
       shader.uniforms.uOverlay = { value: this.overlayTexture };
       shader.uniforms.uOrigin = { value: new THREE.Vector2(this.x0, this.z0) };
       shader.uniforms.uSize = { value: new THREE.Vector2(this.sizeX, this.sizeZ) };
       shader.uniforms.uUnder = UNDERLAY.tex;
       shader.uniforms.uUnderRect = UNDERLAY.rect;
       shader.uniforms.uUnderAlpha = UNDERLAY.alpha;
-      shader.vertexShader = 'varying vec3 vWPos;\n'
+      shader.vertexShader = 'varying vec3 vWPos;\nvarying float vPLLevel;\n'
         + 'vec3 plSrgbToLinear(vec3 c) { return mix(c / 12.92, pow((c + 0.055) / 1.055, vec3(2.4)), step(vec3(0.04045), c)); }\n'
         + shader.vertexShader.replace(
           '#include <begin_vertex>',
           '#include <begin_vertex>\n  vWPos = (modelMatrix * vec4(transformed, 1.0)).xyz;'
         ).replace(
           '#include <color_vertex>',
-          '#include <color_vertex>\n  vColor.rgb = plSrgbToLinear(vColor.rgb);' // цвет вершины хранится в sRGB, см. SHADES
+          // цвет вершины хранится в sRGB; четвёртый байт — уровень квадрата (для показа шага сетки), не прозрачность
+          '#include <color_vertex>\n  vColor.rgb = plSrgbToLinear(vColor.rgb);\n  vPLLevel = vColor.a;\n  vColor.a = 1.0;'
         );
-      shader.fragmentShader = 'varying vec3 vWPos;\nuniform float uGrid;\nuniform sampler2D uOverlay;\nuniform vec2 uOrigin;\nuniform vec2 uSize;\nuniform sampler2D uUnder;\nuniform vec4 uUnderRect;\nuniform float uUnderAlpha;\n' + shader.fragmentShader.replace(
-        '#include <color_fragment>',
-        `#include <color_fragment>
+      shader.fragmentShader = 'varying vec3 vWPos;\nvarying float vPLLevel;\nuniform float uGrid;\nuniform float uLevels;\nuniform sampler2D uOverlay;\nuniform vec2 uOrigin;\nuniform vec2 uSize;\nuniform sampler2D uUnder;\nuniform vec4 uUnderRect;\nuniform float uUnderAlpha;\n'
+        // шум оттенка по мировой сетке 1 м — не зависит от шага сетки рельефа
+        + 'float plHash(vec2 p) { vec3 p3 = fract(vec3(p.xyx) * 0.1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }\n'
+        + 'float plNoise(vec2 p) { vec2 i = floor(p), f = fract(p); return mix(mix(plHash(i), plHash(i + vec2(1.0, 0.0)), f.x), mix(plHash(i + vec2(0.0, 1.0)), plHash(i + vec2(1.0, 1.0)), f.x), f.y); }\n'
+        + shader.fragmentShader.replace(
+          '#include <color_fragment>',
+          `#include <color_fragment>
+        vec2 gp = vec2(vWPos.x, -vWPos.z);
+        vec2 fwn = fwidth(gp);
+        float nfw = max(fwn.x, fwn.y);
+        diffuseColor.rgb *= mix(0.965, 0.93 + 0.07 * plNoise(gp), 1.0 - smoothstep(0.35, 1.0, nfw));
+        if (uLevels > 0.5) {
+          float lv = floor(vPLLevel * 3.0 + 0.5);
+          vec3 tint = lv < 1.5 ? vec3(0.25, 0.55, 1.0) : lv < 2.5 ? vec3(0.3, 0.9, 0.35) : vec3(1.0, 0.55, 0.15);
+          diffuseColor.rgb = mix(diffuseColor.rgb, tint, lv < 0.5 ? 0.0 : 0.3);
+          float stp = 4.0 / exp2(lv);
+          vec2 gs = gp / stp;
+          vec2 dg = abs(fract(gs - 0.5) - 0.5) / fwidth(gs);
+          float ln = (1.0 - min(min(dg.x, dg.y), 1.0)) * (1.0 - smoothstep(0.25, 0.6, nfw / stp));
+          diffuseColor.rgb *= 1.0 - ln * 0.4;
+        }
         if (uUnderAlpha > 0.0) {
           vec2 uvU = (vec2(vWPos.x, -vWPos.z) - uUnderRect.xy) / (uUnderRect.zw - uUnderRect.xy);
           if (uvU.x >= 0.0 && uvU.x <= 1.0 && uvU.y >= 0.0 && uvU.y <= 1.0) {
@@ -188,7 +404,7 @@ export class Terrain {
           diffuseColor.rgb *= 1.0 - l1 * 0.18;
           diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.08), l10 * 0.4);
         }`
-      );
+        );
     };
     this.mesh = this._buildMesh();
   }
@@ -198,134 +414,804 @@ export class Terrain {
 
   _colorsFromLayers() {
     this.layerColors = this.layers.map((l) => new THREE.Color(l.color));
-    // colorLut[(слой · SHADES + оттенок) · 3 + канал] — байт sRGB для цвета вершины
-    const lut = new Uint8Array(this.layerColors.length * SHADES * 3);
+    // colorLut[слой · 3 + канал] — байт sRGB для цвета вершины (оттенок шума добавляет шейдер)
+    const lut = new Uint8Array(this.layerColors.length * 3);
     this.layerColors.forEach((col, li) => {
-      for (let k = 0; k < SHADES; k++) {
-        const shade = 0.93 + 0.07 * (k + 0.5) / SHADES, o = (li * SHADES + k) * 3;
-        lut[o] = Math.round(linearToSrgb(col.r * shade) * 255);
-        lut[o + 1] = Math.round(linearToSrgb(col.g * shade) * 255);
-        lut[o + 2] = Math.round(linearToSrgb(col.b * shade) * 255);
-      }
+      lut[li * 3] = Math.round(linearToSrgb(col.r) * 255);
+      lut[li * 3 + 1] = Math.round(linearToSrgb(col.g) * 255);
+      lut[li * 3 + 2] = Math.round(linearToSrgb(col.b) * 255);
     });
     this.colorLut = lut;
   }
 
   /**
-   * Заменить свои слои. remap — массив «старый индекс → новый» (после удаления слоя); клетки удалённого слоя
+   * Заменить свои слои. remap — массив «старый индекс → новый» (после удаления слоя); точки удалённого слоя
    * и слоёв за концом списка становятся слоем 0.
    */
   setCustomLayers(list, remap = null) {
     this.customLayers = normalizeCustomLayers(list);
     this._colorsFromLayers();
     const n = this.layers.length;
-    for (let i = 0; i < this.splat.length; i++) {
-      let v = this.splat[i];
-      if (remap) v = remap[v] ?? v;
-      this.splat[i] = v < n ? v : 0;
-    }
-    if (this.mesh) this.refreshAll();
+    this._eachLeaf((lf) => {
+      const S = lf.s;
+      for (let i = 0; i < PP; i++) {
+        let v = S[i];
+        if (remap) v = remap[v] ?? v;
+        S[i] = v < n ? v : 0;
+      }
+    });
+    for (const key of this._tileKeys()) this._udirty.add(key);
+    if (this._chunks) this.refreshAll();
   }
 
   /** Границы в мировых координатах. */
   get bounds() {
-    return { minX: this.x0, minZ: this.z0, maxX: this.x0 + this.sizeX, maxZ: this.z0 + this.sizeZ };
+    return { minX: this.x0, minZ: this.z0, maxX: this._x1, maxZ: this._z1 };
   }
   /** Центр карты [x, z]. */
   get center() { return [this.x0 + this.sizeX / 2, this.z0 + this.sizeZ / 2]; }
 
-  _buildMesh() {
-    const { resX, resZ, cell, x0, z0 } = this;
-    const n = resX * resZ;
-    const pos = new Float32Array(n * 3);
-    for (let iz = 0; iz < resZ; iz++) {
-      for (let ix = 0; ix < resX; ix++) {
-        const i = iz * resX + ix;
-        pos[i * 3] = x0 + ix * cell;
-        pos[i * 3 + 2] = -(z0 + iz * cell);
-      }
-    }
-    const idx = new Uint32Array((resX - 1) * (resZ - 1) * 6);
-    let k = 0;
-    for (let iz = 0; iz < resZ - 1; iz++) {
-      for (let ix = 0; ix < resX - 1; ix++) {
-        const a = iz * resX + ix, b = a + 1, c = a + resX, d = c + 1;
-        idx[k++] = a; idx[k++] = b; idx[k++] = d;
-        idx[k++] = a; idx[k++] = d; idx[k++] = c;
-      }
-    }
-    const geom = new THREE.BufferGeometry();
-    geom.setIndex(new THREE.BufferAttribute(idx, 1));
-    geom.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-    // нормаль и цвет — по 4 байта (четвёртый — выравнивание для видеокарты), а не по 12: см. _updateRegion
-    geom.setAttribute('normal', new THREE.BufferAttribute(new Int8Array(n * 4), 4, true));
-    geom.setAttribute('color', new THREE.BufferAttribute(new Uint8Array(n * 4), 4, true));
-    this.geometry = geom;
-    const mesh = new THREE.Mesh(geom, this.material);
-    mesh.frustumCulled = false;
-    mesh.name = 'terrain';
-    this.mesh = mesh;
-    this.refreshAll();
-    return mesh;
+  contains(x, z) {
+    return x >= this.x0 && x <= this._x1 && z >= this.z0 && z <= this._z1;
   }
 
-  refreshAll() { this._updateRegion(0, 0, this.resX - 1, this.resZ - 1); }
+  // ---------- плитки ----------
+  _tileKeys() {
+    const out = [];
+    for (let j = 0; j < this._ntz; j++) for (let i = 0; i < this._ntx; i++) out.push(tkey(this._tx0 + i, this._tz0 + j));
+    return out;
+  }
+  _slot(tx, tz) {
+    const i = tx - this._tx0, j = tz - this._tz0;
+    return i < 0 || j < 0 || i >= this._ntx || j >= this._ntz ? -1 : j * this._ntx + i;
+  }
+  _slotOfKey(key) { return this._slot(Math.floor(key / 65536) - 32768, (key % 65536) - 32768); }
+  _tileByKey(key) { const s = this._slotOfKey(key); return s < 0 ? null : this._tiles[s]; }
+  _eachLeaf(fn) { for (const r of this._tiles) eachLeaf(r, fn); }
+  _eachNode(fn) {
+    const go = (n) => { fn(n); if (n.kids) for (const k of n.kids) go(k); };
+    for (const r of this._tiles) go(r);
+  }
 
-  _updateRegion(ix0, iz0, ix1, iz1) {
-    const { resX, resZ, cell, heights: H, splat } = this;
-    ix0 = Math.max(0, ix0); iz0 = Math.max(0, iz0);
-    ix1 = Math.min(resX - 1, ix1); iz1 = Math.min(resZ - 1, iz1);
-    const pAttr = this.geometry.attributes.position;
-    const nAttr = this.geometry.attributes.normal;
-    const cAttr = this.geometry.attributes.color;
-    const P = pAttr.array, N = nAttr.array, C = cAttr.array, L = this.colorLut, nLayers = this.layerColors.length;
-    this.version++;
-    for (let iz = iz0; iz <= iz1; iz++) {
-      const zs = Math.max(iz - 1, 0), zn = Math.min(iz + 1, resZ - 1);
-      for (let ix = ix0; ix <= ix1; ix++) {
-        const i = iz * resX + ix;
-        const xw = Math.max(ix - 1, 0), xe = Math.min(ix + 1, resX - 1);
-        P[i * 3 + 1] = H[i];
-        const dx = (H[iz * resX + xe] - H[iz * resX + xw]) / ((xe - xw) * cell);
-        const dz = (H[zn * resX + ix] - H[zs * resX + ix]) / ((zn - zs) * cell);
-        // нормаль в координатах Three: (-dh/dx, 1, +dh/dz_north)
-        const k = 127 / Math.hypot(dx, 1, dz);
-        N[i * 4] = Math.round(-dx * k); N[i * 4 + 1] = Math.round(k); N[i * 4 + 2] = Math.round(dz * k);
-        // шум по мировым индексам, чтобы узор не «переезжал» при расширении карты
-        const shade = (hash2(ix + Math.round(this.x0 / cell), iz + Math.round(this.z0 / cell)) * SHADES) | 0;
-        const o = ((splat[i] < nLayers ? splat[i] : 0) * SHADES + shade) * 3;
-        C[i * 4] = L[o]; C[i * 4 + 1] = L[o + 1]; C[i * 4 + 2] = L[o + 2]; C[i * 4 + 3] = 255;
+  /** Рельеф для файла проекта: деление сетки, точки, закрепления — двоичный блок (см. encodeTree). */
+  encodeTree() { return encodeTree(this); }
+
+  /** Лист с точкой (x, z) или null, если там нет плитки. На линии деления — восточный/северный. */
+  _leafAt(x, z) {
+    const s = this._slot(Math.floor(x / TILE), Math.floor(z / TILE));
+    return s < 0 ? null : descend(this._tiles[s], x, z);
+  }
+  /** Лист с точкой (x, z) внутри карты (на дальнем краю карты — последняя плитка). */
+  _leafIn(x, z) {
+    let i = Math.floor(x / TILE) - this._tx0, j = Math.floor(z / TILE) - this._tz0;
+    if (i >= this._ntx) i = this._ntx - 1; else if (i < 0) i = 0;
+    if (j >= this._ntz) j = this._ntz - 1; else if (j < 0) j = 0;
+    return descend(this._tiles[j * this._ntx + i], x, z);
+  }
+  /** Плитки (номера в массиве: i0, i1, j0, j1), чей квадрат с краями задевает box. */
+  _tileRange(box) {
+    const r = (a, b, o, n) => [Math.max(0, Math.ceil(a / TILE) - 1 - o), Math.min(n - 1, Math.floor(b / TILE) - o)];
+    return [...r(box.minX, box.maxX, this._tx0, this._ntx), ...r(box.minZ, box.maxZ, this._tz0, this._ntz)];
+  }
+  /** Обойти листья, чей квадрат (с краями) пересекает box = { minX, minZ, maxX, maxZ }. */
+  _leavesIn(box, fn) {
+    const [i0, i1, j0, j1] = this._tileRange(box);
+    const visit = (n) => {
+      const S = SIZE[n.L];
+      if (n.ox > box.maxX || n.ox + S < box.minX || n.oz > box.maxZ || n.oz + S < box.minZ) return;
+      if (n.kids) for (const k of n.kids) visit(k);
+      else fn(n);
+    };
+    for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) visit(this._tiles[j * this._ntx + i]);
+  }
+  /** Квадрат (с краями) задевает карту не только краем. */
+  _inMap(n) {
+    const S = SIZE[n.L];
+    return n.ox < this._x1 && n.ox + S > this.x0 && n.oz < this._z1 && n.oz + S > this.z0;
+  }
+
+  /** Отметить изменение квадрата: для отмены (плитка), для отрисовки (struct — деление, иначе — значения). */
+  _mark(n, struct) {
+    const tx = Math.floor(n.ox / TILE), tz = Math.floor(n.oz / TILE), key = tkey(tx, tz);
+    this._udirty.add(key);
+    this._opKeys?.add(key);
+    if (struct) { const c = this._chunkIdx(tx, tz); if (c >= 0) this._rebuild.add(c); } else this._refresh.add(n);
+  }
+
+  // ---------- построение, дробление, укрупнение ----------
+  _sampleLeaf(L, ox, oz, smp) {
+    const lf = makeLeaf(L, ox, oz), st = STEP[L];
+    const bv = smp.b ? new Float32Array(PP) : null;
+    let anyB = false;
+    for (let j = 0; j < P; j++) {
+      const z = clamp(oz + j * st, this.z0, this._z1);
+      for (let i = 0; i < P; i++) {
+        const x = clamp(ox + i * st, this.x0, this._x1), k = j * P + i;
+        lf.h[k] = smp.h(x, z);
+        lf.s[k] = smp.s(x, z);
+        if (bv) { const v = smp.b(x, z); bv[k] = v; if (v === v) anyB = true; }
       }
     }
-    for (const a of [pAttr, nAttr, cAttr]) {
-      a.clearUpdateRanges();
-      a.addUpdateRange(iz0 * resX * a.itemSize, (iz1 - iz0 + 1) * resX * a.itemSize);
-      a.needsUpdate = true;
+    if (anyB) lf.b = bv;
+    return lf;
+  }
+
+  /** Квадрат уровня L из источника smp: лист, если он передаёт источник в пределах допуска, иначе — четверти. */
+  _buildNode(L, ox, oz, smp) {
+    const lf = this._sampleLeaf(L, ox, oz, smp);
+    if (L >= MAX_LEVEL) return lf;
+    if (!this._misaligned(L, ox, oz) && (L >= smp.M || this._represents(lf, smp))) return lf;
+    const S = SIZE[L + 1];
+    lf.kids = [this._buildNode(L + 1, ox, oz, smp), this._buildNode(L + 1, ox + S, oz, smp),
+      this._buildNode(L + 1, ox, oz + S, smp), this._buildNode(L + 1, ox + S, oz + S, smp)];
+    lf.h = lf.s = lf.b = null;
+    return lf;
+  }
+
+  /**
+   * Лист передаёт источник на его самой мелкой сетке (в пределах карты): высоты в допуске, base, слои —
+   * ближайшей точкой листа (разные слои — только на уровень крупнее источника, как при слиянии в _collapse).
+   */
+  _represents(lf, smp) {
+    const st = STEP[lf.L], fs = STEP[smp.M], q = Math.round(st / fs), n = N * q, H = lf.h, Bv = lf.b, LS = lf.s;
+    let layer = -1, uni = true, nan = -1;
+    for (let j = 0; j <= n; j++) {
+      const z = lf.oz + j * fs;
+      if (z < this.z0 || z > this._z1) continue;
+      const fz = j / q, iz = Math.min(Math.floor(fz), N - 1), tz = fz - iz;
+      for (let i = 0; i <= n; i++) {
+        const x = lf.ox + i * fs;
+        if (x < this.x0 || x > this._x1) continue;
+        const fx = i / q, ix = Math.min(Math.floor(fx), N - 1), tx = fx - ix, k = iz * P + ix;
+        const v = (H[k] * (1 - tx) + H[k + 1] * tx) * (1 - tz) + (H[k + P] * (1 - tx) + H[k + P + 1] * tx) * tz;
+        if (Math.abs(smp.h(x, z) - v) > DETAIL_TOL) return false;
+        const s = smp.s(x, z);
+        if (s !== LS[Math.round(fz) * P + Math.round(fx)]) return false;
+        if (layer < 0) layer = s; else if (s !== layer) { if (lf.L + 1 < smp.M) return false; uni = false; }
+        if (smp.b) {
+          const b = smp.b(x, z), isN = b !== b ? 1 : 0;
+          if (nan < 0) nan = isN; else if (nan !== isN) return false;
+          if (!isN && (!Bv || Math.abs(bilNaN(Bv, k, tx, tz) - b) > DETAIL_TOL)) return false;
+        }
+      }
     }
+    if (!uni) lf.sl = smp.M;
+    return true;
+  }
+
+  /** Край карты проходит внутри квадрата не по его сетке — такой квадрат должен быть мельче. */
+  _misaligned(L, ox, oz) {
+    if (L >= MAX_LEVEL) return false;
+    const S = SIZE[L], st = STEP[L];
+    const off = (v, o) => v > o && v < o + S && (v - o) % st !== 0;
+    const acrossZ = oz < this._z1 && oz + S > this.z0, acrossX = ox < this._x1 && ox + S > this.x0;
+    return (acrossZ && (off(this.x0, ox) || off(this._x1, ox))) || (acrossX && (off(this.z0, oz) || off(this._z1, oz)));
+  }
+
+  /** Раздробить лист на четыре (точная интерполяция — форма не меняется). Соседи крупнее дробятся раньше (2:1). */
+  _split(lf) {
+    const L = lf.L, S = SIZE[L], hS = S / 2;
+    for (const [x, z] of [[lf.ox - EPS, lf.oz + hS], [lf.ox + S + EPS, lf.oz + hS], [lf.ox + hS, lf.oz - EPS], [lf.ox + hS, lf.oz + S + EPS]]) {
+      const nb = this._leafAt(x, z);
+      if (nb && nb.L < L) this._split(nb);
+    }
+    const H = lf.h, Sp = lf.s, Bv = lf.b;
+    const kids = [makeLeaf(L + 1, lf.ox, lf.oz), makeLeaf(L + 1, lf.ox + hS, lf.oz), makeLeaf(L + 1, lf.ox, lf.oz + hS), makeLeaf(L + 1, lf.ox + hS, lf.oz + hS)];
+    for (let c = 0; c < 4; c++) {
+      const kd = kids[c], bx = (c & 1) * 8, bz = (c >> 1) * 8, KH = kd.h, KS = kd.s;
+      kd.pin = lf.pin; kd.err = lf.err; kd.sl = lf.sl;
+      const KB = Bv ? (kd.b = new Float32Array(PP)) : null;
+      for (let j = 0; j < P; j++) {
+        const oz = j & 1, pz = bz + (j >> 1);
+        for (let i = 0; i < P; i++) {
+          const ox = i & 1, a = pz * P + bx + (i >> 1), d = j * P + i;
+          // слой — ближайшей точки, при равенстве — восточной/северной (как layerAt)
+          KS[d] = Sp[a + (oz ? P : 0) + ox];
+          if (ox && oz) {
+            KH[d] = (H[a] + H[a + 1] + H[a + P] + H[a + P + 1]) / 4;
+            if (KB) KB[d] = (Bv[a] + Bv[a + 1] + Bv[a + P] + Bv[a + P + 1]) / 4;
+          } else if (ox) {
+            KH[d] = (H[a] + H[a + 1]) / 2;
+            if (KB) KB[d] = (Bv[a] + Bv[a + 1]) / 2;
+          } else if (oz) {
+            KH[d] = (H[a] + H[a + P]) / 2;
+            if (KB) KB[d] = (Bv[a] + Bv[a + P]) / 2;
+          } else {
+            KH[d] = H[a];
+            if (KB) KB[d] = Bv[a];
+          }
+        }
+      }
+    }
+    lf.kids = kids;
+    lf.h = lf.s = lf.b = null;
+    lf.ch = null; lf.blk = -1;
+    this._mark(lf, true);
+  }
+
+  /** Есть сосед по краю квадрата n уровня lvl или мельче. */
+  _hasFinerNeighbor(n, lvl) {
+    if (lvl > MAX_LEVEL) return false;
+    const S = SIZE[n.L], d = SIZE[lvl], m = S / d;
+    for (let k = 0; k < m; k++) {
+      const a = (k + 0.5) * d;
+      let nb = this._leafAt(n.ox - EPS, n.oz + a); if (nb && nb.L >= lvl) return true;
+      nb = this._leafAt(n.ox + S + EPS, n.oz + a); if (nb && nb.L >= lvl) return true;
+      nb = this._leafAt(n.ox + a, n.oz - EPS); if (nb && nb.L >= lvl) return true;
+      nb = this._leafAt(n.ox + a, n.oz + S + EPS); if (nb && nb.L >= lvl) return true;
+    }
+    return false;
+  }
+
+  /** Точки посередине края листа, где сосед крупнее, — на крае соседа (иначе щель). Возвращает, менялось ли что-то. */
+  _conformLeaf(lf) {
+    const S = SIZE[lf.L], hS = S / 2, H = lf.h, Sp = lf.s, Bv = lf.b;
+    let changed = false;
+    for (let side = 0; side < 4; side++) {
+      const nb = side === 0 ? this._leafAt(lf.ox - EPS, lf.oz + hS) : side === 1 ? this._leafAt(lf.ox + S + EPS, lf.oz + hS)
+        : side === 2 ? this._leafAt(lf.ox + hS, lf.oz - EPS) : this._leafAt(lf.ox + hS, lf.oz + S + EPS);
+      if (!nb || nb.L >= lf.L) continue;
+      const base = side === 1 ? N : side === 3 ? N * P : 0, d = side < 2 ? P : 1;
+      for (let t = 1; t < N; t += 2) {
+        const k = base + t * d, a = k - d, b = k + d;
+        const v = Math.fround((H[a] + H[b]) / 2);
+        if (H[k] !== v) { H[k] = v; changed = true; }
+        if (Sp[k] !== Sp[b]) { Sp[k] = Sp[b]; changed = true; }
+        if (Bv) {
+          const w = Math.fround((Bv[a] + Bv[b]) / 2);
+          if (Bv[k] !== w && (Bv[k] === Bv[k] || w === w)) { Bv[k] = w; changed = true; }
+        }
+      }
+    }
+    return changed;
+  }
+
+  /**
+   * Слить квадрат n в один лист. Без force — только если ошибка (с уже внесённой) не больше допуска, внутри один
+   * слой и base везде или нигде. Всегда: закрепления не мельче n, соседи не мельче чем вдвое, край карты на сетке.
+   */
+  _collapse(n, force) {
+    const L = n.L, S = SIZE[L], st = STEP[L];
+    if (this._misaligned(L, n.ox, n.oz) || this._hasFinerNeighbor(n, L + 2)) return false;
+    const leaves = [];
+    eachLeaf(n, (lf) => leaves.push(lf));
+    let pin = 0, sl = L;
+    for (const lf of leaves) { if (lf.pin > pin) pin = lf.pin; if (lf.sl > sl) sl = lf.sl; }
+    if (pin > L) return false;
+    const h = new Float32Array(PP), s = new Uint8Array(PP);
+    let b = null;
+    for (let j = 0; j < P; j++) {
+      for (let i = 0; i < P; i++) {
+        const x = n.ox + i * st, z = n.oz + j * st, lf = descend(n, x, z), ls = STEP[lf.L];
+        const k = Math.round((z - lf.oz) / ls) * P + Math.round((x - lf.ox) / ls), d = j * P + i;
+        h[d] = lf.h[k]; s[d] = lf.s[k];
+        if (lf.b && lf.b[k] === lf.b[k]) { b ??= new Float32Array(PP).fill(NaN); b[d] = lf.b[k]; }
+      }
+    }
+    let err = 0, uni = true;
+    if (!force) {
+      // слой и base точек листьев должны передаваться крупной сеткой точно: слой — ближайшей точки
+      // (как layerAt), base — интерполяцией (NaN там же, где был). Слои разные — только если они заданы
+      // не мельче сетки листьев: иначе точки той, более мелкой сетки после слияния сдвинули бы край слоя.
+      let layer0 = -1;
+      for (const lf of leaves) {
+        const ls = STEP[lf.L], LH = lf.h, LS = lf.s, LB = lf.b;
+        for (let j = 0; j < P; j++) {
+          const z = lf.oz + j * ls;
+          if (z < this.z0 || z > this._z1) continue;
+          const fz = (z - n.oz) / st, iz = Math.min(Math.floor(fz), N - 1), tz = fz - iz;
+          for (let i = 0; i < P; i++) {
+            const x = lf.ox + i * ls;
+            if (x < this.x0 || x > this._x1) continue;
+            const fx = (x - n.ox) / st, ix = Math.min(Math.floor(fx), N - 1), tx = fx - ix, k0 = iz * P + ix, kk = j * P + i;
+            const v = (h[k0] * (1 - tx) + h[k0 + 1] * tx) * (1 - tz) + (h[k0 + P] * (1 - tx) + h[k0 + P + 1] * tx) * tz;
+            const e = Math.abs(LH[kk] - v) + lf.err;
+            if (e > DETAIL_TOL) return false;
+            if (e > err) err = e;
+            if (LS[kk] !== s[Math.round(fz) * P + Math.round(fx)]) return false;
+            if (layer0 < 0) layer0 = LS[kk]; else if (LS[kk] !== layer0) uni = false;
+            const bv = LB ? LB[kk] : NaN, pv = b ? bilNaN(b, k0, tx, tz) : NaN;
+            if (bv !== bv ? pv === pv : !(Math.abs(pv - bv) <= DETAIL_TOL)) return false;
+          }
+        }
+      }
+    }
+    if (force || uni) sl = L;
+    else if (sl > L + 1) return false;
+    n.kids = null; n.h = h; n.s = s; n.b = b; n.pin = pin; n.err = err; n.sl = sl; n.ch = null; n.blk = -1;
+    this._mark(n, true);
+    // соседи на уровень мельче: их точки посередине стыка — по новому краю
+    const q = S / 4;
+    for (const a of [q, 3 * q]) {
+      for (const [x, z] of [[n.ox - EPS, n.oz + a], [n.ox + S + EPS, n.oz + a], [n.ox + a, n.oz - EPS], [n.ox + a, n.oz + S + EPS]]) {
+        const nb = this._leafAt(x, z);
+        if (nb && nb.L === L + 1 && this._conformLeaf(nb)) this._mark(nb, false);
+      }
+    }
+    return true;
+  }
+
+  /** Попробовать слить квадраты дерева n сверху вниз. force = { cx, cz, r } — огрубить с потерей в круге. */
+  _tryCollapse(n, force) {
+    if (!n.kids) return false;
+    const S = SIZE[n.L];
+    if ((!force || Math.hypot(n.ox + S / 2 - force.cx, n.oz + S / 2 - force.cz) <= force.r) && this._collapse(n, !!force)) return true;
+    let any = false;
+    for (const k of n.kids) if (this._tryCollapse(k, force)) any = true;
+    return any;
+  }
+
+  /** Укрупнить плитки keys в пределах допуска (за один вызов ошибка не накапливается сверх DETAIL_TOL). */
+  _coarsen(keys) {
+    const roots = [...keys].map((k) => this._tileByKey(k)).filter(Boolean);
+    for (const r of roots) eachLeaf(r, (lf) => { lf.err = 0; });
+    for (let pass = 0; pass < 4; pass++) {
+      let any = false;
+      for (const r of roots) if (this._tryCollapse(r, null)) any = true;
+      if (!any) break;
+    }
+  }
+
+  _alignAll() {
+    for (let pass = 0; pass < 4; pass++) {
+      const bad = [];
+      this._eachLeaf((lf) => { if (this._misaligned(lf.L, lf.ox, lf.oz)) bad.push(lf); });
+      if (!bad.length) return;
+      for (const lf of bad) if (!lf.kids) this._split(lf);
+    }
+  }
+  _balanceAll() {
+    for (let changed = true; changed;) {
+      changed = false;
+      const bad = [];
+      this._eachLeaf((lf) => { if (this._hasFinerNeighbor(lf, lf.L + 2)) bad.push(lf); });
+      for (const lf of bad) if (!lf.kids) { this._split(lf); changed = true; }
+    }
+  }
+  _conformAll() { this._eachLeaf((lf) => this._conformLeaf(lf)); }
+
+  // ---------- отрисовка ----------
+  _chunkIdx(tx, tz) {
+    if (!this._chunks) return -1;
+    const kx = Math.floor(tx / CHUNK_TILES) - this._kx0, kz = Math.floor(tz / CHUNK_TILES) - this._kz0;
+    return kx < 0 || kz < 0 || kx >= this._nkx || kz >= this._nkz ? -1 : kz * this._nkx + kx;
+  }
+
+  _buildMesh() {
+    this._kx0 = Math.floor(this._tx0 / CHUNK_TILES);
+    this._kz0 = Math.floor(this._tz0 / CHUNK_TILES);
+    this._nkx = Math.floor((this._tx0 + this._ntx - 1) / CHUNK_TILES) - this._kx0 + 1;
+    this._nkz = Math.floor((this._tz0 + this._ntz - 1) / CHUNK_TILES) - this._kz0 + 1;
+    this._indexes = new Map();
+    const group = new THREE.Group();
+    group.name = 'terrain';
+    this._chunks = [];
+    for (let kz = 0; kz < this._nkz; kz++) {
+      for (let kx = 0; kx < this._nkx; kx++) {
+        const mesh = new THREE.Mesh(new THREE.BufferGeometry(), this.material);
+        mesh.name = 'terrain-chunk';
+        group.add(mesh);
+        const ch = { idx: this._chunks.length, kx: kx + this._kx0, kz: kz + this._kz0, mesh, geom: null, leaves: [], pos: null, nrm: null, col: null };
+        this._chunks.push(ch);
+        this._buildChunk(ch);
+      }
+    }
+    this.mesh = group;
+    return group;
+  }
+
+  /** Общий индекс для куска из n листьев (вместимость — степень двойки, до 256 листьев: 4 плитки по 64). */
+  _leafIndex(n) {
+    const cap = n <= 16 ? 16 : n <= 32 ? 32 : n <= 64 ? 64 : n <= 128 ? 128 : 256;
+    let a = this._indexes.get(cap);
+    if (!a) { a = leafIndex(cap); this._indexes.set(cap, a); }
+    return a;
+  }
+
+  _buildChunk(ch) {
+    const leaves = [];
+    for (let dz = 0; dz < CHUNK_TILES; dz++) {
+      for (let dx = 0; dx < CHUNK_TILES; dx++) {
+        const s = this._slot(ch.kx * CHUNK_TILES + dx, ch.kz * CHUNK_TILES + dz);
+        if (s >= 0) eachLeaf(this._tiles[s], (lf) => { if (this._inMap(lf)) leaves.push(lf); });
+      }
+    }
+    const n = leaves.length, V = n * PP;
+    ch.leaves = leaves;
+    ch.pos = new Float32Array(V * 3);
+    ch.nrm = new Int8Array(V * 4);  // нормаль и цвет — по 4 байта (четвёртый — выравнивание/уровень), а не по 12
+    ch.col = new Uint8Array(V * 4);
+    leaves.forEach((lf, k) => { lf.ch = ch; lf.blk = k; });
+    for (const lf of leaves) this._fillLeaf(lf, ch.pos, ch.nrm, ch.col);
+    const geom = new THREE.BufferGeometry();
+    if (n) { geom.setIndex(this._leafIndex(n)); geom.setDrawRange(0, n * N * N * 6); }
+    geom.setAttribute('position', new THREE.BufferAttribute(ch.pos, 3));
+    geom.setAttribute('normal', new THREE.BufferAttribute(ch.nrm, 4, true));
+    geom.setAttribute('color', new THREE.BufferAttribute(ch.col, 4, true));
+    geom.boundingSphere = new THREE.Sphere();
+    const old = ch.mesh.geometry;
+    ch.mesh.geometry = geom;
+    ch.geom = geom;
+    ch.mesh.visible = n > 0;
+    if (old) { old.setIndex(null); old.dispose(); } // общий индекс остаётся — им рисуют другие куски
+    this._fitChunkSphere(ch);
+  }
+
+  /** Шаг для наклона в точке края листа: мельчайший из листа и соседа в точке (x, z) за краем. */
+  _edgeStep(x, z, st) {
+    const nb = this._leafAt(x, z);
+    return nb && STEP[nb.L] < st ? STEP[nb.L] : st;
+  }
+  _minStepAt(x, z, st) {
+    for (const [dx, dz] of [[-EPS, -EPS], [EPS, -EPS], [-EPS, EPS], [EPS, EPS]]) st = this._edgeStep(x + dx, z + dz, st);
+    return st;
+  }
+
+  /**
+   * Вершины листа lf в его блоке: позиция, нормаль, цвет. Нормаль — по разностям высот через точку; на краю листа
+   * шаг — мельчайший из квадратов, что делят точку, — у общих вершин соседей нормали совпадают.
+   */
+  _fillLeaf(lf, pos, nrm, col) {
+    const st = STEP[lf.L], S = SIZE[lf.L], hS = S / 2, H = lf.h, Sp = lf.s;
+    const minX = this.x0, minZ = this.z0, maxX = this._x1, maxZ = this._z1;
+    const LUT = this.colorLut, nL = this.layerColors.length, lvl = lf.L * 85;
+    const es = [this._edgeStep(lf.ox - EPS, lf.oz + hS, st), this._edgeStep(lf.ox + S + EPS, lf.oz + hS, st),
+      this._edgeStep(lf.ox + hS, lf.oz - EPS, st), this._edgeStep(lf.ox + hS, lf.oz + S + EPS, st)];
+    const v0 = lf.blk * PP;
+    for (let j = 0; j < P; j++) {
+      const zr = lf.oz + j * st, z = zr < minZ ? minZ : zr > maxZ ? maxZ : zr, jj = Math.round((z - lf.oz) / st);
+      for (let i = 0; i < P; i++) {
+        // вершина за краем карты — на краю (её треугольники вырождаются)
+        const xr = lf.ox + i * st, x = xr < minX ? minX : xr > maxX ? maxX : xr, ii = Math.round((x - lf.ox) / st);
+        const k = jj * P + ii, v = v0 + j * P + i;
+        pos[v * 3] = x; pos[v * 3 + 1] = H[k]; pos[v * 3 + 2] = -z;
+        let dx, dz;
+        if (ii > 0 && ii < N && jj > 0 && jj < N && x - st >= minX && x + st <= maxX && z - st >= minZ && z + st <= maxZ) {
+          dx = (H[k + 1] - H[k - 1]) / (2 * st);
+          dz = (H[k + P] - H[k - P]) / (2 * st);
+        } else {
+          const ex = ii === 0 || ii === N, ez = jj === 0 || jj === N;
+          const s2 = ex && ez ? this._minStepAt(x, z, st) : ex ? es[ii === 0 ? 0 : 1] : ez ? es[jj === 0 ? 2 : 3] : st;
+          const xw = Math.max(x - s2, minX), xe = Math.min(x + s2, maxX), zs = Math.max(z - s2, minZ), zn = Math.min(z + s2, maxZ);
+          dx = xe > xw ? (this.heightAt(xe, z) - this.heightAt(xw, z)) / (xe - xw) : 0;
+          dz = zn > zs ? (this.heightAt(x, zn) - this.heightAt(x, zs)) / (zn - zs) : 0;
+        }
+        // нормаль в координатах Three: (-dh/dx, 1, +dh/dz_north)
+        const kk = 127 / Math.hypot(dx, 1, dz);
+        nrm[v * 4] = Math.round(-dx * kk); nrm[v * 4 + 1] = Math.round(kk); nrm[v * 4 + 2] = Math.round(dz * kk);
+        const o = (Sp[k] < nL ? Sp[k] : 0) * 3;
+        col[v * 4] = LUT[o]; col[v * 4 + 1] = LUT[o + 1]; col[v * 4 + 2] = LUT[o + 2]; col[v * 4 + 3] = lvl;
+      }
+    }
+  }
+
+  /** Сфера вокруг куска для отсечения невидимого. */
+  _fitChunkSphere(ch) {
+    const p = ch.pos, sph = ch.geom.boundingSphere;
+    if (!p.length) { sph.center.set(0, 0, 0); sph.radius = 0; return; }
+    let ax = Infinity, bx = -Infinity, lo = Infinity, hi = -Infinity, az = Infinity, bz = -Infinity;
+    for (let i = 0; i < p.length; i += 3) {
+      const x = p[i], y = p[i + 1], z = p[i + 2];
+      if (x < ax) ax = x; if (x > bx) bx = x;
+      if (y < lo) lo = y; if (y > hi) hi = y;
+      if (z < az) az = z; if (z > bz) bz = z;
+    }
+    sph.center.set((ax + bx) / 2, (lo + hi) / 2, (az + bz) / 2);
+    sph.radius = Math.hypot(bx - ax, hi - lo, bz - az) / 2;
+  }
+
+  /** Пересчитать вершины листьев в box (с запасом: нормали соседей зависят от высот рядом). */
+  _refreshBox(box, pad = 2 * STEP[0]) {
+    this._leavesIn({ minX: box.minX - pad, minZ: box.minZ - pad, maxX: box.maxX + pad, maxZ: box.maxZ + pad }, (lf) => this._refresh.add(lf));
+  }
+
+  /** Довести отрисовку до данных: перестроить куски с новым делением, обновить вершины изменённых листьев. */
+  _syncMesh() {
+    this.version++;
+    if (!this._chunks) return;
+    for (const c of this._rebuild) this._buildChunk(this._chunks[c]);
+    const upd = new Set();
+    for (const lf of this._refresh) {
+      const ch = lf.ch;
+      if (lf.kids || !ch || this._rebuild.has(ch.idx) || ch.leaves[lf.blk] !== lf) continue;
+      this._fillLeaf(lf, ch.pos, ch.nrm, ch.col);
+      const at = ch.geom.attributes;
+      addRange(at.position, lf.blk * PP * 3, PP * 3);
+      addRange(at.normal, lf.blk * PP * 4, PP * 4);
+      addRange(at.color, lf.blk * PP * 4, PP * 4);
+      upd.add(ch);
+    }
+    for (const ch of upd) this._fitChunkSphere(ch);
+    this._rebuild.clear();
+    this._refresh.clear();
+  }
+
+  refreshAll() {
+    if (!this._chunks) return;
+    for (const ch of this._chunks) this._rebuild.add(ch.idx);
+    this._syncMesh();
   }
 
   setGrid(on) { this.gridUniform.value = on ? 1 : 0; }
+  /** Показать шаг сетки рельефа: цвет и линии по уровню квадратов. */
+  setDetailView(on) { this.levelsUniform.value = on ? 1 : 0; }
 
-  contains(x, z) {
-    return x >= this.x0 && x <= this.x0 + this.sizeX && z >= this.z0 && z <= this.z0 + this.sizeZ;
-  }
+  // ---------- чтение ----------
 
   /** Высота (м) в мировой точке x (восток), z (север). Билинейная интерполяция, за краем — значение края. */
   heightAt(x, z) {
-    const { resX, resZ, cell, heights: H } = this;
-    const fx = Math.min(Math.max((x - this.x0) / cell, 0), resX - 1);
-    const fz = Math.min(Math.max((z - this.z0) / cell, 0), resZ - 1);
-    const ix = Math.min(Math.floor(fx), resX - 2), iz = Math.min(Math.floor(fz), resZ - 2);
-    const tx = fx - ix, tz = fz - iz;
-    const i = iz * resX + ix;
-    const h00 = H[i], h10 = H[i + 1], h01 = H[i + resX], h11 = H[i + resX + 1];
-    return (h00 * (1 - tx) + h10 * tx) * (1 - tz) + (h01 * (1 - tx) + h11 * tx) * tz;
+    if (x !== x || z !== z) return NaN;
+    x = x < this.x0 ? this.x0 : x > this._x1 ? this._x1 : x;
+    z = z < this.z0 ? this.z0 : z > this._z1 ? this._z1 : z;
+    const lf = this._leafIn(x, z), st = STEP[lf.L];
+    const fx = (x - lf.ox) / st, fz = (z - lf.oz) / st;
+    const ix = Math.min(Math.floor(fx), N - 1), iz = Math.min(Math.floor(fz), N - 1);
+    const tx = fx - ix, tz = fz - iz, i = iz * P + ix, H = lf.h;
+    return (H[i] * (1 - tx) + H[i + 1] * tx) * (1 - tz) + (H[i + P] * (1 - tx) + H[i + P + 1] * tx) * tz;
   }
 
+  /** Слой краски в точке (ближайшая точка сетки). */
   layerAt(x, z) {
-    const ix = Math.round(Math.min(Math.max((x - this.x0) / this.cell, 0), this.resX - 1));
-    const iz = Math.round(Math.min(Math.max((z - this.z0) / this.cell, 0), this.resZ - 1));
-    return this.splat[iz * this.resX + ix];
+    if (x !== x || z !== z) return 0;
+    x = clamp(x, this.x0, this._x1); z = clamp(z, this.z0, this._z1);
+    const lf = this._leafIn(x, z), st = STEP[lf.L];
+    return lf.s[Math.round((z - lf.oz) / st) * P + Math.round((x - lf.ox) / st)];
+  }
+
+  /** Высота без горизонталей в точке; NaN — точка не под горизонталями. */
+  _baseAt(x, z) {
+    x = clamp(x, this.x0, this._x1); z = clamp(z, this.z0, this._z1);
+    const lf = this._leafIn(x, z);
+    if (!lf.b) return NaN;
+    const st = STEP[lf.L], fx = (x - lf.ox) / st, fz = (z - lf.oz) / st;
+    const ix = Math.min(Math.floor(fx), N - 1), iz = Math.min(Math.floor(fz), N - 1);
+    return bilNaN(lf.b, iz * P + ix, fx - ix, fz - iz);
+  }
+
+  /** Шаг сетки рельефа (м) в точке. */
+  stepAt(x, z) { return STEP[this._leafIn(clamp(x, this.x0, this._x1), clamp(z, this.z0, this._z1)).L]; }
+
+  /** Самый мелкий шаг сетки рельефа на карте, м. */
+  finestStep() { return this._finestStep(this.bounds); }
+
+  /** Самый мелкий шаг сетки среди квадратов, задевающих box. */
+  _finestStep(box) {
+    let L = 0;
+    this._leavesIn(box, (lf) => { if (lf.L > L) L = lf.L; });
+    return STEP[L];
+  }
+
+  /** Сколько листьев каждого уровня (шаг 4, 2, 1, 0,5 м) и точек в них. */
+  leafStats() {
+    const leaves = [0, 0, 0, 0];
+    let pinned = 0;
+    this._eachLeaf((lf) => { if (this._inMap(lf)) { leaves[lf.L]++; if (lf.pin) pinned++; } });
+    return { leaves, pinned, points: leaves.reduce((a, b) => a + b, 0) * PP };
+  }
+
+  // ---------- Доступ к сетке для других модулей ----------
+
+  /**
+   * Копия точек равномерной сетки в прямоугольнике мира box = { minX, minZ, maxX, maxZ } (как bounds) и ещё pad
+   * точек с каждой стороны; null — прямоугольник вне карты. Правку вернуть writeRegion.
+   * Сетка — мировые кратные шага: opts.step или (по умолчанию) cell, но не крупнее самого мелкого квадрата в box —
+   * так правка не теряет мелкие детали. Для чтения всей карты передавайте step явно (иначе мелкий участок
+   * сделает мелкой всю копию).
+   * Поля: x0, z0 — мировые координаты первой точки; cell — шаг; w, h — число точек по x и z;
+   * heights, splat — по строкам с юга, индекс iz * w + ix; с opts.base — base: высоты без горизонталей
+   * (NaN — точка не под горизонталями) или null, если в области горизонтали рельеф не меняли.
+   */
+  readRegion(box, { pad = 0, base = false, step } = {}) {
+    const st = step ?? STEP[levelForStep(Math.min(this.cell, this._finestStep(box)))];
+    const kx0 = Math.max(Math.ceil(this.x0 / st), Math.floor(box.minX / st) - pad), kx1 = Math.min(Math.floor(this._x1 / st), Math.ceil(box.maxX / st) + pad);
+    const kz0 = Math.max(Math.ceil(this.z0 / st), Math.floor(box.minZ / st) - pad), kz1 = Math.min(Math.floor(this._z1 / st), Math.ceil(box.maxZ / st) + pad);
+    if (!(kx0 <= kx1 && kz0 <= kz1)) return null;
+    const w = kx1 - kx0 + 1, h = kz1 - kz0 + 1, x0 = kx0 * st, z0 = kz0 * st;
+    const r = { ix0: Math.round((x0 - this.x0) / st), iz0: Math.round((z0 - this.z0) / st), w, h, x0, z0, cell: st,
+      heights: new Float32Array(w * h), splat: new Uint8Array(w * h) };
+    const anyB = this._sampleGrid(r, base);
+    if (base && !anyB) r.base = null;
+    return r;
+  }
+
+  /** Заполнить r.heights, r.splat (и r.base, если wantBase) значениями поверхности. Возвращает, был ли где-то base. */
+  _sampleGrid(r, wantBase) {
+    const { x0, z0, cell: st, w, h } = r, RH = r.heights, RS = r.splat;
+    const RB = wantBase ? (r.base = new Float32Array(w * h).fill(NaN)) : null;
+    let anyB = false;
+    this._leavesIn({ minX: x0, minZ: z0, maxX: x0 + (w - 1) * st, maxZ: z0 + (h - 1) * st }, (lf) => {
+      const ls = STEP[lf.L], S = SIZE[lf.L];
+      const ia = Math.max(0, Math.ceil((lf.ox - x0) / st)), ib = Math.min(w - 1, Math.floor((lf.ox + S - x0) / st));
+      const ja = Math.max(0, Math.ceil((lf.oz - z0) / st)), jb = Math.min(h - 1, Math.floor((lf.oz + S - z0) / st));
+      if (ia > ib || ja > jb) return;
+      const H = lf.h, Sp = lf.s, Bv = RB ? lf.b : null;
+      if (Bv) anyB = true;
+      for (let j = ja; j <= jb; j++) {
+        const fz = (z0 + j * st - lf.oz) / ls, iz = Math.min(Math.floor(fz), N - 1), tz = fz - iz, rz = Math.round(fz) * P;
+        for (let i = ia; i <= ib; i++) {
+          const fx = (x0 + i * st - lf.ox) / ls, ix = Math.min(Math.floor(fx), N - 1), tx = fx - ix, k = iz * P + ix, o = j * w + i;
+          RH[o] = (H[k] * (1 - tx) + H[k + 1] * tx) * (1 - tz) + (H[k + P] * (1 - tx) + H[k + P + 1] * tx) * tz;
+          RS[o] = Sp[rz + Math.round(fx)];
+          if (Bv) RB[o] = bilNaN(Bv, k, tx, tz);
+        }
+      }
+    });
+    return anyB;
+  }
+
+  /**
+   * Записать правку области из readRegion: только точки, которые отличаются. Квадраты с изменёнными точками
+   * дробятся до шага области, сетка обновляется там же. Пишутся поля, которые есть: heights, splat,
+   * base (NaN — убрать точку из-под горизонталей; null — не трогать). Квадраты мельче шага области получают
+   * интерполяцию области там, где рядом есть изменённые точки.
+   * opts.coarsen (по умолчанию да) — сразу укрупнить задетые плитки; кисть откладывает это до endStroke.
+   * opts.tol — разница высот, которая не считается правкой (м). Возвращает число изменённых точек области.
+   */
+  writeRegion(r, { coarsen = true, tol = 0 } = {}) {
+    const { x0, z0, cell: st, w, h } = r;
+    const x1 = x0 + (w - 1) * st, z1 = z0 + (h - 1) * st;
+    if (!(x0 >= this.x0 && z0 >= this.z0 && x1 <= this._x1 && z1 <= this._z1)) throw new RangeError('Terrain.writeRegion: region is outside the map');
+    const Lt = STEP.indexOf(st);
+    if (Lt < 0 || x0 % st !== 0 || z0 % st !== 0) throw new RangeError('Terrain.writeRegion: region step must be 4, 2, 1 or 0.5 m on the world grid');
+    const rh = r.heights ?? null, rs = r.splat ?? null, rb = r.base ?? null;
+    const cur = { x0, z0, cell: st, w, h, heights: new Float32Array(w * h), splat: new Uint8Array(w * h) };
+    this._sampleGrid(cur, !!rb);
+    const chg = new Uint8Array(w * h);
+    let cnt = 0, bx0 = w, bx1 = -1, bz0 = h, bz1 = -1;
+    for (let j = 0; j < h; j++) {
+      for (let i = 0; i < w; i++) {
+        const o = j * w + i;
+        let c = false;
+        if (rh) { const a = rh[o], v = cur.heights[o]; if (Math.abs(a - v) > Math.max(tol, 1e-6 * Math.max(1, Math.abs(v)))) c = true; }
+        if (!c && rs && rs[o] !== cur.splat[o]) c = true;
+        if (!c && rb) {
+          const a = rb[o], v = cur.base[o];
+          if (a === a ? !(v === v && Math.abs(a - v) <= 1e-6 * Math.max(1, Math.abs(v))) : v === v) c = true;
+        }
+        if (c) {
+          chg[o] = 1; cnt++;
+          if (i < bx0) bx0 = i; if (i > bx1) bx1 = i; if (j < bz0) bz0 = j; if (j > bz1) bz1 = j;
+        }
+      }
+    }
+    if (!cnt) return 0;
+    // сумма изменённых точек по прямоугольникам: «есть ли правка в квадрате» за O(1)
+    const sw = w + 1, sat = new Int32Array(sw * (h + 1));
+    for (let j = 0; j < h; j++) {
+      let row = 0;
+      for (let i = 0; i < w; i++) { row += chg[j * w + i]; sat[(j + 1) * sw + i + 1] = sat[j * sw + i + 1] + row; }
+    }
+    const any = (ax, az, S) => {
+      const ia = Math.max(0, Math.ceil((ax - x0) / st)), ib = Math.min(w - 1, Math.floor((ax + S - x0) / st));
+      const ja = Math.max(0, Math.ceil((az - z0) / st)), jb = Math.min(h - 1, Math.floor((az + S - z0) / st));
+      if (ia > ib || ja > jb) return false;
+      return sat[(jb + 1) * sw + ib + 1] - sat[ja * sw + ib + 1] - sat[(jb + 1) * sw + ia] + sat[ja * sw + ia] > 0;
+    };
+    const cb = { minX: x0 + bx0 * st, maxX: x0 + bx1 * st, minZ: z0 + bz0 * st, maxZ: z0 + bz1 * st };
+    this._opKeys = new Set();
+    // 1. квадраты с изменёнными точками — до шага области
+    const refine = (n) => {
+      const S = SIZE[n.L];
+      if (n.ox > cb.maxX || n.ox + S < cb.minX || n.oz > cb.maxZ || n.oz + S < cb.minZ) return;
+      if (!n.kids) {
+        if (n.L >= Lt || !any(n.ox, n.oz, S)) return;
+        this._split(n);
+      }
+      for (const k of n.kids) refine(k);
+    };
+    this._tilesIn(cb, refine);
+    // 2. записать точки во все квадраты, где они есть
+    const touched = [];
+    this._leavesIn(cb, (lf) => {
+      const ls = STEP[lf.L], S = SIZE[lf.L];
+      if (ls > st || !any(lf.ox, lf.oz, S)) return;
+      const q = Math.round(st / ls);
+      const ia = Math.max(0, Math.ceil((x0 - lf.ox) / ls)), ib = Math.min(N, Math.floor((x1 - lf.ox) / ls));
+      const ja = Math.max(0, Math.ceil((z0 - lf.oz) / ls)), jb = Math.min(N, Math.floor((z1 - lf.oz) / ls));
+      let wrote = false;
+      for (let j = ja; j <= jb; j++) {
+        const gz = Math.round((lf.oz + j * ls - z0) / ls), rz = Math.floor(gz / q), fz = gz - rz * q;
+        for (let i = ia; i <= ib; i++) {
+          const gx = Math.round((lf.ox + i * ls - x0) / ls), rx = Math.floor(gx / q), fx = gx - rx * q, k = j * P + i;
+          if (!fx && !fz) {
+            const o = rz * w + rx;
+            if (!chg[o]) continue;
+            if (rh) lf.h[k] = rh[o];
+            if (rs && lf.s[k] !== rs[o]) { lf.s[k] = rs[o]; if (lf.sl < lf.L) lf.sl = lf.L; }
+            if (rb) setBase(lf, k, rb[o]);
+          } else {
+            // точка квадрата между точками области — по ним, если хоть одна изменилась
+            const rx1 = fx ? rx + 1 : rx, rz1 = fz ? rz + 1 : rz;
+            const o00 = rz * w + rx, o10 = rz * w + rx1, o01 = rz1 * w + rx, o11 = rz1 * w + rx1;
+            if (!(chg[o00] | chg[o10] | chg[o01] | chg[o11])) continue;
+            const tx = fx / q, tz = fz / q;
+            if (rh) lf.h[k] = (rh[o00] * (1 - tx) + rh[o10] * tx) * (1 - tz) + (rh[o01] * (1 - tx) + rh[o11] * tx) * tz;
+            if (rs) {
+              const v = rs[(tz >= 0.5 ? rz1 : rz) * w + (tx >= 0.5 ? rx1 : rx)];
+              if (lf.s[k] !== v) { lf.s[k] = v; if (lf.sl < lf.L) lf.sl = lf.L; }
+            }
+            if (rb) { // точки с нулевым весом не участвуют: NaN в них не портит результат
+              const a = tx > 0 ? rb[o00] * (1 - tx) + rb[o10] * tx : rb[o00];
+              const c = tx > 0 ? rb[o01] * (1 - tx) + rb[o11] * tx : rb[o01];
+              setBase(lf, k, tz > 0 ? a * (1 - tz) + c * tz : a);
+            }
+          }
+          wrote = true;
+        }
+      }
+      if (wrote) touched.push(lf);
+    });
+    for (const lf of touched) { this._conformLeaf(lf); this._mark(lf, false); }
+    this._refreshBox(cb);
+    const keys = this._opKeys;
+    this._opKeys = null;
+    if (coarsen) {
+      this._opKeys = new Set();
+      this._coarsen(this._near(keys));
+      this._opKeys = null;
+    } else for (const k of keys) this._pending.add(k);
+    this._syncMesh();
+    return cnt;
+  }
+
+  /** Плитки keys и их соседи (дробление по правилу 2:1 задевает соседние плитки). */
+  _near(keys) {
+    const out = new Set();
+    for (const key of keys) {
+      const tx = Math.floor(key / 65536) - 32768, tz = (key % 65536) - 32768;
+      for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) if (this._slot(tx + dx, tz + dz) >= 0) out.add(tkey(tx + dx, tz + dz));
+    }
+    return out;
+  }
+
+  /** Обойти высоты карты на сетке cell (resX × resZ точек, как в сохранении), полосами: fn(r, row0). */
+  _scan(fn) {
+    const { resX, resZ, cell } = this;
+    for (let a = 0; a < resZ; a += 64) {
+      const h = Math.min(64, resZ - a);
+      const r = { x0: this.x0, z0: this.z0 + a * cell, cell, w: resX, h, heights: new Float32Array(resX * h), splat: new Uint8Array(resX * h) };
+      this._sampleGrid(r, false);
+      fn(r, a);
+    }
+  }
+
+  /** Обойти все высоты карты на сетке cell: fn(h). */
+  forEachHeight(fn) {
+    this._scan((r) => { for (const h of r.heights) fn(h); });
+  }
+
+  /** Пересчитать все высоты (и высоты без горизонталей) функцией fn(h) → h; сетка обновляется. */
+  mapHeights(fn) {
+    this._eachLeaf((lf) => {
+      const H = lf.h, B = lf.b;
+      for (let i = 0; i < PP; i++) H[i] = fn(H[i]);
+      if (B) for (let i = 0; i < PP; i++) if (B[i] === B[i]) B[i] = fn(B[i]);
+    });
+    for (const key of this._tileKeys()) this._udirty.add(key);
+    this.refreshAll();
+  }
+
+  /** Сколько точек сетки cell покрыто каждым слоем: массив по индексу слоя (layers). */
+  layerCounts() {
+    const c = new Array(this.layers.length).fill(0);
+    this._scan((r) => { for (const v of r.splat) c[v < c.length ? v : 0]++; });
+    return c;
+  }
+
+  /** Наименьшая, наибольшая и средняя высота на сетке cell; minAt, maxAt — где они (первая такая точка с юго-запада), [x, z]. */
+  stats() {
+    let min = Infinity, max = -Infinity, sum = 0, lo = 0, hi = 0, n = 0;
+    this._scan((r, a) => {
+      const H = r.heights;
+      for (let i = 0; i < H.length; i++) {
+        const h = H[i];
+        if (h < min) { min = h; lo = a * r.w + i; }
+        if (h > max) { max = h; hi = a * r.w + i; }
+        sum += h; n++;
+      }
+    });
+    const at = (i) => [this.x0 + (i % this.resX) * this.cell, this.z0 + Math.floor(i / this.resX) * this.cell];
+    return { min, max, mean: sum / n, minAt: at(lo), maxAt: at(hi) };
   }
 
   /** Пересечение луча Three.js с картой высот. Возвращает {x, y, z} в мировых координатах или null. */
@@ -339,9 +1225,8 @@ export class Terrain {
       if (a > b) [a, b] = [b, a];
       t0 = Math.max(t0, a); t1 = Math.min(t1, b);
     };
-    const bb = this.bounds;
-    clip(ox, dx, bb.minX, bb.maxX);
-    clip(oz, dz, bb.minZ, bb.maxZ);
+    clip(ox, dx, this.x0, this._x1);
+    clip(oz, dz, this.z0, this._z1);
     clip(oy, dy, -1, this.maxHeight + 1);
     if (t1 <= t0) return null;
     const above = (t) => (oy + dy * t) - this.heightAt(ox + dx * t, oz + dz * t);
@@ -364,197 +1249,249 @@ export class Terrain {
     }
   }
 
-  /** Применить кисть. type: raise|lower|smooth|flatten|noise|paint. cx, cz — мировые координаты. */
+  // ---------- кисть ----------
+
+  /** Шаг кисти над box: по радиусу, не крупнее самого мелкого квадрата там; край карты в кисти — на её сетке. */
+  _brushStep(box, radius) {
+    let st = Math.min(brushStep(radius), this._finestStep(box));
+    const off = (v, a, b) => v >= a && v <= b && v % st !== 0;
+    while (st > STEP[MAX_LEVEL] && (off(this.x0, box.minX, box.maxX) || off(this._x1, box.minX, box.maxX)
+      || off(this.z0, box.minZ, box.maxZ) || off(this._z1, box.minZ, box.maxZ))) st /= 2;
+    return st;
+  }
+
+  /**
+   * Применить кисть. type: raise|lower|smooth|flatten|noise|paint|detail. cx, cz — мировые координаты.
+   * Рельеф дробится под кистью до её шага; укрупнение — в endStroke (кнопка отпущена).
+   * detail: opts.detail — 1 или 0.5 (закрепить шаг сетки) или 'coarse' (огрубить); opts.invert меняет направление.
+   */
   applyBrush(type, cx, cz, radius, strength, dt, opts = {}) {
-    const { resX, resZ, cell, heights: H, x0, z0 } = this;
-    const ix0 = Math.max(0, Math.floor((cx - radius - x0) / cell)), ix1 = Math.min(resX - 1, Math.ceil((cx + radius - x0) / cell));
-    const iz0 = Math.max(0, Math.floor((cz - radius - z0) / cell)), iz1 = Math.min(resZ - 1, Math.ceil((cz + radius - z0) / cell));
-    if (ix0 > ix1 || iz0 > iz1) return;
+    if (type === 'detail') { this._detailBrush(cx, cz, radius, opts); return; }
+    const box = { minX: cx - radius, minZ: cz - radius, maxX: cx + radius, maxZ: cz + radius };
+    const r = this.readRegion(box, { step: this._brushStep(box, radius), pad: 1 });
+    if (!r) return;
+    const { w, h, cell: st, x0, z0 } = r, H = r.heights;
     const r2 = radius * radius;
     const rate = strength * dt;
     const sign = opts.invert ? -1 : 1;
-    for (let iz = iz0; iz <= iz1; iz++) {
-      for (let ix = ix0; ix <= ix1; ix++) {
-        const wx = x0 + ix * cell, wz = z0 + iz * cell;
+    let any = false;
+    for (let iz = 0; iz < h; iz++) {
+      for (let ix = 0; ix < w; ix++) {
+        const wx = x0 + ix * st, wz = z0 + iz * st;
         const px = wx - cx, pz = wz - cz;
         const d2 = px * px + pz * pz;
         if (d2 > r2) continue;
+        any = true;
         const t = Math.sqrt(d2) / radius;
-        const w = (1 - t * t) ** 2;
-        const i = iz * resX + ix;
+        const fall = (1 - t * t) ** 2;
+        const i = iz * w + ix;
         switch (type) {
-          case 'raise': H[i] += sign * w * rate * 12; break;
-          case 'lower': H[i] -= sign * w * rate * 12; break;
-          case 'flatten': H[i] += (opts.target - H[i]) * Math.min(1, w * rate * 10); break;
-          case 'noise': H[i] += sign * (fbm(wx / 9, wz / 9) * 2 - 1) * w * rate * 10; break;
+          case 'raise': H[i] += sign * fall * rate * 12; break;
+          case 'lower': H[i] -= sign * fall * rate * 12; break;
+          case 'flatten': H[i] += (opts.target - H[i]) * Math.min(1, fall * rate * 10); break;
+          case 'noise': H[i] += sign * (fbm(wx / 9, wz / 9) * 2 - 1) * fall * rate * 10; break;
           case 'smooth': {
             let sum = 0, cnt = 0;
             for (let kz = -1; kz <= 1; kz++) {
-              const zz = iz + kz; if (zz < 0 || zz >= resZ) continue;
+              const zz = iz + kz; if (zz < 0 || zz >= h) continue;
               for (let kx = -1; kx <= 1; kx++) {
-                const xx = ix + kx; if (xx < 0 || xx >= resX) continue;
-                sum += H[zz * resX + xx]; cnt++;
+                const xx = ix + kx; if (xx < 0 || xx >= w) continue;
+                sum += H[zz * w + xx]; cnt++;
               }
             }
-            H[i] += (sum / cnt - H[i]) * Math.min(1, w * rate * 12);
+            H[i] += (sum / cnt - H[i]) * Math.min(1, fall * rate * 12);
             break;
           }
-          case 'paint': if (t < 0.85) this.splat[i] = opts.layer; break;
+          case 'paint': if (t < 0.85) r.splat[i] = opts.layer; break;
         }
         if (H[i] < 0) H[i] = 0; else if (H[i] > this.maxHeight) H[i] = this.maxHeight;
       }
     }
-    this._updateRegion(ix0 - 1, iz0 - 1, ix1 + 1, iz1 + 1);
+    if (any) this.writeRegion(r, { coarsen: false });
   }
+
+  /** Конец мазка: укрупнить плитки, которые кисть раздробила. Возвращает, было ли что укрупнять. */
+  endStroke() {
+    if (!this._pending.size) return false;
+    const keys = this._near(this._pending);
+    this._pending.clear();
+    this._coarsen(keys);
+    this._syncMesh();
+    return true;
+  }
+
+  _detailBrush(cx, cz, radius, { detail = 1, invert = false } = {}) {
+    const coarse = (detail === 'coarse') !== !!invert;
+    const box = { minX: cx - radius, minZ: cz - radius, maxX: cx + radius, maxZ: cz + radius };
+    const hit = (n) => {
+      const S = SIZE[n.L], dx = clamp(cx, n.ox, n.ox + S) - cx, dz = clamp(cz, n.oz, n.oz + S) - cz;
+      return dx * dx + dz * dz <= radius * radius;
+    };
+    if (!coarse) {
+      const Lt = detail === 0.5 ? MAX_LEVEL : MAX_LEVEL - 1;
+      const go = (n) => {
+        if (!this._inMap(n) || !hit(n)) return;
+        if (!n.kids) {
+          if (n.L >= Lt) { if (n.pin < Lt) { n.pin = Lt; this._mark(n, false); } return; }
+          this._split(n);
+        }
+        for (const k of n.kids) go(k);
+      };
+      this._tilesIn(box, go);
+    } else {
+      this._leavesIn(box, (lf) => { if (lf.pin && hit(lf)) { lf.pin = 0; this._mark(lf, false); } });
+      // в круге — слить с потерей; снятые закрепления дают укрупнить и соседние квадраты в пределах допуска (endStroke)
+      this._tilesIn(box, (root) => { this._tryCollapse(root, { cx, cz, r: radius }); this._pending.add(tkey(root.ox / TILE, root.oz / TILE)); });
+    }
+    this._syncMesh();
+  }
+
+  _tilesIn(box, fn) {
+    const [i0, i1, j0, j1] = this._tileRange(box);
+    for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) fn(this._tiles[j * this._ntx + i]);
+  }
+
+  // ---------- расширение ----------
 
   /**
    * Новый террейн, расширенный на amount метров в сторону dir ('north' | 'south' | 'east' | 'west').
-   * Новая полоса продолжает высоты края (без обрыва) и покрыта слоем 0 (трава).
+   * Новая полоса продолжает высоты края (без обрыва) и покрыта слоем 0 (трава). Прежние плитки переносятся как есть.
    */
   extended(dir, amount) {
-    const n = Math.round(amount / this.cell);
-    const addX = dir === 'east' || dir === 'west' ? n : 0;
-    const addZ = dir === 'north' || dir === 'south' ? n : 0;
-    const offX = dir === 'west' ? n : 0, offZ = dir === 'south' ? n : 0;
-    const resX = this.resX + addX, resZ = this.resZ + addZ;
-    const heights = new Float32Array(resX * resZ);
-    const splat = new Uint8Array(resX * resZ);
-    const base = this.base ? new Float32Array(resX * resZ).fill(NaN) : null;
-    for (let iz = 0; iz < resZ; iz++) {
-      const sz = Math.min(Math.max(iz - offZ, 0), this.resZ - 1);
-      const insideZ = iz - offZ >= 0 && iz - offZ < this.resZ;
-      for (let ix = 0; ix < resX; ix++) {
-        const sx = Math.min(Math.max(ix - offX, 0), this.resX - 1);
-        const inside = insideZ && ix - offX >= 0 && ix - offX < this.resX;
-        const si = sz * this.resX + sx, di = iz * resX + ix;
-        heights[di] = this.heights[si];
-        splat[di] = inside ? this.splat[si] : 0;
-        if (base && inside) base[di] = this.base[si];
-      }
-    }
+    let { x0, z0, sizeX, sizeZ } = this;
+    if (dir === 'east') sizeX += amount;
+    else if (dir === 'west') { x0 -= amount; sizeX += amount; }
+    else if (dir === 'north') sizeZ += amount;
+    else { z0 -= amount; sizeZ += amount; }
+    const ob = this.bounds;
+    const inOld = (x, z) => x >= ob.minX && x <= ob.maxX && z >= ob.minZ && z <= ob.maxZ;
+    const edge = dir === 'east' ? { ...ob, minX: ob.maxX } : dir === 'west' ? { ...ob, maxX: ob.minX } : dir === 'north' ? { ...ob, minZ: ob.maxZ } : { ...ob, maxZ: ob.minZ };
+    let anyB = false;
+    this._eachLeaf((lf) => { if (lf.b) anyB = true; });
+    const smp = {
+      M: levelForStep(this._finestStep(edge)),
+      h: (x, z) => this.heightAt(x, z),
+      s: (x, z) => (inOld(x, z) ? this.layerAt(x, z) : 0),
+      b: anyB ? (x, z) => (inOld(x, z) ? this._baseAt(x, z) : NaN) : null,
+    };
+    const tiles = new Map();
+    for (const key of this._tileKeys()) tiles.set(key, cloneNode(this._tileByKey(key)));
     return new Terrain({
       cell: this.cell, maxHeight: this.maxHeight, customLayers: this.customLayers,
-      sizeX: this.sizeX + addX * this.cell, sizeZ: this.sizeZ + addZ * this.cell,
-      x0: this.x0 - offX * this.cell, z0: this.z0 - offZ * this.cell,
-      heights, splat, base,
+      sizeX, sizeZ, x0, z0, _tiles: tiles, _sampler: smp,
+      _prepare: (T) => { for (const key of tiles.keys()) { const r = T._tileByKey(key); if (r) T._fixOutside(r, ob, smp); } },
     });
   }
 
-  // ---------- Отмена: заплатки вместо копий всей карты ----------
+  /** Перенесённая плитка: части квадратов за прежним краем карты — продолжение края (см. extended). */
+  _fixOutside(n, ob, smp) {
+    const S = SIZE[n.L], x1 = n.ox + S, z1 = n.oz + S;
+    if (n.ox >= ob.minX && x1 <= ob.maxX && n.oz >= ob.minZ && z1 <= ob.maxZ) return; // целиком в прежней карте
+    if (!this._inMap(n)) return; // вне новой карты — неважно
+    if (!(n.ox < ob.maxX && x1 > ob.minX && n.oz < ob.maxZ && z1 > ob.minZ)) { // целиком за прежним краем
+      Object.assign(n, this._buildNode(n.L, n.ox, n.oz, smp));
+      return;
+    }
+    if (n.kids) { for (const k of n.kids) this._fixOutside(k, ob, smp); return; }
+    const st = STEP[n.L];
+    for (let j = 0; j < P; j++) {
+      for (let i = 0; i < P; i++) {
+        const x = n.ox + i * st, z = n.oz + j * st;
+        if (x >= ob.minX && x <= ob.maxX && z >= ob.minZ && z <= ob.maxZ) continue;
+        const xc = clamp(x, this.x0, this._x1), zc = clamp(z, this.z0, this._z1), k = j * P + i;
+        n.h[k] = smp.h(xc, zc);
+        n.s[k] = smp.s(xc, zc);
+        if (n.sl < n.L) n.sl = n.L;
+        if (smp.b) setBase(n, k, smp.b(xc, zc)); else if (n.b) n.b[k] = NaN;
+      }
+    }
+  }
+
+  // ---------- Отмена: заплатки по плиткам вместо копий всей карты ----------
   // История редактора (js/editor/world.js) держит одну копию рельефа (copyState) и для каждой записи —
-  // заплатку (patchTo): только клетки, которые правка изменила. Заплатка меняется с рельефом местами
-  // (applyPatch) и становится обратной — для повтора.
+  // заплатку (patchTo): прежние деревья плиток, которые правка изменила (и деление, и точки, и закрепления).
+  // Заплатка меняется с рельефом местами (applyPatch) и становится обратной — для повтора.
+  // Правки ищутся только в плитках, помеченных изменёнными (_mark): всё, что меняет данные, обязано их пометить.
 
   /** Потолок высоты и свои слои — их отмена хранит целиком (это мало). */
   undoSettings() { return { maxHeight: this.maxHeight, customLayers: structuredClone(this.customLayers) }; }
 
-  /** Копия формы и данных рельефа — опорная точка для patchTo. */
+  /** Копия формы и всех плиток — опорная точка для patchTo. Плитки копии и заплаток не меняются. */
   copyState() {
-    return { ...geomOf(this), heights: this.heights.slice(), splat: this.splat.slice(), base: this.base ? this.base.slice() : null };
+    const tiles = new Map();
+    for (const key of this._tileKeys()) tiles.set(key, cloneNode(this._tileByKey(key)));
+    return { ...shapeOf(this), tiles };
+  }
+
+  /** Копия для отмены, с которой рельеф сейчас совпадает: copyState и снятые пометки изменённых плиток. */
+  undoCopy() {
+    this._udirty.clear();
+    return this.copyState();
   }
 
   /**
    * Заплатка, которая делает рельеф таким, как копия s (copyState); null — рельеф с ней совпадает.
-   * Тот же размер — изменённые клетки по строкам. Другой размер (расширение карты и его отмена) —
-   * клетки s вне общей части; если общая часть не совпадает, в заплатку идёт вся s.
+   * Тот же размер — плитки s, которые отличаются (из помеченных). Другой размер (расширение карты и его отмена) —
+   * все отличающиеся плитки; null в заплатке — плитки там нет.
    */
   patchTo(s) {
-    if (s.resX === this.resX && s.resZ === this.resZ && s.x0 === this.x0 && s.z0 === this.z0) {
-      const spans = diffSpans(this, s);
-      return spans && packSpans(s, spans);
+    const same = sameShape(s, this);
+    const keys = same ? this._udirty : new Set([...s.tiles.keys(), ...this._tileKeys()]);
+    const tiles = new Map();
+    for (const key of keys) {
+      const old = s.tiles.get(key) ?? null;
+      if (!nodeEq(this._tileByKey(key), old)) tiles.set(key, old);
     }
-    const dx = Math.round((s.x0 - this.x0) / this.cell), dz = Math.round((s.z0 - this.z0) / this.cell);
-    const kx = Math.max(0, -dx), kz = Math.max(0, -dz);
-    const kx1 = Math.min(s.resX, this.resX - dx), kz1 = Math.min(s.resZ, this.resZ - dz);
-    let keep = kx1 > kx && kz1 > kz ? [kx, kz, kx1 - kx, kz1 - kz] : null;
-    for (let iz = kz; keep && iz < kz1; iz++) {
-      for (let ix = kx; ix < kx1; ix++) {
-        if (cellDiffers(this, (iz + dz) * this.resX + ix + dx, s, iz * s.resX + ix)) { keep = null; break; }
-      }
-    }
-    return packOutside(s, keep);
+    if (same && !tiles.size) return null;
+    return { ...shapeOf(s), tiles };
   }
 
   /**
-   * Наложить заплатку. Возвращает { terrain, inverse }: terrain — этот рельеф или новый (если сменился размер),
-   * inverse — заплатка обратно. Сетка обновляется только там, где клетки поменялись.
+   * Наложить заплатку. Возвращает { terrain, inverse }: terrain — этот рельеф или новый (если сменился размер;
+   * тогда этот больше не правят), inverse — заплатка обратно.
    */
   applyPatch(p) {
-    if (!p.spans) return this._applyOutside(p);
-    const { resX, resZ } = this, sp = p.spans;
-    const wasNull = !this.base;
-    if (wasNull && (p.base || !p.baseNull)) this.base = new Float32Array(resX * resZ).fill(NaN);
-    const B = this.base;
-    const inv = { ...geomOf(this), spans: sp, heights: new Float32Array(p.heights.length), splat: new Uint8Array(p.splat.length),
-      base: wasNull ? null : new Float32Array(p.heights.length), baseNull: wasNull };
-    let j = 0, x0 = resX, x1 = 0;
-    for (let r = 0; r < sp.length; r += 3) {
-      const iz = sp[r], ix = sp[r + 1], len = sp[r + 2];
-      if (ix < x0) x0 = ix; if (ix + len > x1) x1 = ix + len;
-      for (let i = iz * resX + ix, e = i + len; i < e; i++, j++) {
-        inv.heights[j] = this.heights[i]; this.heights[i] = p.heights[j];
-        inv.splat[j] = this.splat[i]; this.splat[i] = p.splat[j];
-        if (B) { if (inv.base) inv.base[j] = B[i]; B[i] = p.base ? p.base[j] : NaN; }
+    const inv = new Map();
+    if (sameShape(p, this)) {
+      for (const [key, node] of p.tiles) {
+        const s = this._slotOfKey(key);
+        inv.set(key, this._tiles[s]);
+        this._tiles[s] = cloneNode(node);
+        const tx = Math.floor(key / 65536) - 32768, tz = (key % 65536) - 32768;
+        this._rebuild.add(this._chunkIdx(tx, tz));
+        this._refreshBox({ minX: tx * TILE, minZ: tz * TILE, maxX: tx * TILE + TILE, maxZ: tz * TILE + TILE });
       }
+      this._rebuild.delete(-1);
+      this._syncMesh();
+      return { terrain: this, inverse: { ...shapeOf(this), tiles: inv } };
     }
-    if (p.baseNull) this.base = null;
-    // нормали соседних клеток зависят от изменённых высот — обновляем с запасом в клетку
-    this._updateRegion(x0 - 1, sp[0] - 1, x1, sp[sp.length - 3] + 1);
-    return { terrain: this, inverse: inv };
-  }
-
-  _applyOutside(p) {
-    const { resX: rx, resZ: rz } = p, n = rx * rz;
-    const H = new Float32Array(n), S = new Uint8Array(n), B = p.baseNull ? null : new Float32Array(n).fill(NaN);
-    const dx = Math.round((p.x0 - this.x0) / this.cell), dz = Math.round((p.z0 - this.z0) / this.cell);
-    const [kx, kz, kw, kh] = p.keep ?? [0, 0, 0, 0];
-    let k = 0;
-    for (let iz = 0; iz < rz; iz++) {
-      for (let ix = 0; ix < rx; ix++) {
-        const i = iz * rx + ix;
-        if (ix >= kx && ix < kx + kw && iz >= kz && iz < kz + kh) {
-          const si = (iz + dz) * this.resX + ix + dx;
-          H[i] = this.heights[si]; S[i] = this.splat[si];
-          if (B && this.base) B[i] = this.base[si];
-        } else {
-          H[i] = p.heights[k]; S[i] = p.splat[k];
-          if (B && p.base) B[i] = p.base[k];
-          k++;
-        }
-      }
+    const tiles = new Map();
+    for (const key of this._tileKeys()) tiles.set(key, cloneNode(this._tileByKey(key)));
+    for (const [key, node] of p.tiles) {
+      inv.set(key, this._tileByKey(key));
+      if (node) tiles.set(key, cloneNode(node)); else tiles.delete(key);
     }
-    const inverse = packOutside(this, p.keep && [kx + dx, kz + dz, kw, kh]);
     const terrain = new Terrain({
       cell: this.cell, maxHeight: this.maxHeight, customLayers: this.customLayers,
-      sizeX: p.sizeX, sizeZ: p.sizeZ, x0: p.x0, z0: p.z0, heights: H, splat: S, base: B,
+      x0: p.x0, z0: p.z0, sizeX: p.sizeX, sizeZ: p.sizeZ, _tiles: tiles,
     });
-    return { terrain, inverse };
+    return { terrain, inverse: { ...shapeOf(this), tiles: inv } };
   }
 
-  /** Подтянуть копию s (copyState) к рельефу там, где его поменяла заплатка p. Возвращает копию (новую, если сменился размер). */
+  /**
+   * Подтянуть копию s (copyState) к рельефу там, где его поменяла заплатка p. Возвращает копию (новую, если сменился размер).
+   * После этого копия совпадает с рельефом: пометки изменённых плиток снимаются.
+   */
   refreshCopy(s, p) {
+    if ((p && !sameShape(p, this)) || !sameShape(s, this)) return this.undoCopy();
+    this._udirty.clear();
     if (!p) return s;
-    if (!p.spans) return this.copyState();
-    if (!this.base) s.base = null;
-    else if (!s.base) s.base = new Float32Array(this.resX * this.resZ).fill(NaN);
-    const sp = p.spans;
-    for (let r = 0; r < sp.length; r += 3) {
-      const a = sp[r] * this.resX + sp[r + 1], e = a + sp[r + 2];
-      s.heights.set(this.heights.subarray(a, e), a);
-      s.splat.set(this.splat.subarray(a, e), a);
-      if (s.base) s.base.set(this.base.subarray(a, e), a);
-    }
+    for (const key of p.tiles.keys()) s.tiles.set(key, cloneNode(this._tileByKey(key)));
     return s;
   }
 
-  stats() {
-    let min = Infinity, max = -Infinity, sum = 0;
-    for (const h of this.heights) { if (h < min) min = h; if (h > max) max = h; sum += h; }
-    return { min, max, mean: sum / this.heights.length };
-  }
-
   dispose() {
-    this.geometry.dispose();
+    for (const ch of this._chunks ?? []) ch.geom.dispose();
     this.material.dispose();
     this.overlayTexture.dispose();
   }

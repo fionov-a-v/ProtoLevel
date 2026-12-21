@@ -150,7 +150,7 @@ function applyChanges(ch) {
     if (ch.removed.length) repaintOverlay();
     renderSceneList();
   }
-  if (ch.terrain) { app.world.terrain.refreshAll(); rebuildDraped(); }
+  if (ch.terrain) rebuildDraped(); // сетку рельефа операции обновляют сами (Terrain.writeRegion)
   if (ch.created.some((id) => findEnt(id)?.type === 'contour') && !cview.on) setContourView(true); // новую горизонталь видно и можно править
   markDirty(); // горизонтали → пересчёт рельефа, автосохранение
   const ids = [...new Set([...ch.created, ...ch.updated])].filter((id) => findEnt(id) && !isHidden(id));

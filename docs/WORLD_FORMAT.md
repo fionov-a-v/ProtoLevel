@@ -62,7 +62,7 @@ to the current one on open (`migrate` in `js/io.js`).
   "terrain": {
     "bounds": { "minX": -64, "minZ": 0, "maxX": 256, "maxZ": 256 },  // terrain rectangle in world coordinates
     "size": [320, 256],              // meters along X and Z (the map need not be square)
-    "cell": 1,                       // heightmap step, m
+    "cell": 1,                       // terrain_height.raw step, m: 0.5, 1, 2 or 4
     "heightRange": [0, 60],          // Unity Terrain height
     "resolution": [321, 257],        // height samples along X and Z
     "heightmap": { "file": "terrain_height.raw", "format": "...", "unity": "..." },
@@ -253,3 +253,14 @@ The editor's full save: everything from `world.json` plus exact heights and laye
 view settings (`hidden`, `locked`), the prefab catalog (`catalog`, with previews) and the underlay
 (`underlay`: `{ src: "data:image/…", name, opacity, visible, rect: [minX, minZ, maxX, maxZ] }`).
 The underlay is an image to draw over; it is not included in the export for AI and Unity.
+
+Terrain (`terrain`): `origin` is the south-west corner, then `sizeX`, `sizeZ`, `cell` (the editor grid step, 1 m),
+`maxHeight`, custom layers `customLayers` and `tree`, which is `{ encoding: "quadtree-base64", data }`. The map is split
+into 64×64 m tiles, and a tile into 64, 32, 16 and 8 m squares with a 17×17 point grid (4, 2, 1 and 0.5 m step).
+The `tree` block stores how the tiles are split, the heights (16 bit, as in `terrain_height.raw`), the layers,
+the original heights under contours and the step pinned with the Detail brush; the block layout is described
+in `js/terrain.js` (`encodeTree`). `exportStep` is the heightmap step for the export if one is chosen in the World
+panel (otherwise auto).
+
+Version 1 projects stored the terrain as a `cell` grid: `heights` (16 bit), `splat` (8 bit) and `base` (heights under
+contours, only the rectangle where there are any). They still open; saving writes version 2.

@@ -4,6 +4,7 @@ import { TEMPLATES, worldFromTemplate } from '../../js/templates.js';
 import { buildBrief } from '../../js/brief.js';
 import { maxGrade, gradeLimit } from '../../js/carve.js';
 import { scatterCount } from '../../js/scatter.js';
+import { grid } from './fixtures.js';
 import * as io from '../../js/io.js';
 import worldSchema from '../../schemas/world.schema.json' with { type: 'json' };
 import scatterSchema from '../../schemas/scatter.schema.json' with { type: 'json' };
@@ -55,6 +56,7 @@ test('templates: шаблон строится одинаково каждый �
   const a = worldFromTemplate('arena'), b = worldFromTemplate('arena');
   const json = (w) => JSON.stringify({ ...io.buildWorldJson(w), generatedAt: null });
   eq(json(a), json(b));
-  eq(a.terrain.heights.join(), b.terrain.heights.join());
+  eq(grid(a.terrain).heights.join(), grid(b.terrain).heights.join());
+  eq(JSON.stringify(a.terrain.leafStats()), JSON.stringify(b.terrain.leafStats()), 'то же деление сетки');
   eq(JSON.stringify(a.scatter), JSON.stringify(b.scatter));
 });

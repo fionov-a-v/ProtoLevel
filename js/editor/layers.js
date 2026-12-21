@@ -75,8 +75,7 @@ function deleteLayer(index) {
   const T = app.world.terrain;
   const l = T.layers[index];
   if (!l || index < TERRAIN_LAYERS.length) return;
-  let used = 0;
-  for (const v of T.splat) if (v === index) used++;
+  const used = T.layerCounts()[index] ?? 0;
   if (used && !confirm(tr('Слой «{name}» покрывает {n} точек рельефа — они станут травой. Удалить слой?', { name: l.label, n: used }))) return;
   history.record();
   // индексы после удалённого сдвигаются на один

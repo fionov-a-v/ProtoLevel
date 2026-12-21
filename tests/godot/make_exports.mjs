@@ -16,15 +16,34 @@ setLang('en', { persist: false });
 const out = resolve(process.argv[2] ?? 'godot-exports');
 mkdirSync(out, { recursive: true });
 
-const worlds = { sample: sampleWorld(), village: worldFromTemplate('village'), arena: worldFromTemplate('arena'), pass: worldFromTemplate('pass') };
+// Карта высот с шагом не 1 м: coarse — 2 м (рельеф из квадратов 4 м, сетка 2 м передаёт его точно),
+// fine — 0,5 м (на карте есть детализация 0,5 м, авто-шаг её сохраняет).
+function coarseWorld() {
+  const w = io.emptyWorld({ name: 'Coarse', sizeX: 256, sizeZ: 192, baseHeight: 5, maxHeight: 60 });
+  const r = w.terrain.readRegion(w.terrain.bounds, { step: 4 });
+  for (let j = 0; j < r.h; j++) for (let i = 0; i < r.w; i++) r.heights[j * r.w + i] = 5 + 6 * Math.sin(i / 7) * Math.cos(j / 5) ** 2;
+  w.terrain.writeRegion(r);
+  w.exportStep = 2;
+  return w;
+}
+function fineWorld() {
+  const w = sampleWorld();
+  w.terrain.applyBrush('detail', 20, 20, 4, 0, 0, { detail: 0.5 }); w.terrain.endStroke();
+  const r = w.terrain.readRegion({ minX: 18, minZ: 18, maxX: 22, maxZ: 22 });
+  for (let i = 0; i < r.heights.length; i++) r.heights[i] += (i % 2) * 0.3;
+  w.terrain.writeRegion(r);
+  return w;
+}
+const worlds = { sample: sampleWorld(), village: worldFromTemplate('village'), arena: worldFromTemplate('arena'), pass: worldFromTemplate('pass'), coarse: coarseWorld(), fine: fineWorld() };
 const expected = {};
 
 for (const [name, w] of Object.entries(worlds)) {
   const wj = io.buildWorldJson(w);
+  const raw = io.terrainRaw(w);
   const files = [
     { name: 'world.json', data: JSON.stringify(wj, null, 2) },
-    { name: 'terrain_height.raw', data: io.heightsToU16LE(w.terrain) },
-    { name: 'terrain_splat.raw', data: w.terrain.splat.slice() },
+    { name: 'terrain_height.raw', data: raw.height },
+    { name: 'terrain_splat.raw', data: raw.splat },
     ...(scatterCount(w.scatter) ? [{ name: 'scatter.json', data: JSON.stringify(io.buildScatterJson(w)) }] : []),
   ];
   writeFileSync(join(out, `${name}_export.zip`), new Uint8Array(await makeZip(files).arrayBuffer()));  // makeZip → Blob
@@ -41,7 +60,7 @@ for (const [name, w] of Object.entries(worlds)) {
   const b = wj.terrain.bounds;
   // точки рельефа: углы, центр и несколько середин клеток (сравнение с HeightField.height_at)
   const probes = [[b.minX, b.minZ], [b.maxX, b.maxZ], [(b.minX + b.maxX) / 2, (b.minZ + b.maxZ) / 2],
-    [b.minX + t.cell * 2.5, b.minZ + t.cell * 7.25], [b.maxX - t.cell * 3.75, b.minZ + t.cell * 1.5]]
+    [b.minX + t.cell * 2.5, b.minZ + t.cell * 7.25], [b.maxX - t.cell * 3.75, b.minZ + t.cell * 1.5], [b.minX + 20.25, b.minZ + 19.75]]
     .map(([x, z]) => [x, z, t.heightAt(x, z)]);
   expected[name] = {
     name: wj.name,

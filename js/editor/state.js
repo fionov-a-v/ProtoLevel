@@ -10,6 +10,7 @@ export const state = {
   layer: 4,
   placePreset: null,
   ghostRot: 0,
+  detail: 1,               // кисть «Детализация»: 1 | 0.5 (шаг сетки, м) | 'coarse' (огрубить)
   flattenFixed: false,
   flattenHeight: 5,
   snap: true,

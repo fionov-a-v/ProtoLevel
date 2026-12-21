@@ -65,13 +65,14 @@ Tools → ProtoLevel → Import World… и выберите этот .zip. Бу
 export async function exportZip() {
   try {
     const wj = io.buildWorldJson(app.world);
+    const raw = io.terrainRaw(app.world);
     const png = await new Promise((res) => renderTopdown(app.world).toBlob(res, 'image/png'));
     const files = [
       { name: 'brief.md', data: buildBrief(app.world) },
       { name: 'world.json', data: prettyJson(wj) },
       { name: 'topdown.png', data: new Uint8Array(await png.arrayBuffer()) },
-      { name: 'terrain_height.raw', data: io.heightsToU16LE(app.world.terrain) },
-      { name: 'terrain_splat.raw', data: app.world.terrain.splat.slice() },
+      { name: 'terrain_height.raw', data: raw.height },
+      { name: 'terrain_splat.raw', data: raw.splat },
       ...(scatterCount(app.world.scatter) ? [{ name: 'scatter.json', data: JSON.stringify(io.buildScatterJson(app.world)) }] : []),
       { name: 'README.md', data: exportReadme() },
     ];

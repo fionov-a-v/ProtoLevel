@@ -4,7 +4,7 @@ import * as io from '../../js/io.js';
 import { MAX_LAYERS, TERRAIN_LAYERS, normalizeCustomLayers, slugId } from '../../js/catalog.js';
 import { defaultHeightRange, heightToScale, scatterDab } from '../../js/scatter.js';
 import { PRESET_BY_ID } from '../../js/catalog.js';
-import { sampleWorld } from './fixtures.js';
+import { sampleWorld, setPoint } from './fixtures.js';
 
 const roundTrip = (w) => io.deserializeProject(JSON.parse(JSON.stringify(io.serializeProject(w))));
 
@@ -31,19 +31,19 @@ test('layers: удаление слоя сдвигает индексы, его 
   const T = w.terrain;
   T.setCustomLayers([{ label: 'A', color: '#111111' }, { label: 'B', color: '#222222' }]);
   eq(T.layers.length, 10);
-  T.splat[1] = 8; T.splat[2] = 9;
+  setPoint(T, 1, 0, null, 8); setPoint(T, 2, 0, null, 9);
   const remap = T.layers.map((x) => (x.index < 8 ? x.index : x.index === 8 ? 0 : x.index - 1));
   T.setCustomLayers(T.customLayers.filter((l) => l.index !== 8), remap);
   eq(T.layers.length, 9);
   eq(T.layers[8].label, 'B');
-  eq(T.splat[1], 0, 'клетка удалённого слоя — трава');
-  eq(T.splat[2], 8, 'слой B теперь с индексом 8');
+  eq(T.layerAt(1, 0), 0, 'точка удалённого слоя — трава');
+  eq(T.layerAt(2, 0), 8, 'слой B теперь с индексом 8');
 });
 
 test('layers: свои слои сохраняются в проекте и уходят в world.json', () => {
   const w = sampleWorld();
   w.terrain.setCustomLayers([{ label: 'Болото', color: '#3a5a40' }]);
-  w.terrain.splat.fill(8, 0, 10);
+  for (let x = 0; x < 10; x++) setPoint(w.terrain, x, 0, null, 8);
   const back = roundTrip(w);
   deepEq(back.terrain.customLayers, w.terrain.customLayers);
   eq(back.terrain.layerAt(0, 0), 8);

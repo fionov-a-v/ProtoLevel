@@ -14,10 +14,12 @@ function inEnglish(fn) {
   try { return fn(); } finally { setLang(prev, { persist: false }); }
 }
 /** Все строки из данных мира (имена, заметки, теги — их пишет пользователь, они не переводятся). */
-function userStrings(v, out = new Set()) {
+function userStrings(v, out = new Set(), seen = new WeakSet()) {
   if (typeof v === 'string') out.add(v);
-  else if (Array.isArray(v)) v.forEach((x) => userStrings(x, out));
-  else if (v && typeof v === 'object' && !ArrayBuffer.isView(v)) Object.values(v).forEach((x) => userStrings(x, out));
+  else if (v && typeof v === 'object' && !ArrayBuffer.isView(v) && !seen.has(v)) {
+    seen.add(v); // сцена three.js (рельеф — группа кусков) ссылается сама на себя: родитель ↔ дети
+    Object.values(v).forEach((x) => userStrings(x, out, seen));
+  }
   return out;
 }
 const stripUser = (text, world) => [...userStrings(world)].filter((s) => CYR.test(s))

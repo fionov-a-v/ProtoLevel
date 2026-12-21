@@ -59,7 +59,7 @@ brief.md, README экспорта и пояснения в world.json (`conventi
   "terrain": {
     "bounds": { "minX": -64, "minZ": 0, "maxX": 256, "maxZ": 256 },  // прямоугольник террейна в мировых координатах
     "size": [320, 256],              // метры по X и Z (карта может быть не квадратной)
-    "cell": 1,                       // шаг сетки высот, м
+    "cell": 1,                       // шаг карты высот terrain_height.raw, м: 0.5, 1, 2 или 4
     "heightRange": [0, 60],          // высота Terrain в Unity
     "resolution": [321, 257],        // точек высот по X и Z
     "heightmap": { "file": "terrain_height.raw", "format": "...", "unity": "..." },
@@ -245,3 +245,13 @@ Resolution = `resolution[0]`, Terrain Size = (`size[0]`, `heightRange[1]`, `size
 вида (`hidden`, `locked`), каталог префабов (`catalog`, с превью) и подложка
 (`underlay`: `{ src: "data:image/…", name, opacity, visible, rect: [minX, minZ, maxX, maxZ] }`).
 Подложка — картинка для удобства рисования, в экспорт для ИИ и Unity она не попадает.
+
+Рельеф (`terrain`): `origin` — юго-западный угол, `sizeX`, `sizeZ`, `cell` (шаг сетки редактора, 1 м), `maxHeight`,
+свои слои `customLayers` и `tree` — `{ encoding: "quadtree-base64", data }`. Карта делится на плитки 64×64 м, плитка —
+на квадраты 64, 32, 16 и 8 м с сеткой 17×17 точек (шаг 4, 2, 1 и 0,5 м). Блок `tree` хранит деление на квадраты,
+высоты (16 bit, как в `terrain_height.raw`), слои, исходные высоты под горизонталями и закреплённый кистью
+«Детализация» шаг; устройство блока описано в `js/terrain.js` (`encodeTree`). `exportStep` — шаг карты высот для
+экспорта, если он выбран на панели «Мир» (иначе — авто).
+
+Проект версии 1 хранил рельеф сеткой `cell`: `heights` (16 bit), `splat` (8 bit) и `base` (высоты под горизонталями,
+только прямоугольник, где они есть). Такие проекты открываются, при сохранении — уже версия 2.

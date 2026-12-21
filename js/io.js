@@ -1,4 +1,4 @@
-import { Terrain } from './terrain.js';
+import { DETAIL_STEPS, Terrain } from './terrain.js';
 import { normalizeScatter, scatterCount } from './scatter.js';
 import { normalizeContour } from './contours.js';
 import { t as tr } from './i18n.js';
@@ -12,18 +12,25 @@ export function isFormat(json, kind) {
   return f === `protolevel/${kind}` || f === `worldsketch/${kind}`;
 }
 
-/** Миграции формата: MIGRATIONS[n](json) переводит файл версии n в версию n + 1.
- *  При изменении формата: поднять SCHEMA_VERSION в catalog.js и добавить сюда шаг. */
+/**
+ * Версия файла проекта. Отдельно от SCHEMA_VERSION (world.json, scatter.json, каталог префабов): рельеф проекта
+ * меняется, не трогая файлы для ИИ, Unity и Godot.
+ * v1 — рельеф сеткой cell (terrain.heights, terrain.splat, terrain.base); v2 — деревом квадратов (terrain.tree).
+ */
+export const PROJECT_VERSION = 2;
+
+/** Миграции формата: MIGRATIONS[n](json) переводит файл версии n в версию n + 1 (нет шага — файл подходит как есть).
+ *  При изменении формата: поднять SCHEMA_VERSION в catalog.js (или PROJECT_VERSION) и добавить сюда шаг. */
 const MIGRATIONS = {};
 
-/** Привести файл (проект или world.json) к текущей версии формата. Файл без version считается версией 1. */
-export function migrate(json) {
+/** Привести файл к текущей версии формата (max — PROJECT_VERSION для проекта). Файл без version считается версией 1. */
+export function migrate(json, max = SCHEMA_VERSION) {
   const v = Number.isInteger(json?.version) ? json.version : 1;
-  if (v > SCHEMA_VERSION) {
-    throw new Error(tr('Файл сохранён более новой версией ProtoLevel (формат v{v}, этот редактор понимает до v{max}). Обновите редактор.', { v, max: SCHEMA_VERSION }));
+  if (v > max) {
+    throw new Error(tr('Файл сохранён более новой версией ProtoLevel (формат v{v}, этот редактор понимает до v{max}). Обновите редактор.', { v, max }));
   }
   let out = { ...json, version: v };
-  for (let i = v; i < SCHEMA_VERSION; i++) out = { ...MIGRATIONS[i](out), version: i + 1 };
+  for (let i = v; i < max; i++) out = { ...(MIGRATIONS[i]?.(out) ?? out), version: i + 1 };
   return out;
 }
 
@@ -41,9 +48,33 @@ export function base64ToBytes(b64) {
   return out;
 }
 
-/** Высоты → 16-бит little-endian (как RAW для Unity). */
-export function heightsToU16LE(terrain) {
-  const { heights, maxHeight } = terrain;
+/**
+ * Шаги карты высот для экспорта, при которых сетка начинается в углу карты и кончается на её краях
+ * (по возрастанию; 0,5 м подходит всегда — края карты на сетке 0,5 м).
+ */
+export function exportSteps(terrain) {
+  const fits = (v, s) => Math.abs(v / s - Math.round(v / s)) < 1e-9;
+  const b = terrain.bounds;
+  return DETAIL_STEPS.slice().reverse().filter((s) => [b.minX, b.minZ, b.maxX, b.maxZ].every((v) => fits(v, s)));
+}
+/**
+ * Шаг карты высот при экспорте: выбранный (world.exportStep), если он подходит карте, иначе — шаг сетки
+ * редактора (cell), но мельче, если на карте есть квадраты мельче (детализация 0,5 м не теряется).
+ */
+export function exportStep(world) {
+  const t = world.terrain, steps = exportSteps(t);
+  if (steps.includes(world.exportStep)) return world.exportStep;
+  const want = Math.min(t.cell, t.finestStep());
+  return steps.filter((s) => s <= want).at(-1) ?? steps[0];
+}
+/** Размер сетки высот с шагом step: [точек по X, по Z]. */
+export function exportResolution(terrain, step) {
+  return [Math.round(terrain.sizeX / step) + 1, Math.round(terrain.sizeZ / step) + 1];
+}
+
+/** Высоты → 16-бит little-endian (как RAW для Unity): сетка с шагом step, строки с юга. */
+export function heightsToU16LE(terrain, step = terrain.cell) {
+  const { maxHeight } = terrain, { heights } = terrain.readRegion(terrain.bounds, { step });
   const buf = new ArrayBuffer(heights.length * 2);
   const dv = new DataView(buf);
   const k = 65535 / maxHeight;
@@ -51,6 +82,15 @@ export function heightsToU16LE(terrain) {
     dv.setUint16(i * 2, Math.max(0, Math.min(65535, Math.round(heights[i] * k))), true);
   }
   return new Uint8Array(buf);
+}
+/** Слои поверхности → байт на точку (индекс слоя), тот же порядок, что у heightsToU16LE. */
+export function splatToU8(terrain, step = terrain.cell) {
+  return terrain.readRegion(terrain.bounds, { step }).splat;
+}
+/** Карты высот и слоёв для экспорта (terrain_height.raw, terrain_splat.raw) с шагом exportStep(world). */
+export function terrainRaw(world) {
+  const step = exportStep(world);
+  return { step, height: heightsToU16LE(world.terrain, step), splat: splatToU8(world.terrain, step) };
 }
 function u16LEToHeights(bytes, maxHeight) {
   const dv = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
@@ -62,16 +102,16 @@ function u16LEToHeights(bytes, maxHeight) {
 }
 
 /**
- * Высоты рельефа без горизонталей (terrain.base) — только прямоугольник, где они есть: 16 бит, 65535 — «нет».
- * null — горизонтали рельеф не меняли.
+ * Высоты рельефа без горизонталей (base) на сетке cell — только прямоугольник, где они есть: 16 бит, 65535 — «нет».
+ * null — горизонтали рельеф не меняли. Так их хранил проект v1; v2 хранит их в дереве рельефа (terrain.tree).
  */
 export function encodeBase(t) {
-  const B = t.base;
+  const g = t.readRegion(t.bounds, { base: true, step: t.cell }), B = g.base;
   if (!B) return null;
   let ix0 = Infinity, iz0 = Infinity, ix1 = -1, iz1 = -1;
-  for (let iz = 0; iz < t.resZ; iz++) {
-    for (let ix = 0; ix < t.resX; ix++) {
-      if (Number.isNaN(B[iz * t.resX + ix])) continue;
+  for (let iz = 0; iz < g.h; iz++) {
+    for (let ix = 0; ix < g.w; ix++) {
+      if (Number.isNaN(B[iz * g.w + ix])) continue;
       if (ix < ix0) ix0 = ix; if (ix > ix1) ix1 = ix; if (iz < iz0) iz0 = iz; if (iz > iz1) iz1 = iz;
     }
   }
@@ -81,27 +121,27 @@ export function encodeBase(t) {
   const k = 65534 / t.maxHeight;
   for (let iz = 0; iz < h; iz++) {
     for (let ix = 0; ix < w; ix++) {
-      const v = B[(iz0 + iz) * t.resX + ix0 + ix];
+      const v = B[(iz0 + iz) * g.w + ix0 + ix];
       dv.setUint16((iz * w + ix) * 2, Number.isNaN(v) ? 65535 : Math.max(0, Math.min(65534, Math.round(v * k))), true);
     }
   }
   return { box: [ix0, iz0, w, h], encoding: 'u16le-base64', data: bytesToBase64(new Uint8Array(dv.buffer)) };
 }
-function decodeBase(b, resX, resZ, maxHeight) {
+/** encodeBase → область для Terrain.writeRegion (только base) или null, если данных нет или они не подходят к карте (проект v1). */
+function decodeBase(b, terrain) {
+  const { resX, resZ, maxHeight, cell } = terrain;
   if (!b?.box || !b.data) return null;
   const [ix0, iz0, w, h] = b.box.map(Number);
   const bytes = base64ToBytes(b.data);
   if (bytes.byteLength !== w * h * 2 || ix0 < 0 || iz0 < 0 || ix0 + w > resX || iz0 + h > resZ) return null;
   const dv = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-  const out = new Float32Array(resX * resZ).fill(NaN);
+  const base = new Float32Array(w * h);
   const k = maxHeight / 65534;
-  for (let iz = 0; iz < h; iz++) {
-    for (let ix = 0; ix < w; ix++) {
-      const v = dv.getUint16((iz * w + ix) * 2, true);
-      if (v !== 65535) out[(iz0 + iz) * resX + ix0 + ix] = v * k;
-    }
+  for (let i = 0; i < w * h; i++) {
+    const v = dv.getUint16(i * 2, true);
+    base[i] = v === 65535 ? NaN : v * k;
   }
-  return out;
+  return { x0: terrain.x0 + ix0 * cell, z0: terrain.z0 + iz0 * cell, cell, w, h, base };
 }
 
 // ---------- объекты ----------
@@ -224,7 +264,7 @@ export function serializeProject(world) {
   const t = world.terrain;
   return {
     format: 'protolevel/project',
-    version: SCHEMA_VERSION,
+    version: PROJECT_VERSION,
     savedAt: new Date().toISOString(),
     name: world.name,
     terrain: {
@@ -234,9 +274,9 @@ export function serializeProject(world) {
       cell: t.cell,
       maxHeight: t.maxHeight,
       ...(t.customLayers?.length ? { customLayers: t.customLayers } : {}),
-      heights: { encoding: 'u16le-base64', data: bytesToBase64(heightsToU16LE(t)) },
-      splat: { encoding: 'u8-base64', data: bytesToBase64(t.splat) },
-      ...(world.contours?.length && t.base ? { base: encodeBase(t) } : {}),
+      // деление сетки, высоты, слои, высоты без горизонталей и закрепления шага — двоичный блок Terrain.encodeTree
+      tree: { encoding: 'quadtree-base64', data: bytesToBase64(t.encodeTree()) },
+      ...(world.exportStep ? { exportStep: world.exportStep } : {}),
     },
     objects: world.objects,
     walls: world.walls, zones: world.zones, paths: world.paths, notes: world.notes,
@@ -250,19 +290,23 @@ export function serializeProject(world) {
 
 export function deserializeProject(json) {
   if (!isFormat(json, 'project')) throw new Error(tr('Это не проект ProtoLevel'));
-  json = migrate(json);
+  json = migrate(json, PROJECT_VERSION);
   const tj = json.terrain;
   // Старые проекты: { size, resolution } — квадрат от (0, 0).
-  const terrain = new Terrain({
+  const shape = {
     sizeX: tj.sizeX ?? tj.size, sizeZ: tj.sizeZ ?? tj.size,
     x0: tj.origin?.[0] ?? 0, z0: tj.origin?.[1] ?? 0,
     cell: tj.cell ?? (tj.resolution ? tj.size / (tj.resolution - 1) : 1),
     maxHeight: tj.maxHeight,
     customLayers: tj.customLayers,
-    heights: u16LEToHeights(base64ToBytes(tj.heights.data), tj.maxHeight),
-    splat: base64ToBytes(tj.splat.data),
-  });
-  terrain.base = decodeBase(tj.base, terrain.resX, terrain.resZ, terrain.maxHeight);
+  };
+  let terrain;
+  if (tj.tree) terrain = new Terrain({ ...shape, tree: base64ToBytes(tj.tree.data) });
+  else { // проект v1: сетка cell
+    terrain = new Terrain({ ...shape, heights: u16LEToHeights(base64ToBytes(tj.heights.data), tj.maxHeight), splat: base64ToBytes(tj.splat.data) });
+    const base = decodeBase(tj.base, terrain);
+    if (base) terrain.writeRegion(base);
+  }
   const layers = Object.fromEntries(LAYER_KEYS.map((k) => [k, (json[k] ?? []).map(NORMALIZE[k])]));
   const underlay = normalizeUnderlay(json.underlay);
   if (underlay && !underlay.rect) { const b = terrain.bounds; underlay.rect = [b.minX, b.minZ, b.maxX, b.maxZ]; }
@@ -275,6 +319,7 @@ export function deserializeProject(json) {
     groups: normalizeGroups(json.groups, layers),
     underlay,
     catalog: json.catalog ?? null,
+    ...(DETAIL_STEPS.includes(tj.exportStep) ? { exportStep: tj.exportStep } : {}),
   };
 }
 
@@ -338,6 +383,7 @@ export function buildWorldJson(world) {
   const t = world.terrain;
   const st = t.stats();
   const r1 = (v) => Math.round(v * 10) / 10;
+  const cell = exportStep(world), [resX, resZ] = exportResolution(t, cell); // сетка terrain_height.raw
   const b = t.bounds;
   const span = Math.max(t.sizeX, t.sizeZ);
   const step = [2, 4, 5, 8, 10, 16, 20, 25, 32, 40, 50, 64].find((v) => span / v <= 40) ?? Math.ceil(span / 40);
@@ -385,22 +431,22 @@ export function buildWorldJson(world) {
       bounds: { minX: b.minX, minZ: b.minZ, maxX: b.maxX, maxZ: b.maxZ },
       size: [t.sizeX, t.sizeZ],
       heightRange: [0, t.maxHeight],
-      cell: t.cell,
-      resolution: [t.resX, t.resZ],
+      cell,
+      resolution: [resX, resZ],
       heightmap: {
         file: 'terrain_height.raw',
         format: tr('RAW 16-bit unsigned little-endian, {rx} столбцов × {rz} строк, шаг {cell} м. Высота_м = значение / 65535 * {max}. Первая строка — южный край (z = {z0}), внутри строки x растёт на восток от x = {x0}.', {
-          rx: t.resX, rz: t.resZ, cell: t.cell, max: t.maxHeight, z0: b.minZ, x0: b.minX,
+          rx: resX, rz: resZ, cell, max: t.maxHeight, z0: b.minZ, x0: b.minX,
         }),
-        unity: t.resX === t.resZ
+        unity: resX === resZ
           ? tr('Terrain в позиции ({x0}, 0, {z0}); Import Raw: Depth 16 bit, Byte Order Windows, Resolution {res}, Terrain Size ({sx}, {max}, {sz}). Если рельеф отражён по Z — Flip Vertically.', {
-            x0: b.minX, z0: b.minZ, res: t.resX, sx: t.sizeX, max: t.maxHeight, sz: t.sizeZ,
+            x0: b.minX, z0: b.minZ, res: resX, sx: t.sizeX, max: t.maxHeight, sz: t.sizeZ,
           })
           : tr('Карта прямоугольная ({sx}×{sz} м): одним Unity Terrain её не импортировать — нужна сетка тайлов (это делает импортёр ProtoLevel для Unity). Тайл в Unity — квадрат со стороной 2^n м, соседние тайлы делят крайнюю строку высот.', { sx: t.sizeX, sz: t.sizeZ }),
       },
       splatmap: {
         file: 'terrain_splat.raw',
-        format: tr('RAW 8-bit, тот же порядок и размер, что у heightmap ({rx} × {rz}); значение = index слоя из layers.', { rx: t.resX, rz: t.resZ }),
+        format: tr('RAW 8-bit, тот же порядок и размер, что у heightmap ({rx} × {rz}); значение = index слоя из layers.', { rx: resX, rz: resZ }),
       },
       stats: { minHeight: r1(st.min), maxHeight: r1(st.max), meanHeight: r1(st.mean) },
       layers: layersOf(t).map((l) => ({ index: l.index, char: l.char, id: l.id, label: l.label, color: l.color })),

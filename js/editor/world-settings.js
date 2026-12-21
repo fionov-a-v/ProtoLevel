@@ -1,7 +1,8 @@
-// Настройки мира: высоты рельефа (потолок высоты, сдвиг всего рельефа, масштаб перепадов).
+// Настройки мира: высоты рельефа (потолок высоты, сдвиг всего рельефа, масштаб перепадов), шаг карты высот в экспорте.
 
 import { r2 } from '../geom.js';
-import { t as tr } from '../i18n.js';
+import { getLang, t as tr } from '../i18n.js';
+import { exportResolution, exportStep, exportSteps } from '../io.js';
 import { app } from './state.js';
 import { $, toast } from './common.js';
 import { history, markDirty, rebuildAll } from './world.js';
@@ -17,7 +18,34 @@ export function updateHeightInfo() {
   if (!t) return;
   const st = t.stats();
   $('#map-height-info').textContent = tr('Высоты {min}…{max} м из {top} м', { min: r1(st.min), max: r1(st.max), top: t.maxHeight });
+  updateExportStep();
 }
+
+const fmt = (v) => (getLang() === 'ru' ? String(v).replace('.', ',') : String(v));
+
+/** Кнопки шага карты высот (неподходящие карте — недоступны) и строка о размере экспорта. */
+function updateExportStep() {
+  const w = app.world, t = w.terrain, ok = exportSteps(t), step = exportStep(w), fine = t.finestStep();
+  for (const b of document.querySelectorAll('#export-step [data-export-step]')) {
+    const v = b.dataset.exportStep;
+    b.classList.toggle('active', v === 'auto' ? !w.exportStep : +v === w.exportStep);
+    b.disabled = v !== 'auto' && !ok.includes(+v);
+    if (b.disabled) b.title = tr('Край карты не на сетке {step} м', { step: fmt(v) }); else if (v !== 'auto') b.removeAttribute('title');
+  }
+  const [rx, rz] = exportResolution(t, step);
+  let s = tr('Шаг {step} м: {rx} × {rz} точек, {mb} МБ', { step: fmt(step), rx, rz, mb: fmt(Math.max(0.1, r1((rx * rz * 3) / 1048576))) });
+  if (fine < step) s += tr(' · участки с шагом {fine} м сгладятся', { fine: fmt(fine) });
+  $('#export-step-info').textContent = s;
+}
+
+$('#export-step').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-export-step]');
+  if (!b || b.disabled) return;
+  const v = b.dataset.exportStep;
+  if (v === 'auto') delete app.world.exportStep; else app.world.exportStep = +v;
+  updateExportStep();
+  markDirty();
+});
 
 function readForm() {
   const fd = new FormData(form);
@@ -37,15 +65,16 @@ function preview() {
   const t = app.world.terrain;
   const o = readForm();
   const st = t.stats();
-  let lo = Infinity, hi = -Infinity, cut = 0, floor = 0;
-  for (const h of t.heights) {
+  let lo = Infinity, hi = -Infinity, cut = 0, floor = 0, all = 0;
+  t.forEachHeight((h) => {
     const raw = st.min + (h - st.min) * o.scale + o.offset;
     if (raw > o.maxHeight) cut++;
     if (raw < 0) floor++;
     const v = mapHeight(h, st.min, o);
     lo = Math.min(lo, v); hi = Math.max(hi, v);
-  }
-  const pct = (n) => Math.max(1, Math.round((n / t.heights.length) * 100));
+    all++;
+  });
+  const pct = (n) => Math.max(1, Math.round((n / all) * 100));
   let s = tr('Станет: {min}…{max} м', { min: r1(lo), max: r1(hi) });
   if (cut) s += tr(' · {p}% точек упрутся в потолок {top} м', { p: pct(cut), top: o.maxHeight });
   if (floor) s += tr(' · {p}% точек упрутся в 0 м', { p: pct(floor) });
@@ -74,9 +103,8 @@ dlg.addEventListener('close', () => {
   // высоты под объектами и заметками до правки — чтобы сдвинуть их на ту же величину, что и землю
   const before = o.follow ? [...app.world.objects, ...app.world.notes].map((e) => t.heightAt(e.pos[0], e.pos[2])) : null;
   t.maxHeight = o.maxHeight;
-  for (let i = 0; i < t.heights.length; i++) t.heights[i] = mapHeight(t.heights[i], st.min, o);
-  // горизонтали и высоты под ними — так же, как рельеф (пересчитывать не нужно)
-  if (t.base) for (let i = 0; i < t.base.length; i++) if (!Number.isNaN(t.base[i])) t.base[i] = mapHeight(t.base[i], st.min, o);
+  // рельеф, высоты под горизонталями и сами горизонтали — одной функцией (пересчитывать горизонтали не нужно)
+  t.mapHeights((h) => mapHeight(h, st.min, o));
   for (const c of app.world.contours ?? []) c.level = r2(mapHeight(c.level, st.min, o));
   resetContourCache();
   if (o.follow) {
@@ -86,7 +114,6 @@ dlg.addEventListener('close', () => {
   }
   // при изменении перепадов врезанные дороги уже не выровнены
   if (o.scale !== 1) for (const p of app.world.paths) delete p.carved;
-  t.refreshAll();
   rebuildAll();
   updateHeightInfo();
   markDirty();

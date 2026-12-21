@@ -154,7 +154,7 @@ await test('mcp: файл проекта — чтение и правки сох
   eq(saved.objects[1].prefabGuid, 'abc123');
   eq(saved.contours.length, 1);
   ok(Math.abs(saved.terrain.heightAt(85, 65) - 15) < 0.05, `плато горизонтали в файле: ${saved.terrain.heightAt(85, 65)}`);
-  ok(saved.terrain.base, 'исходный рельеф под горизонталями сохранён');
+  ok(saved.terrain.readRegion(saved.terrain.bounds, { base: true }).base, 'исходный рельеф под горизонталями сохранён');
   ok(saved.paths[0].carved);
 
   // удаление горизонтали возвращает рельеф

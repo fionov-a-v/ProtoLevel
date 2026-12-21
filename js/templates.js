@@ -1,4 +1,4 @@
-import { Terrain, fbm } from './terrain.js';
+import { fbm } from './terrain.js';
 import { TERRAIN_LAYERS } from './catalog.js';
 import { carvePath } from './carve.js';
 import { scatterDab } from './scatter.js';
@@ -29,39 +29,45 @@ function rng(seed) {
 
 /** Заполнить высоты функцией h(x, z). */
 function shape(T, h) {
-  for (let iz = 0; iz < T.resZ; iz++) {
-    for (let ix = 0; ix < T.resX; ix++) {
-      T.heights[iz * T.resX + ix] = Math.min(T.maxHeight, Math.max(0, h(T.x0 + ix * T.cell, T.z0 + iz * T.cell)));
+  const g = T.readRegion(T.bounds);
+  for (let iz = 0; iz < g.h; iz++) {
+    for (let ix = 0; ix < g.w; ix++) {
+      g.heights[iz * g.w + ix] = Math.min(T.maxHeight, Math.max(0, h(g.x0 + ix * g.cell, g.z0 + iz * g.cell)));
     }
   }
+  T.writeRegion(g);
 }
 
 /** Раскрасить слои функцией layer(x, z, h, slope°) → id слоя. */
 function paint(T, layer) {
-  const d = T.cell;
-  for (let iz = 0; iz < T.resZ; iz++) {
-    for (let ix = 0; ix < T.resX; ix++) {
-      const x = T.x0 + ix * d, z = T.z0 + iz * d;
+  const g = T.readRegion(T.bounds), d = g.cell;
+  for (let iz = 0; iz < g.h; iz++) {
+    for (let ix = 0; ix < g.w; ix++) {
+      const x = g.x0 + ix * d, z = g.z0 + iz * d;
       const gx = (T.heightAt(x + d, z) - T.heightAt(x - d, z)) / (2 * d);
       const gz = (T.heightAt(x, z + d) - T.heightAt(x, z - d)) / (2 * d);
       const slope = Math.atan(Math.hypot(gx, gz)) * 180 / Math.PI;
-      T.splat[iz * T.resX + ix] = LAYER[layer(x, z, T.heights[iz * T.resX + ix], slope)] ?? 0;
+      g.splat[iz * g.w + ix] = LAYER[layer(x, z, g.heights[iz * g.w + ix], slope)] ?? 0;
     }
   }
+  T.writeRegion(g);
 }
 
 /** Ровная площадка радиуса r на высоте h с плавным переходом шириной fade. */
 function pad(T, cx, cz, r, h, fade = 6) {
-  for (let iz = 0; iz < T.resZ; iz++) {
-    for (let ix = 0; ix < T.resX; ix++) {
-      const x = T.x0 + ix * T.cell, z = T.z0 + iz * T.cell;
+  const g = T.readRegion({ minX: cx - r - fade, minZ: cz - r - fade, maxX: cx + r + fade, maxZ: cz + r + fade });
+  if (!g) return;
+  for (let iz = 0; iz < g.h; iz++) {
+    for (let ix = 0; ix < g.w; ix++) {
+      const x = g.x0 + ix * g.cell, z = g.z0 + iz * g.cell;
       const d = Math.hypot(x - cx, z - cz);
       if (d >= r + fade) continue;
       const k = 1 - smoothstep(r, r + fade, d);
-      const i = iz * T.resX + ix;
-      T.heights[i] += (h - T.heights[i]) * k;
+      const i = iz * g.w + ix;
+      g.heights[i] += (h - g.heights[i]) * k;
     }
   }
+  T.writeRegion(g);
 }
 
 /** Сборщик мира: id по порядку, объекты ставятся на рельеф. */
@@ -121,13 +127,6 @@ function scatterIn(world, polygon, presets, { density, step = 14, sizeVar = 0.25
       scatterDab(world, jx, jz, { presets, radius: step * 0.6, density, sizeVar, avoidRoads: true, maxSlope }, rnd);
     }
   }
-}
-
-/** Пересоздать террейн из массивов (все кэши и меш строятся заново). */
-function finish(world) {
-  const T = world.terrain;
-  world.terrain = new Terrain({ sizeX: T.sizeX, sizeZ: T.sizeZ, x0: T.x0, z0: T.z0, cell: T.cell, maxHeight: T.maxHeight, heights: T.heights, splat: T.splat });
-  return world;
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -195,7 +194,7 @@ function village() {
 
   b.note(92, 128, t('Брод через реку: здесь можно перейти вброд. Мост — позже.'), { attachedTo: 'river_01' });
   b.note(120, 20, t('Подумать: засада разбойников у дороги?'));
-  return finish(world);
+  return world;
 }
 
 // Арена: 128 × 128 м, ровная площадка для боя команда на команду. Симметричные укрытия,
@@ -249,7 +248,7 @@ function arena() {
   b.path('arrow', [[104, 24], [110, 64], [104, 104]], { id: 'flank_east', name: t('Восточный фланг') });
   b.note(64, 40, t('Линия укрытий у базы: полстены — видно противника, но пули не проходят.'));
   b.note(14, 64, t('Патроны на флангах — повод уйти из центра.'), { attachedTo: 'loot_01' });
-  return finish(world);
+  return world;
 }
 
 // Горный перевал: линейный уровень 384 × 128 м с запада на восток. Ущелье, тропа вдоль него,
@@ -306,7 +305,7 @@ function pass() {
 
   scatterIn(world, [[0, 0], [384, 0], [384, 128], [0, 128]], ['tree_pine', 'rock'], { density: 0.35, step: 16, maxSlope: 32, rnd });
   b.note(330, cz(330), t('Узкое место: сюда можно поставить обвал, который отрезает путь назад.'), { attachedTo: 'trail_main' });
-  return finish(world);
+  return world;
 }
 
 export const TEMPLATES = [

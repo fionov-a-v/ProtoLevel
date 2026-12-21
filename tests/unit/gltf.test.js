@@ -112,7 +112,7 @@ test('gltf: рельеф — край карты на месте, цвет сл�
   const tp = terrainPrimitive(w.terrain);
   deepEq(tp.verts, [w.terrain.resX, w.terrain.resZ], 'маленькая карта — без прореживания');
   ok(facesUp(tp), 'грани рельефа смотрят вверх');
-  near(tp.positions[1], w.terrain.heights[0], 1e-6, 'высота угла');
+  near(tp.positions[1], w.terrain.heightAt(w.terrain.x0, w.terrain.z0), 1e-6, 'высота угла');
   ok(tp.colors[2] > tp.colors[0], 'вода в углу синяя');
 
   const big = io.emptyWorld({ sizeX: 1024, sizeZ: 640 });

@@ -1,6 +1,7 @@
 // Горизонтали: лассо-площадки, переходы, вложенность, промежуточные, изолинии рельефа.
 import { test, eq, near, ok } from './harness.js';
 import { Terrain } from '../../js/terrain.js';
+import { baseAt, grid, setPoint, shapeTerrain } from './fixtures.js';
 import { pointInPolygon } from '../../js/geom.js';
 import { deserializeProject, emptyWorld, serializeProject } from '../../js/io.js';
 import {
@@ -12,8 +13,8 @@ const BASE = 5;
 const flat = (size = 64) => new Terrain({ sizeX: size, sizeZ: size, cell: 1, maxHeight: 60, baseHeight: BASE });
 const square = (x0, z0, x1, z1) => [[x0, z0], [x1, z0], [x1, z1], [x0, z1]];
 const C = (id, level, pts, o = {}) => normalizeContour({ id, level, points: pts, ...o });
-const h = (T, x, z) => T.heights[Math.round(z - T.z0) * T.resX + Math.round(x - T.x0)];
-const b = (T, x, z) => T.base[Math.round(z - T.z0) * T.resX + Math.round(x - T.x0)];
+const h = (T, x, z) => T.heightAt(x, z);
+const b = baseAt;
 
 test('contours: профили перехода и нормализация', () => {
   eq(falloff('linear', 0.25), 0.25);
@@ -52,7 +53,7 @@ test('contours: сдвиг и удаление горизонтали возвр
   const T = flat();
   const c = C('c1', 10, square(20, 20, 40, 40), { transition: 'linear', width: 4 });
   applyContours(T, [], [c]);
-  T.heights[5 * T.resX + 5] = 9; // «мазок кистью» вдали от горизонтали
+  setPoint(T, 5, 5, 9); // «мазок кистью» вдали от горизонтали
   const moved = { ...c, points: c.points.map(([x, z]) => [x + 10, z]) };
   applyContours(T, [c], [moved]);
   eq(h(T, 22, 30), BASE, 'старое место — снова исходная высота');
@@ -61,7 +62,8 @@ test('contours: сдвиг и удаление горизонтали возвр
   near(h(T, 30, 42), 7.5, 1e-5, 'линейный переход: середина полосы');
   applyContours(T, [moved], []);
   let maxDiff = 0;
-  for (let iz = 10; iz < 60; iz++) for (let ix = 10; ix < 60; ix++) maxDiff = Math.max(maxDiff, Math.abs(T.heights[iz * T.resX + ix] - BASE));
+  const g = grid(T);
+  for (let iz = 10; iz < 60; iz++) for (let ix = 10; ix < 60; ix++) maxDiff = Math.max(maxDiff, Math.abs(g.heights[iz * g.w + ix] - BASE));
   eq(maxDiff, 0, 'после удаления рельеф как до горизонтали');
   eq(h(T, 5, 5), 9, 'мазок кистью на месте');
 });
@@ -125,7 +127,7 @@ test('contours: промежуточные — уровни равным шаг�
 
 test('contours: изолинии рельефа и упрощение лассо', () => {
   const T = flat();
-  for (let iz = 0; iz < T.resZ; iz++) for (let ix = 0; ix < T.resX; ix++) T.heights[iz * T.resX + ix] = BASE + iz * 0.5;
+  shapeTerrain(T, (x, z, ix, iz) => BASE + iz * 0.5);
   const { minor, major } = isolineSegments(T, 5);
   eq(major.length / 6, 64, 'основная линия 25 м — через все 64 ячейки');
   eq(minor.length / 6, 5 * 64, 'остальные 10, 15, 20, 30, 35 м');
@@ -141,7 +143,7 @@ test('contours: проект сохраняет горизонтали и исх
   w.contours = [C('contour_01', 10, square(20, 20, 40, 40), { width: 4, transition: 'linear' })];
   applyContours(w.terrain, [], w.contours);
   const json = JSON.parse(JSON.stringify(serializeProject(w)));
-  ok(json.terrain.base?.box, 'в проекте — только прямоугольник с исходными высотами');
+  ok(json.terrain.tree?.data && !json.terrain.base, 'исходные высоты — в дереве рельефа, отдельного поля нет');
   const back = deserializeProject(json);
   eq(back.contours.length, 1);
   eq(back.contours[0].transition, 'linear');

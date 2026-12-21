@@ -4,6 +4,7 @@ import { emptyWorld } from '../../js/io.js';
 import { applyContours } from '../../js/contours.js';
 import { OpError, OP_NAMES, WRITE_OPS, findEntity, hasChanges, runOp } from '../../js/ai/ops.js';
 import { TOOLS } from '../../js/ai/tools.js';
+import { shapeTerrain } from './fixtures.js';
 
 // массивы и объекты сравниваем по содержимому
 const eq = (a, b, m) => (b !== null && typeof b === 'object' ? deepEq(a, b, m) : same(a, b, m));
@@ -139,7 +140,7 @@ test('ai-ops: paint_terrain, carve_path, sample_terrain', () => {
   eq(s[1].layer, 'grass');
   ok(s[2].outside);
   // холм и дорога через него: врезка меняет рельеф
-  for (let iz = 0; iz < w.terrain.resZ; iz++) for (let ix = 0; ix < w.terrain.resX; ix++) w.terrain.heights[iz * w.terrain.resX + ix] = 5 + 8 * Math.exp(-((ix - 50) ** 2) / 200);
+  shapeTerrain(w.terrain, (x, z, ix) => 5 + 8 * Math.exp(-((ix - 50) ** 2) / 200));
   run(w, 'draw_path', { points: [[5, 40], [95, 40]], kind: 'road', surface: 'asphalt' });
   run(w, 'place_objects', { objects: [{ preset: 'crate', x: 50, z: 40 }] });
   const y0 = w.objects[0].pos[1];

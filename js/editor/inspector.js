@@ -319,8 +319,7 @@ function carveSelected() {
   history.record();
   const r = carvePath(app.world.terrain, f.e);
   if (!r.changed) { history.discard(); toast(tr('Рельеф под путём уже ровный — менять нечего')); return; }
-  f.e.carved = true;
-  app.world.terrain.refreshAll();
+  f.e.carved = true; // сетку рельефа carvePath обновила сама
   rebuildDraped();
   renderInspector();
   markDirty();

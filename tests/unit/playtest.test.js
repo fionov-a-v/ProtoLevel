@@ -1,13 +1,14 @@
 // Прогулка по уровню: физика капсулы, столкновения, щуп уступов, время маршрута.
 import { test, eq, near, ok } from './harness.js';
 import { Terrain } from '../../js/terrain.js';
+import { shapeTerrain } from './fixtures.js';
 import { PlayWorld, Walker, DEFAULT_CHARACTER, objectSolid, routeLength3D, formatTime } from '../../js/playtest.js';
 
 const BASE = 5;
 function flat(size = 64) { return new Terrain({ sizeX: size, sizeZ: size, cell: 1, maxHeight: 60, baseHeight: BASE }); }
 function slopeNorth(grade, size = 64) {
   const t = flat(size);
-  for (let iz = 0; iz < t.resZ; iz++) for (let ix = 0; ix < t.resX; ix++) t.heights[iz * t.resX + ix] = BASE + iz * grade;
+  shapeTerrain(t, (x, z, ix, iz) => BASE + iz * grade);
   return t;
 }
 const obj = (preset, x, z, size, rotY = 0) => ({ id: `${preset}_t`, preset, pos: [x, BASE, z], size, rotY });
@@ -116,7 +117,7 @@ test('playtest: щуп уступа — высота и «допрыгнешь �
 
 test('playtest: длина маршрута по земле и формат времени', () => {
   const t = flat();
-  for (let iz = 0; iz < t.resZ; iz++) for (let ix = 0; ix < t.resX; ix++) t.heights[iz * t.resX + ix] = BASE + ix * 0.5;
+  shapeTerrain(t, (x, z, ix) => BASE + ix * 0.5);
   near(routeLength3D(t, [[0, 10], [10, 10]]), Math.hypot(10, 5), 1e-6);
   near(routeLength3D(t, [[5, 0], [5, 30]]), 30, 1e-6);
   eq(formatTime(75), '1:15');
