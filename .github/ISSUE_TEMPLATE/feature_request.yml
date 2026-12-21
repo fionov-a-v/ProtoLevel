@@ -1,0 +1,40 @@
+name: Feature request
+description: Suggest an idea for the editor, the importers or the AI integration
+labels: [enhancement]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for the idea! You can write in English or Russian. / Можно писать по-русски.
+  - type: textarea
+    id: problem
+    attributes:
+      label: What are you trying to do?
+      description: The level or the task, and where ProtoLevel gets in the way.
+      placeholder: I sketch an open-world region and need to mark caves, but...
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: What would help?
+      description: How you imagine it working. A sketch or a screenshot from another tool is welcome.
+    validations:
+      required: true
+  - type: textarea
+    id: workaround
+    attributes:
+      label: How do you handle it now?
+      description: A workaround or another tool you use for this, if any.
+  - type: dropdown
+    id: engine
+    attributes:
+      label: Which engine do you take levels to?
+      multiple: true
+      options:
+        - Unity
+        - Godot
+        - Unreal
+        - Blender
+        - Other
+        - None yet

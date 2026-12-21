@@ -1,0 +1,125 @@
+# Changelog
+
+**English** · [Русский](CHANGELOG.ru.md)
+
+The editor is a web app without version numbers: the [demo](https://fionov-a-v.github.io/ProtoLevel/) always runs the
+latest `main`, so editor changes are listed by date. The Unity importer, the Godot importer and the MCP server have
+versions. Downloads are on [Releases](https://github.com/fionov-a-v/ProtoLevel/releases), tagged `unity-vX.Y.Z` and
+`godot-vX.Y.Z`.
+
+- [Editor](#editor)
+- [Unity importer](#unity-importer)
+- [Godot importer](#godot-importer)
+- [MCP server](#mcp-server)
+
+## Editor
+
+### 2026-12-22
+
+- The first visit to the demo opens the Riverside village sample instead of an empty map. The sample is shown once.
+- Roads: moving a carved road or changing its width carves it again along the new line and smooths the old cut or
+  fill. A road is carved at the terrain step, and finer areas such as a brook or detailed patches keep their own step.
+  A brush stroke that changes terrain under a carved road clears its "carved" mark.
+- Map extension: **Continue edge terrain** option. Without it, a new strip is flat ground at the map's base height
+  with a 32 m blend from the old edge.
+
+### 2026-12-21
+
+- Adaptive terrain grid: 64 m tiles, each a quadtree with 4, 2, 1 or 0.5 m steps. The grid gets finer where the
+  terrain changes and coarser again within 2 cm. The **Detail** brush and box pin a 1 or 0.5 m step.
+- Project format v2. Version 1 projects still open; `world.json` and `scatter.json` stay at version 1. The heightmap
+  step for export is chosen in the World panel (auto, 0.5, 1, 2 or 4 m).
+- Rivers: width at each point and tributaries that attach to another river. A carved river is carved again after its
+  points move. The bed is a quarter of the width deep, 1–3 m, and never below 0.1 m.
+- Map extension without a size limit: 128, 256 or 512 m steps, or any number of metres up to 10 000.
+- Undo stores only the changed tiles. The terrain mesh takes 49 bytes per point instead of 65.
+
+### 2026-12-19
+
+- The active spawn marker is hidden during a 3D playtest.
+
+### 2026-12-13
+
+- **Playtest:** walk the level as a player capsule in first or third person, with running, jumping, steps, slopes,
+  a ledge probe and a route timer.
+- **Contours:** a lasso terrain brush, contours stored as world entities, intermediate contours, isolines (H).
+- New interface: tool rail, settings for the current tool only, an Objects panel, File, Export and Show menus,
+  Scene and Groups tabs.
+- Copy, cut and paste, also between worlds. Extend paths and walls with the ＋ handles at their ends.
+- Custom paint layers with a name and colour; they go to `world.json`, the map, `.glb` and the importers.
+- Terrain heights dialog: height limit, raise or lower everything, scale the relief.
+- **AI** menu: connect the open world to the [MCP server](#mcp-server).
+
+### 2026-12-12
+
+- glTF 2.0 export (`.glb`) of the whole blockout, with ProtoLevel data in node `extras`.
+
+### 2026-12-11: first public version
+
+- Terrain brushes and painting, object presets, walls, zones, paths and roads carved into the terrain, scatter,
+  notes, groups, ruler, 2D mode without WebGL.
+- Exports for AI and engines: `brief.md`, `world.json`, `topdown.png`, RAW heightmap, ZIP archive.
+- Templates: Riverside village, Arena, Mountain pass.
+- English and Russian interface, offline mode (PWA), demo on GitHub Pages.
+- JSON Schema for `world.json` and `scatter.json`, unit tests and headless browser tests in CI.
+
+## Unity importer
+
+Package `com.protolevel.importer`, folder [unity/com.protolevel.importer](unity/com.protolevel.importer/README.md).
+
+### 0.4.1 (2026-12-21)
+
+- Builds in Unity 6.7: the reimport plan cache no longer uses `GetInstanceID()`.
+- Rivers with a width at each point and tributaries; the bed is 1–3 m deep, as in the editor.
+- Reimport rebuilds a river when only its widths, its mouth or the main river's line changed.
+
+### 0.4.0 (2026-12-13)
+
+- **Non-destructive reimport.** Entities are matched by ID. Positions, names, parents, your own child objects and
+  components made in Unity are kept.
+- Three modes: Update existing world, Replace, Import as a new copy. **Preview changes** before applying.
+- Per-object protection: Update, Keep transform or Don't touch. A conflict resolved in favour of Unity is reported
+  once. Undo and Redo pick the matching baseline.
+- Terrain is updated only where the sketch changed, so manual sculpting elsewhere survives.
+- Worlds imported by 0.3.0 are migrated on the first update.
+- Custom paint layers; road surfaces moved to layer indices 1000 and up.
+
+### 0.3.0 (2026-12-12)
+
+- Import window, report, progress, catalog dialogs and error messages in English. Russian README.
+
+### 0.2.0 (2026-12-11)
+
+- First version: Unity Terrain with tiles and layers, objects or prefabs from a catalog, walls, trigger zones, paths,
+  notes, groups.
+
+## Godot importer
+
+Addon `addons/protolevel`, folder [godot/addons/protolevel](godot/addons/protolevel/README.md). Godot 4.3+.
+
+### 0.1.0 (2026-12-22)
+
+First release; in development since 2026-12-12.
+
+- Import a `.zip` export, an unpacked folder or a single `world.json` into `res://protolevel/<world>/`.
+- Terrain mesh with `HeightMapShape3D` collision, objects as placeholders or your own scenes (Scene Map),
+  `MultiMesh` scatter, walls with collision, `Area3D` zones, `Path3D` paths.
+- Road and river strips, including rivers with a width at each point and tributaries. Custom paint layers.
+- Designer notes, and ProtoLevel data in each node's `protolevel` metadata.
+- **Reimport Current World.** It overwrites the generated scene, so instance that scene in your level instead of
+  editing it.
+
+## MCP server
+
+[mcp/server.mjs](mcp/server.mjs), Node 22, no dependencies. Runs from the repository; not published separately.
+
+### 0.1.0 (2026-12-13)
+
+- MCP over stdio for Claude Desktop, Claude Code and other clients. Edits appear in the open editor tab at once,
+  and each one is a single Ctrl+Z step.
+- 24 tools shared with the editor: read the world, place objects, walls, zones, carved paths, notes, groups, edit,
+  move and delete, contours, painting, scatter.
+- `--project` mode edits a project file without the editor.
+- Only 127.0.0.1, with Host and Origin checks.
+- Since 2026-12-21 (same version): AI edits carve rivers and roads again after they move
+  (`result.recarvedRivers`, `result.recarvedRoads`).

@@ -323,6 +323,11 @@ manifest.webmanifest, sw.js, icons/  install as an app and offline use (PWA)
 
 The source code comments are in Russian.
 
+## Changes
+
+What changed and when: [CHANGELOG.md](CHANGELOG.md). Importer downloads are on
+[Releases](https://github.com/fionov-a-v/ProtoLevel/releases).
+
 ## License
 
 MIT, see [LICENSE](LICENSE). Three.js in `vendor/three` is distributed under its own MIT license.

@@ -1,0 +1,5 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Try the demo
+    url: https://fionov-a-v.github.io/ProtoLevel/
+    about: The editor runs in the browser. Check whether the problem is still there in the latest version.

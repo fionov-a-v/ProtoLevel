@@ -1,0 +1,58 @@
+name: Bug report
+description: Something in the editor, an importer or an export does not work as expected
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting! You can write in English or Russian. / Можно писать по-русски.
+  - type: dropdown
+    id: area
+    attributes:
+      label: Where is the problem?
+      options:
+        - Editor in the browser
+        - Unity importer
+        - Godot importer
+        - glTF / GLB export
+        - Other exports (world.json, brief.md, ZIP, RAW)
+        - MCP server / AI agents
+        - Something else
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: What went wrong, and what you expected instead.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Open the Riverside village template
+        2. Select the river and drag a point
+        3. ...
+    validations:
+      required: true
+  - type: input
+    id: versions
+    attributes:
+      label: Versions
+      description: Browser and OS. For an importer, also the Unity or Godot version, the render pipeline and the importer version.
+      placeholder: Chrome, Windows 11; Unity 6.3, URP, importer 0.4.1
+  - type: textarea
+    id: files
+    attributes:
+      label: Files and screenshots
+      description: |
+        Attach what you can: the project file (`<name>.protolevel.json`), the export (`<name>_export.zip`) or `world.json`, and screenshots.
+        If GitHub refuses a file, zip it.
+  - type: textarea
+    id: logs
+    attributes:
+      label: Error text
+      description: From the editor's error window, the browser console (F12), the Unity Console or the Godot Output panel.
+      render: shell

@@ -280,6 +280,11 @@ manifest.webmanifest, sw.js, icons/  установка как приложен�
 .github/workflows/  CI (демо на GitHub Pages публикуется прямо с ветки main)
 ```
 
+## Изменения
+
+Что и когда изменилось — в [CHANGELOG.ru.md](CHANGELOG.ru.md). Импортёры для скачивания — в
+[релизах](https://github.com/fionov-a-v/ProtoLevel/releases).
+
 ## Лицензия
 
 MIT — см. [LICENSE](LICENSE). Three.js в `vendor/three` распространяется под своей лицензией MIT.
