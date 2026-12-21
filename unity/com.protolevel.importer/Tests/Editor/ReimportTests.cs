@@ -237,6 +237,30 @@ namespace ProtoLevel.Tests
             CollectionAssert.AreEqual(points, original.vertices);
         }
 
+        // Ширина реки по точкам: реимпорт, где сменилась только она, перестраивает полосу притока как чистый импорт
+        [Test]
+        public void RiverWidthsRebuildMesh()
+        {
+            string dir = CopyFixture("base"), json = Path.Combine(dir, "world.json"), text = File.ReadAllText(json);
+            void Write(string w) => File.WriteAllText(json, text.Replace("\"paths\": [",
+                "\"paths\": [{\"id\":\"r1\",\"kind\":\"river\",\"width\":6,\"widths\":[4,6],\"points\":[[30,2],[30,60]]}," +
+                "{\"id\":\"r2\",\"kind\":\"river\",\"width\":" + w + ",\"widths\":[2," + w + "],\"joins\":\"r1\",\"points\":[[60,30],[30,30]]},"));
+            Vector3[] Strip(ProtoLevelWorld w) => w.Find("r2").GetComponent<MeshFilter>().sharedMesh.vertices;
+            var opt = new ImportOptions { outputFolder = folder + "/Rivers" };
+            Write("3");
+            var rivers = ProtoLevelImporter.ImportCopy(dir, opt, out _).GetComponent<ProtoLevelWorld>();
+            var before = Strip(rivers);
+            Write("4");
+            ProtoLevelImporter.Update(dir, rivers, opt, out _);
+            var after = Strip(rivers);
+            var fresh = Strip(ProtoLevelImporter.ImportCopy(dir, new ImportOptions { outputFolder = folder + "/Fresh" }, out _)
+                .GetComponent<ProtoLevelWorld>());
+            CollectionAssert.AreEqual(new float[] { 2, 4 }, rivers.Find("r2").GetComponent<ProtoLevelPath>().widths);
+            Assert.IsFalse(before.SequenceEqual(after), "полоса притока перестроена");
+            Assert.AreEqual(fresh.Length, after.Length);
+            Assert.Less(after.Zip(fresh, Vector3.Distance).Max(), 1e-3f, "как чистый импорт");
+        }
+
         [Test]
         public void DataOnlyLeavesVisualAlone()
         {
@@ -263,7 +287,7 @@ namespace ProtoLevel.Tests
             foreach (var g in world.GetComponentsInChildren<ProtoLevelGenerated>()) Object.DestroyImmediate(g);
             options.migrationSketchWins = true;
             UpdateWorld();
-            Assert.AreEqual("0.4.0", world.importerVersion);
+            Assert.AreEqual("0.4.1", world.importerVersion);
             Assert.AreEqual(10, world.GetComponentInChildren<Terrain>().terrainData.treeInstanceCount);
             Assert.AreSame(world, world.Find("a").owner);
             Assert.AreEqual(5, world.Find("b").transform.position.x);

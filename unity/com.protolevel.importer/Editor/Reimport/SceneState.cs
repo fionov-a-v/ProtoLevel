@@ -13,7 +13,7 @@ namespace ProtoLevel.Importer
 {
     public partial class ProtoLevelImporter
     {
-        internal const string Version = "0.4.0";
+        internal const string Version = "0.4.1";
         ProtoLevelWorld world;
         bool updating, migrating;
         ReimportPlan plan;
@@ -116,10 +116,13 @@ namespace ProtoLevel.Importer
                 pos = new Vector3(c.x, Ground(c.x, c.y), c.y);
                 var samples = pts.Select(p => Ground(p.x, p.y)).ToList();
                 bool closed = d.Bool("closed");
+                // края полосы пути — по ширине в этом месте (у реки она меняется от точки к точке)
+                var ws = type == "Path" ? RiverWidths(d, kind, pts.Count) : null;
                 if (type != "Zone")
                 {
                     float ext = type == "Wall" ? d.Num("thickness", 0.5f) / 2 : 0;
                     var line = new List<Vector2>();
+                    var lw = new List<float>();
                     for (int j = 0; j < pts.Count - (closed ? 0 : 1); j++)
                     {
                         Vector2 a = pts[j], b = pts[(j + 1) % pts.Count], dir = (b - a).normalized;
@@ -129,24 +132,35 @@ namespace ProtoLevel.Importer
                         {
                             var p = a - dir * ext + dir * (length * k / n);
                             if (type == "Wall") samples.Add(Ground(p.x, p.y));
-                            else if (k < n) line.Add(Vector2.Lerp(a, b, (float)k / n));
+                            else if (k < n) { line.Add(Vector2.Lerp(a, b, (float)k / n)); lw.Add(WidthOn(ws, d.Num("width"), j, (float)k / n)); }
                         }
                     }
                     if (type == "Path")
                     {
                         line.Add(closed ? pts[0] : pts.Last());
+                        lw.Add(ws != null ? ws[closed ? 0 : pts.Count - 1] : d.Num("width"));
                         for (int j = 0; j < line.Count; j++)
                         {
                             var a = line[j == 0 ? (closed ? line.Count - 2 : 0) : j - 1];
                             var b = line[j == line.Count - 1 ? (closed ? 1 : j) : j + 1];
                             var dir = (b - a).normalized;
-                            var delta = new Vector2(-dir.y, dir.x) * d.Num("width") / 2;
+                            var delta = new Vector2(-dir.y, dir.x) * lw[j] / 2;
                             foreach (var p in new[] { line[j], line[j] + delta, line[j] - delta }) samples.Add(Ground(p.x, p.y));
                         }
                     }
                 }
                 s.shape = Fingerprint(kind, d.Get("points"), d.Get("polygon"), closed, d.Get("height"), d.Get("thickness"),
                     d.Get("surface"), d.Get("width"), d.Bool("carved"), samples, pos);
+                // у реки с шириной по точкам или притока — и они: полоса притока обрезается у берега главной реки,
+                // её линия — тоже форма (у прочих путей, стен и зон отпечаток прежний)
+                string joins = type == "Path" && kind == "river" ? d.Str("joins") : "";
+                if (type == "Path" && kind == "river" && (ws != null || joins != ""))
+                {
+                    var main = joins == "" || joins == id ? null : pkg.json.Arr("paths").OfType<Row>()
+                        .FirstOrDefault(r => r.Str("id") == joins && r.Str("kind") == "river");
+                    s.shape = Fingerprint(s.shape, d.Get("widths"), joins,
+                        main?.Get("points"), main?.Get("widths"), main?.Get("width"), main?.Bool("closed"));
+                }
                 visual = Key(s.shape, type == "Zone" && opt.zoneTriggers, type == "Path" && opt.roadMeshes, type == "Path" && opt.riverMeshes);
             }
             s.visual = Fingerprint(type, visual, opt.markStatic);

@@ -20,7 +20,8 @@ namespace ProtoLevel.Importer
             public ReimportPlan plan;
         }
 
-        static readonly Dictionary<int, CachedPlan> plans = new Dictionary<int, CachedPlan>();
+        // ключ — сам мир (не GetInstanceID: в Unity 6.7 он устарел с ошибкой компиляции, а GetEntityId нет в 2021.3)
+        static readonly Dictionary<ProtoLevelWorld, CachedPlan> plans = new Dictionary<ProtoLevelWorld, CachedPlan>();
         static int version;
 
         [InitializeOnLoadMethod]
@@ -63,7 +64,7 @@ namespace ProtoLevel.Importer
             if (!e || !e.owner || Application.isPlaying) return;
             var w = e.owner;
             status = "Imported " + w.importedAt;
-            int key = w.GetInstanceID();
+            var key = w;
             var stamp = Stamp(w.sourceFile);
             if (!plans.TryGetValue(key, out var cached) || cached.version != version || cached.stamp != stamp)
             {
