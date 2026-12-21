@@ -791,11 +791,11 @@ namespace ProtoLevel.Importer
                 bool ribbon = width > 0 && ((kind == "road" && opt.roadMeshes) || (kind == "river" && opt.riverMeshes));
                 if (ribbon)
                 {
-                    // врезанная река: вода — ровная гладь в русле на 0,2 м ниже бровки (при любой ширине);
-                    // иначе — полоса чуть над землёй
+                    // врезанная река: вода — ровная гладь в русле на 0,2 м ниже бровки (при любой ширине; глубина
+                    // русла — четверть ширины, от 1 до 3 м); иначе — полоса чуть над землёй
                     bool carvedRiver = kind == "river" && d.Bool("carved");
                     float flat = kind == "river" ? 0.15f : 0.05f;
-                    Func<float, float> lift = carvedRiver ? (Func<float, float>)(w => Mathf.Max(1, w * 0.25f) - 0.2f) : (w => flat);
+                    Func<float, float> lift = carvedRiver ? (Func<float, float>)(w => Mathf.Min(3f, Mathf.Max(1, w * 0.25f)) - 0.2f) : (w => flat);
                     River mouth = null;
                     if (joins != "" && joins != d.Str("id")) rivers.TryGetValue(joins, out mouth);
                     var mesh = RibbonMesh(pts, ws, width, closed, lift, origin, $"path_{d.Str("id")}", carvedRiver, mouth);

@@ -234,6 +234,23 @@ test('реки: ИИ сдвигает врезанную реку с прито�
   eq(runOp(w, 'carve_path', { id: 'river_01' }).result.carvedCells, 0, 'всё на месте');
 });
 
+test('реки: в низине дно не упирается в дно карты — вода выше, берега до неё', () => {
+  const t = new Terrain({ sizeX: 200, sizeZ: 200, cell: 1, maxHeight: 40, baseHeight: 5 });
+  shapeTerrain(t, (x, z) => 0.8 + z * 0.01 + Math.abs(x - 100) * 0.02); // вода по земле была бы 1–3 м
+  const r = river({ id: 'r', points: [[100.4, 195.2], [99.6, 100.3], [100.2, 5.1]], widths: [4, 12, 8] });
+  carvePath(t, r);
+  const b = sampleBand(r.points, widthsOf(r), false, 1);
+  b.pts.forEach(([x, z], i) => {
+    const bed = t.heightAt(x, z), off = b.w[i] / 2 + 0.5;
+    ok(bed > 0.09, `дно выше дна карты у z = ${z.toFixed(0)}`);
+    ok(bed + waterLift(b.w[i]) < Math.min(t.heightAt(x - off, z), t.heightAt(x + off, z)), `вода в берегах у z = ${z.toFixed(0)}`);
+  });
+  near(riverLevelAt(t, r, 99.6, 100.3), riverDepth(12) + 0.1, 0.03, 'у плёса воды ровно на глубину русла');
+  const lv = b.pts.map(([x, z]) => riverLevelAt(t, r, x, z));
+  for (let i = 1; i < lv.length; i++) ok(lv[i] <= lv[i - 1] + 0.01, `вода не идёт в гору у ${i}`);
+  eq(carvePath(t, r).changed, 0, 'повторная врезка — без изменений');
+});
+
 test('реки: узкий ручей врезается на сетке 0,5 м', () => {
   const t = valley();
   const c = river({ id: 'c', points: [[20, 180], [40, 120], [60, 60]], width: 1.5 });
@@ -261,6 +278,8 @@ test('реки: полоса воды — по ширине реки, у при�
   // гладь врезанной реки — на 0,2 м ниже бровки при любой ширине
   near(waterLift(20), riverDepth(20) - 0.2, 1e-9);
   near(waterLift(2), 0.8, 1e-9);
+  // глубина — четверть ширины, от 1 до 3 м
+  eq([2, 8, 12, 14, 40].map(riverDepth), [1, 2, 3, 3, 3]);
 });
 
 test('реки: ИИ-операции — widths, joins, перенос устья и проверки', () => {
@@ -318,6 +337,7 @@ test('реки: повторная врезка реки шаблона не м�
   const T = w.terrain, rv = w.paths.find((p) => p.id === 'river_01');
   const leaves = T.leafStats().leaves.join();
   const L = riverLevelAt(T, rv, 80, 60, w);
+  ok(T.heightAt(82, 180) > 0.09, 'дно плёса не упирается в 0 м');
   const before = grid(T).heights.slice();
   carvePath(T, rv, w);
   eq(T.leafStats().leaves.join(), leaves, 'мелкая сетка ручья у устья не расползлась вдоль реки');

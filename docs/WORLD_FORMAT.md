@@ -193,11 +193,12 @@ The full list is in `scatter.json`:
 
 A `road` or `river` path may have `carved: true`. It means the terrain under it has already been leveled with the
 **Carve into terrain** button, and `terrain_height.raw` includes that. Under a road there is a flat roadbed with a
-limited grade; under a river, a riverbed `max(1, width / 4)` m deep, where `width` is the river's width at that spot.
-Moving the path afterwards clears the flag.
+limited grade; under a river, a riverbed `min(3, max(1, width / 4))` m deep, where `width` is the river's width at that
+spot. The riverbed never goes below 0.1 m: where the water is too low for the full depth, it stands higher and the banks
+are raised to it. Moving a road afterwards clears the flag; the editor re-digs a carved river under its new line instead.
 
-The water surface of a carved river sits 0.2 m below the top of the bank: `max(1, w / 4) − 0.2` m above the riverbed,
-where `w` is the width at that spot. So the water level is the same at any width and never rises downstream. The water
+The water surface of a carved river sits 0.2 m below the top of the bank: `min(3, max(1, w / 4)) − 0.2` m above the
+riverbed, where `w` is the width at that spot. So the water level is the same at any width and never rises downstream. The water
 strip of a river that is not carved lies 0.15 m above the ground.
 
 ### River width and tributaries

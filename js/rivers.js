@@ -9,8 +9,10 @@
 
 /** Самая узкая река (ручей), м. */
 export const MIN_RIVER_WIDTH = 0.5;
-/** Глубина русла врезанной реки шириной width. */
-export const riverDepth = (width) => Math.max(1, width * 0.25);
+/** Наибольшая глубина русла, м: широкая река — не глубже. */
+export const MAX_RIVER_DEPTH = 3;
+/** Глубина русла врезанной реки шириной width: четверть ширины, от 1 до MAX_RIVER_DEPTH м. */
+export const riverDepth = (width) => Math.min(MAX_RIVER_DEPTH, Math.max(1, width * 0.25));
 /** Гладь воды в русле — ниже бровки берега на столько, м. */
 export const WATER_FREEBOARD = 0.2;
 /** Высота глади над дном врезанного русла. */

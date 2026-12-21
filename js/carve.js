@@ -70,6 +70,11 @@ const smoothstep = (t) => (t <= 0 ? 0 : t >= 1 ? 1 : t * t * (3 - 2 * t));
 const shoulderOf = (width) => Math.max(3, width * 0.75);
 /** Наибольший уклон воды у устья притока, который выходит к главной реке сверху. */
 const MOUTH_GRADE = 0.25;
+/**
+ * Дно русла не ниже этого (м): под ним дно карты. Где воде не хватает высоты на глубину русла, она стоит выше —
+ * иначе дно упёрлось бы в 0 м, а гладь (её высота — дно на оси плюс waterLift) встала бы над берегами.
+ */
+const MIN_BED = 0.1;
 
 /** Уровень воды, который даёт точка русла: дно — «корыто» глубиной riverDepth(w), глубже к середине. */
 const levelOverBed = (h, d, w) => h + riverDepth(w) * (1 - (d / (w / 2)) ** 2);
@@ -348,7 +353,7 @@ function carveOne(terrain, p, world, bed) {
   const inTrib = (k) => inTribXZ(x0 + (k % resX) * cell, z0 + Math.floor(k / resX) * cell);
 
   // продольный профиль: у дороги — полотно, у реки — уровень воды
-  let prof, fill = null;
+  let prof, fill = null, lift = null; // lift — насколько воду подняло дно (см. MIN_BED)
   if (isRiver) {
     // у главной реки (в русле и на её откосах) уровень притока — уровень её воды: рельеф там уже её
     const zoneStart = (P) => {
@@ -395,6 +400,11 @@ function carveOne(terrain, p, world, bed) {
       const from = s[Math.min(zoneFrom, s.length - 1)];
       for (let i = 0; i < prof.length; i++) prof[i] = Math.min(prof[i], mouth.level + Math.max(0, from - s[i]) * MOUTH_GRADE);
     }
+    // дно не ниже MIN_BED; вода, поднятая ради этого, поднимает и уровень выше по течению (он не растёт по течению)
+    const base = prof.slice();
+    for (let i = 0; i < prof.length; i++) prof[i] = Math.max(prof[i], riverDepth(bw[i]) + MIN_BED);
+    for (let i = prof.length - 2; i >= 0; i--) prof[i] = Math.max(prof[i], prof[i + 1]);
+    if (prof.some((v, i) => v > base[i] + 1e-3)) lift = prof.map((v, i) => v - base[i]);
     if (old?.same) fill = prof; // та же линия: засыпать до нынешнего уровня воды
   } else {
     prof = limitGrade(smooth(h, s, 6), s, gradeLimit(p));
@@ -416,11 +426,12 @@ function carveOne(terrain, p, world, bed) {
     } else if (o && o[1] <= ho) {
       target = along(fill, o[2]); // прежнее русло за новым берегом — засыпать до бровки
       wt = 1;
-    } else if (n && (!o || n[1] - hn < o[1] - ho - 1e-6)) {
+    } else if (n && (!o || n[1] - hn < o[1] - ho - 1e-6 || (lift && along(lift, n[2]) > 1e-3))) {
       // откосы — там, где берег новый (у вырытой реки прежние откосы уже есть: каждое смешивание с рельефом
-      // делало бы берег положе)
+      // делало бы берег положе), и там, где воду подняло дно: берег поднимается до неё
       target = along(prof, n[2]);
       wt = 1 - smoothstep((n[1] - hn) / shoulderOf(2 * hn));
+      if (o && !(n[1] - hn < o[1] - ho - 1e-6) && target < heights[k]) continue;
     } else continue;
     let nh = heights[k] + (target - heights[k]) * wt;
     if (nh > heights[k] && (inMain(k) || inTrib(k))) nh = heights[k];

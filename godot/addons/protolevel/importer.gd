@@ -715,7 +715,8 @@ func _ribbon(pts: Array, ws: Array, width: float, closed: bool, flat_lift: float
 		var nrm := Vector2(-dir.y, dir.x)
 		var c: Vector2 = line[i]
 		var half: float = float(lw[i]) / 2.0
-		var lift: float = (maxf(1.0, float(lw[i]) * 0.25) - 0.2) if level_across else flat_lift
+		# глубина русла — четверть ширины, от 1 до 3 м; гладь на 0,2 м ниже бровки
+		var lift: float = (minf(3.0, maxf(1.0, float(lw[i]) * 0.25)) - 0.2) if level_across else flat_lift
 		var lp := c + nrm * half
 		var rp := c - nrm * half
 		var yc := hf.height_at(c.x, c.y) + lift
