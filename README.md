@@ -183,14 +183,16 @@ Non-destructive reimport updates entities by ID and preserves Unity edits in unc
 
 The importer package is [unity/com.protolevel.importer](unity/com.protolevel.importer/README.md) (Unity 2021.3+,
 Built-in/URP/HDRP). To add it: Window → Package Manager → “+” → **Add package from git URL…** →
-`https://github.com/fionov-a-v/ProtoLevel.git?path=/unity/com.protolevel.importer`
-(or Add package from disk → `unity/com.protolevel.importer/package.json` from a clone of the repository).
+`https://github.com/fionov-a-v/ProtoLevel.git?path=/unity/com.protolevel.importer#unity-v0.4.1`
+(the tag pins a release). You can also install the `.tgz` from the [release](https://github.com/fionov-a-v/ProtoLevel/releases/tag/unity-v0.4.1), or use
+Add package from disk → `unity/com.protolevel.importer/package.json` from a clone of the repository.
 To import: Tools → ProtoLevel → Import World… → pick `<name>_export.zip` → **Import into the open scene**.
 
 ## Importing into Godot 4
 
-The addon is [godot/addons/protolevel](godot/addons/protolevel/README.md) (Godot 4.3+). Copy the folder into your
-project's `addons/` and turn on **ProtoLevel Importer** in Project Settings → Plugins. To import: Project → Tools →
+The addon is [godot/addons/protolevel](godot/addons/protolevel/README.md) (Godot 4.3+). Download
+`protolevel-godot-0.1.0.zip` from the [release](https://github.com/fionov-a-v/ProtoLevel/releases/tag/godot-v0.1.0) and unpack it into your project's root (or copy
+the folder from a clone into your project's `addons/`), then turn on **ProtoLevel Importer** in Project Settings → Plugins. To import: Project → Tools →
 **ProtoLevel: Import World…** → pick `<name>_export.zip`. The scene is saved to `res://protolevel/<world>/` and opened:
 terrain with `HeightMapShape3D` collision, objects (placeholders or your scenes via a Scene Map), `MultiMesh` scatter,
 walls with collision, `Area3D` zones, `Path3D` paths, road and river strips, and notes. ProtoLevel data is in each

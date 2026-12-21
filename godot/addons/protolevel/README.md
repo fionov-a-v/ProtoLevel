@@ -12,8 +12,10 @@ saved scene loads back.
 
 ## Install
 
-1. Copy the `addons/protolevel` folder into your project's `addons/` folder (from a clone of the repository:
-   `godot/addons/protolevel`).
+1. Download `protolevel-godot-0.1.0.zip` from the [release](https://github.com/fionov-a-v/ProtoLevel/releases/tag/godot-v0.1.0) and unpack it into the root of
+   your project, so that you get `addons/protolevel`. From a clone of the repository, copy `godot/addons/protolevel`
+   into your project's `addons/` folder instead. To update, replace the whole `addons/protolevel` folder with the one
+   from the new release. All versions: [Releases](https://github.com/fionov-a-v/ProtoLevel/releases).
 2. Turn on **ProtoLevel Importer** in Project → Project Settings → Plugins.
 
 ## Import

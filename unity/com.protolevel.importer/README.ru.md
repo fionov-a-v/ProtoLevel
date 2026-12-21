@@ -8,7 +8,14 @@
 ## Установка
 
 Window → Package Manager → «+» → **Add package from git URL…** →
-`https://github.com/fionov-a-v/ProtoLevel.git?path=/unity/com.protolevel.importer`
+`https://github.com/fionov-a-v/ProtoLevel.git?path=/unity/com.protolevel.importer#unity-v0.4.1`
+
+Метка `#unity-v0.4.1` закрепляет релиз; без неё ставится последний код из `main`. Чтобы обновиться, поменяйте метку в
+`Packages/manifest.json`. Все версии и что в них изменилось — в [релизах](https://github.com/fionov-a-v/ProtoLevel/releases).
+
+Из файла: скачайте `com.protolevel.importer-0.4.1.tgz` из [релиза](https://github.com/fionov-a-v/ProtoLevel/releases/tag/unity-v0.4.1), положите его внутрь
+проекта (например, в `Packages/`) и выберите «+» → **Add package from tarball…**. Unity запоминает путь к файлу, так что
+не перемещайте его.
 
 Или из клона репозитория: «+» → **Add package from disk…** → выберите `package.json` из этой папки.
 

@@ -8,7 +8,14 @@ Works in Unity 2021.3 and later with the Built-in pipeline, URP and HDRP.
 ## Installation
 
 Window → Package Manager → "+" → **Add package from git URL…** →
-`https://github.com/fionov-a-v/ProtoLevel.git?path=/unity/com.protolevel.importer`
+`https://github.com/fionov-a-v/ProtoLevel.git?path=/unity/com.protolevel.importer#unity-v0.4.1`
+
+The `#unity-v0.4.1` tag pins a release; without it you get the latest code from `main`. To update, change the tag in
+`Packages/manifest.json`. All versions and what changed in each: [Releases](https://github.com/fionov-a-v/ProtoLevel/releases).
+
+From a file: download `com.protolevel.importer-0.4.1.tgz` from the [release](https://github.com/fionov-a-v/ProtoLevel/releases/tag/unity-v0.4.1), put it inside
+your project (for example in `Packages/`), then "+" → **Add package from tarball…**. Unity keeps the path to the file,
+so leave it there.
 
 Or from a clone of the repository: "+" → **Add package from disk…** → pick `package.json` in this folder.
 

@@ -12,8 +12,10 @@
 
 ## Установка
 
-1. Скопируйте папку `addons/protolevel` в папку `addons/` своего проекта (в клоне репозитория она лежит в
-   `godot/addons/protolevel`).
+1. Скачайте `protolevel-godot-0.1.0.zip` из [релиза](https://github.com/fionov-a-v/ProtoLevel/releases/tag/godot-v0.1.0) и распакуйте в корень своего проекта:
+   получится `addons/protolevel`. Из клона репозитория вместо этого скопируйте `godot/addons/protolevel` в папку
+   `addons/` проекта. Чтобы обновиться, замените папку `addons/protolevel` целиком на папку из нового релиза. Все
+   версии — в [релизах](https://github.com/fionov-a-v/ProtoLevel/releases).
 2. Включите **ProtoLevel Importer** в Project → Project Settings → Plugins.
 
 ## Импорт

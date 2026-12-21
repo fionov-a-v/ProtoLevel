@@ -143,14 +143,16 @@ python3 serve.py
 
 Пакет импортёра — [unity/com.protolevel.importer](unity/com.protolevel.importer/README.ru.md) (Unity 2021.3+, Built-in/URP/HDRP).
 Подключение: Window → Package Manager → «+» → **Add package from git URL…** →
-`https://github.com/fionov-a-v/ProtoLevel.git?path=/unity/com.protolevel.importer`
-(или Add package from disk → `unity/com.protolevel.importer/package.json` из клона репозитория).
+`https://github.com/fionov-a-v/ProtoLevel.git?path=/unity/com.protolevel.importer#unity-v0.4.1`
+(метка закрепляет релиз). Можно поставить и `.tgz` из [релиза](https://github.com/fionov-a-v/ProtoLevel/releases/tag/unity-v0.4.1) или выбрать
+Add package from disk → `unity/com.protolevel.importer/package.json` из клона репозитория.
 Импорт: Tools → ProtoLevel → Import World… → выбрать `<имя>_export.zip` → **Import into the open scene**.
 
 ## Импорт в Godot 4
 
-Аддон — [godot/addons/protolevel](godot/addons/protolevel/README.ru.md) (Godot 4.3+). Скопируйте папку в `addons/`
-своего проекта и включите **ProtoLevel Importer** в Project Settings → Plugins. Импорт: Project → Tools →
+Аддон — [godot/addons/protolevel](godot/addons/protolevel/README.ru.md) (Godot 4.3+). Скачайте
+`protolevel-godot-0.1.0.zip` из [релиза](https://github.com/fionov-a-v/ProtoLevel/releases/tag/godot-v0.1.0) и распакуйте в корень проекта (или скопируйте папку
+из клона в `addons/` проекта), затем включите **ProtoLevel Importer** в Project Settings → Plugins. Импорт: Project → Tools →
 **ProtoLevel: Import World…** → выбрать `<имя>_export.zip`. Сцена сохраняется в `res://protolevel/<мир>/` и
 открывается: рельеф с коллизией `HeightMapShape3D`, объекты (заглушки или ваши сцены через Scene Map), разброс
 `MultiMesh`, стены с коллизией, зоны `Area3D`, пути `Path3D`, полосы дорог и рек, заметки. Данные ProtoLevel — в
