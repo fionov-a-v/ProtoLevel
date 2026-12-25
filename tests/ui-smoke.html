@@ -62,7 +62,14 @@
       <div class="menu">
         <button class="menu-btn" aria-haspopup="menu" aria-expanded="false" title="Что показывать на карте">Показать ▾</button>
         <div class="menu-pop" role="menu" hidden>
-          <label class="chk"><input type="checkbox" id="opt-labels" checked> Подписи</label>
+          <label class="menu-field" title="Авто — только имена и только те, что помещаются; полное «id · имя» — при наведении и у выбранного">Подписи
+            <select id="opt-labels">
+              <option value="auto">Авто</option>
+              <option value="all">Все</option>
+              <option value="selected">Только выбранное</option>
+              <option value="none">Нет</option>
+            </select>
+          </label>
           <label class="chk"><input type="checkbox" id="opt-grid" checked> Сетка</label>
           <label class="chk"><input type="checkbox" id="opt-minimap" checked> Миникарта</label>
           <label class="chk" title="Изолинии рельефа и горизонтали-контуры (H)"><input type="checkbox" id="opt-contours"> Горизонтали</label>

@@ -8,7 +8,7 @@ import { DRAW_DEFS, cancelPlacement, openPanel, renderDrawPanel, renderScatterCo
 import { applySnapSettings } from './input.js';
 import { extendMap, history, markDirty, rebuildAll } from './world.js';
 import { focusSelected } from './operations.js';
-import { labelRenderer, scatterView } from './scene.js';
+import { scatterView } from './scene.js';
 import { minimap } from './view2d-mode.js';
 import { select } from './selection.js';
 import { setTopView } from './view.js';
@@ -20,6 +20,7 @@ import { loadCatalog, registerCatalog, renderPrefabPanel } from './prefabs.js';
 import { renderSceneList } from './scene-list.js';
 import { initMenus, initTabs } from './menus.js';
 import { initContoursUi } from './contours-mode.js';
+import { initLabelsUi } from './labels.js';
 
 // ======================= Левая панель =======================
 export function buildLeftPanel() {
@@ -116,7 +117,7 @@ export function buildLeftPanel() {
   $('#scatter-avoid').addEventListener('change', (e) => { state.scatterAvoid = e.target.checked; });
   $('#scatter-slope').addEventListener('change', (e) => { state.scatterSlope = e.target.checked; });
   for (const b of document.querySelectorAll('[data-extend]')) b.addEventListener('click', () => extendMap(b.dataset.extend, panelStep()));
-  $('#opt-labels').addEventListener('change', (e) => labelRenderer.domElement.classList.toggle('hide-labels', !e.target.checked));
+  initLabelsUi();
   $('#world-name').addEventListener('change', (e) => { app.world.name = e.target.value.trim() || tr('Мир'); markDirty(); });
 
   document.querySelectorAll('[data-cmd]').forEach((b) => b.addEventListener('click', () => {

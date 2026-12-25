@@ -19,7 +19,7 @@ function toggleMenu(m) {
   m.classList.toggle('open', open);
   m.querySelector('.menu-pop').hidden = !open;
   m.querySelector('.menu-btn').setAttribute('aria-expanded', String(open));
-  if (open) m.querySelector('.menu-pop button, .menu-pop input')?.focus({ preventScroll: true });
+  if (open) m.querySelector('.menu-pop :is(button, input, select)')?.focus({ preventScroll: true });
 }
 
 export function initMenus() {

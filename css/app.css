@@ -56,6 +56,7 @@ html, body { margin: 0; height: 100%; background: var(--bg); overflow: hidden; }
 .menu-pop button small { color: var(--muted); font-size: 11px; margin-top: 1px; }
 .menu-pop .chk { padding: 5px 9px; border-radius: 4px; }
 .menu-pop .chk:hover { background: #3a414d; }
+.menu-field { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 5px 9px; }
 
 /* Связь с ИИ (MCP) */
 #mcp-btn { display: inline-flex; align-items: center; gap: 6px; }
@@ -226,7 +227,6 @@ section h3 { margin: 0 0 8px; font-size: 11px; text-transform: uppercase; letter
 .obj-label { font: 11px ui-monospace, monospace; color: #fff; background: rgba(15,17,21,.72); padding: 1px 5px;
   border-radius: 3px; white-space: nowrap; transform: translateY(-6px); }
 .obj-label.selected { background: #8a6d00; }
-.label-layer.hidden { display: none; }
 
 dialog { background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: 8px; padding: 18px 20px; min-width: 340px; }
 dialog::backdrop { background: rgba(0,0,0,.5); }
@@ -244,8 +244,14 @@ table.keys td:first-child { white-space: nowrap; }
 /* ---- этап 2 ---- */
 #draw-panel .presets { margin-bottom: 4px; }
 .preset-btn.active { background: var(--accent-2); border-color: var(--accent); }
-.label-layer.hide-labels .obj-label { display: none; }
 .zone-label { font-weight: 600; background: rgba(15,17,21,.55); }
+/* подписи: «Нет», «Только выбранное» и раскладка без наложений (js/editor/labels.js; высота — LABEL_H в js/labels.js) */
+.label-layer.hide-labels .obj-label, .label-layer.only-selected .obj-label:not(.selected) { display: none; }
+.label-layer.smart .obj-label { font: 12px/18px system-ui, sans-serif; height: 18px; padding: 0 5px; background: rgba(15,17,21,.88);
+  transition: opacity .15s, visibility .15s; }
+.label-layer.smart .zone-label { font-weight: 600; }
+.label-layer.smart .obj-label.selected, .label-layer.smart .obj-label.hover { background: #8a6d00; }
+.label-layer.smart .obj-label.off { opacity: 0; visibility: hidden; }
 .note-card { pointer-events: auto; cursor: pointer; max-width: 220px; background: #ffe98a; color: #2a2410;
   border: 1px solid #b89b2a; border-radius: 4px; padding: 3px 6px; font: 12px system-ui, sans-serif;
   box-shadow: 0 2px 6px rgba(0,0,0,.35); white-space: normal; line-height: 1.3; }

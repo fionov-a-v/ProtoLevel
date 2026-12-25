@@ -4,7 +4,8 @@ import * as THREE from 'three';
 import { CSS2DObject } from 'three/addons/renderers/CSS2DRenderer.js';
 import { MAX_EXTEND } from '../terrain.js';
 import { applyTransform, buildObjectMesh } from '../objects.js';
-import { buildContour, buildNote, buildPath, buildWall, buildZone, disposeVisual, labelOf, paintOverlay } from '../annotations.js';
+import { buildContour, buildNote, buildPath, buildWall, buildZone, disposeVisual, paintOverlay } from '../annotations.js';
+import { labelOf } from '../labels.js';
 import { centroid, r2 } from '../geom.js';
 import { carvedBeds, syncJoins } from '../rivers.js';
 import { recarveEdited } from '../carve.js';
@@ -26,6 +27,7 @@ import { minimap } from './view2d-mode.js';
 import { renderLayerPalette } from './layers.js';
 import { updateHeightInfo } from './world-settings.js';
 import { CONTOUR_COLOR, cview, resetContourCache, syncContours } from './contours-mode.js';
+import { invalidateLabels } from './labels.js';
 
 // ======================= История / автосохранение =======================
 // Рельеф в истории — заплатки (Terrain.patchTo): только клетки, которые изменила правка, а не копия всей карты.
@@ -321,6 +323,7 @@ export function rebuildVis(id) {
   if (f.type === 'object' && g) {
     applyTransform(g, f.e);
     g.userData.label.element.textContent = labelOf(f.e);
+    invalidateLabels();
   } else {
     removeVis(id);
     buildVis(f.type, f.e);
@@ -356,6 +359,7 @@ export function repaintOverlay() { paintOverlay(app.world.terrain, app.world, ap
 
 export function markLabels(g, on) {
   g.traverse((o) => { if (o.isCSS2DObject) o.element.classList.toggle('selected', on); });
+  invalidateLabels();
 }
 
 export function entCenter3({ type, e }) {

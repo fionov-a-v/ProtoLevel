@@ -7,6 +7,7 @@ import { WALL_BY_ID, ZONE_BY_ID, PATH_BY_ID, pathColor } from './catalog.js';
 import { sampleAlong, segmentsOf, labelPoint } from './geom.js';
 import { sampleBand, traceBand } from './rivers.js';
 import { t } from './i18n.js';
+import { labelOf } from './labels.js';
 
 // Визуализация стен, зон, путей и заметок. Точки — мировые [x, z]; в Three: (x, y, -z).
 
@@ -204,10 +205,6 @@ export function buildNote(n, anchor) {
   group.add(pin);
   group.position.copy(anchor);
   return group;
-}
-
-export function labelOf(e) {
-  return e.id + (e.name ? ` · ${e.name}` : '') + (e.note ? ' ✎' : '');
 }
 
 /** Нарисовать подложку террейна: дороги и реки шириной width, заливка зон. */

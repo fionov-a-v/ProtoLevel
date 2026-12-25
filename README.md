@@ -157,7 +157,9 @@ WebGL: `bash tests/mk_smoke.sh`.
   are adjustable (by default it stretches over the whole map). Stored in the project, not exported.
 - **2D mode without WebGL:** if the browser provides no WebGL (or the URL has `?2d`), the editor works in a top view on
   Canvas 2D. Selection, dragging, drawing walls, zones and paths, brushes, scatter, the ruler and export all work as usual.
-- **Camera:** 3D view and top view (T), id labels, a 1 m and 10 m grid, a compass.
+- **Camera:** 3D view and top view (T), a 1 m and 10 m grid, a compass.
+- **Labels:** by default (**Show → Labels → Auto**) only names that fit without overlapping; identical neighbours share one
+  label with a count, and hovering or selecting an item shows its full `id · name`. Other modes: all, selected only, none.
 - **Saving and history:** undo/redo, autosave in the browser, project to a file.
 - **Export → Archive .zip:** `brief.md` (the world in words), `world.json` (exact data), `topdown.png` (top-down map with
   coordinates and ids), `terrain_height.raw`. The heightmap is a uniform grid; its step (0.5–4 m) is chosen in the
@@ -281,6 +283,7 @@ css/app.css       styles
 js/catalog.js     dictionaries: presets, layers, brushes, wall/zone/path types (the shared language with AI and Unity)
 js/geom.js        2D geometry: lengths, polygons, sectors, directions
 js/annotations.js 3D view of walls, zones, paths, notes; zone and road overlay on the terrain
+js/labels.js      label layout: priority, free space, grouping (shown by js/editor/labels.js)
 js/map2d.js       top-down map (topdown.png), Canvas 2D; shared drawing for the 2D mode
 js/view2d.js      2D mode without WebGL: stub renderer, terrain cache, grid, minimap
 js/ruler.js       ruler: distances, bearings, grades, angles

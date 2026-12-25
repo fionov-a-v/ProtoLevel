@@ -14,6 +14,14 @@ versions. Downloads are on [Releases](https://github.com/fionov-a-v/ProtoLevel/r
 
 ## Editor
 
+### 2026-12-26
+
+- Labels no longer pile up on dense or zoomed-out maps. In the new **Auto** mode a label shows only the name, moves
+  around its object to find free space and is hidden if there is none; zones, roads and buildings come first.
+  Identical neighbours share one label (“Barrel ×5”), and equal contour heights are not repeated side by side. The
+  full `id · name` appears on hover and for the selected item. **Show → Labels** also has All (the old view),
+  Selected only and None.
+
 ### 2026-12-22
 
 - The first visit to the demo opens the Riverside village sample instead of an empty map. The sample is shown once.

@@ -4,6 +4,7 @@ import { t as tr } from '../i18n.js';
 import { app, state } from './state.js';
 import { boundsOf, duplicateEntities } from './operations.js';
 import { findEnt, history, markDirty, repaintOverlay } from './world.js';
+import { invalidateLabels } from './labels.js';
 import { minimap } from './view2d-mode.js';
 import { selectMany, selectedEnts, updateGizmo, updateHandles } from './selection.js';
 import { setTool } from './tools.js';
@@ -49,6 +50,7 @@ export function createGroup(name, ids = []) {
 /** Применить видимость групп к 3D-сцене, подложке и выбору. */
 export function applyGroupVisibility() {
   for (const [id, g] of vis) g.visible = !isHidden(id);
+  invalidateLabels();
   repaintOverlay();
   const keep = [...app.selection].filter((id) => !isHidden(id));
   if (keep.length !== app.selection.size) selectMany(keep);

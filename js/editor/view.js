@@ -20,6 +20,7 @@ import { stroke, updateHover } from './input.js';
 import { draw2D, updateMinimap } from './view2d-mode.js';
 import { updatePlaytest } from './playtest-mode.js';
 import { updateIsolines } from './contours-mode.js';
+import { updateLabels } from './labels.js';
 
 // ======================= Вид =======================
 export function setTopView(on) {
@@ -268,6 +269,7 @@ function frame() {
   updateEdgeButtons();
   updateExtendButtons();
   if (app.mode2d) draw2D(); else app.renderer.render(scene, app.camera);
+  updateLabels();
   labelRenderer.render(scene, app.camera);
   updateMinimap();
 }

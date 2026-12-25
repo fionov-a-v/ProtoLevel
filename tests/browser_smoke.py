@@ -103,6 +103,25 @@ CYRILLIC_LEFT = """() => {
 }"""
 
 
+# Подписи на карте в каждом режиме меню «Показать»: сколько видно и есть ли наложения.
+LABELS = """async () => {
+  const sel = document.querySelector('#opt-labels');
+  const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+  const out = {};
+  for (const mode of ['all', 'selected', 'none', 'auto']) {
+    sel.value = mode;
+    sel.dispatchEvent(new Event('change'));
+    await wait(500);
+    const box = document.querySelector('.label-layer').getBoundingClientRect();
+    const r = [...document.querySelectorAll('.obj-label')].filter((el) => el.checkVisibility({ visibilityProperty: true }))
+      .map((el) => el.getBoundingClientRect()).filter((a) => a.right > box.left && a.left < box.right && a.bottom > box.top && a.top < box.bottom);
+    let overlaps = 0;
+    r.forEach((a, i) => r.slice(i + 1).forEach((b) => { if (a.left < b.right - 1 && b.left < a.right - 1 && a.top < b.bottom - 1 && b.top < a.bottom - 1) overlaps++; }));
+    out[mode] = { shown: r.length, overlaps };
+  }
+  return { ...out, saved: localStorage.getItem('protolevel.labels.v1') };
+}"""
+
 WORLD_STATE = """() => ({
   name: document.querySelector('#world-name').value,
   objects: document.querySelectorAll('#scene-list .list-item').length,
@@ -154,6 +173,13 @@ def editor_checks(browser, base, path, lang, templates):
         check(r['error'] is None, f'{path} [{lang}]: шаблон {tpl}: {(r["error"] or "")[:300]}')
         check(tpl == 'empty' or r['objects'] >= 10, f'{path} [{lang}]: шаблон {tpl}: в списке сцены {r["objects"]} элементов')
         print(f'    {tpl}: {r["status"]}')
+        if tpl == 'village':
+            lb = page.evaluate(LABELS)
+            print(f'    подписи: {lb}')
+            check(lb['auto']['shown'] >= 3 and lb['auto']['overlaps'] == 0, f'{path} [{lang}]: подписи «Авто»: {lb["auto"]}')
+            check(lb['all']['shown'] > lb['auto']['shown'], f'{path} [{lang}]: «Все» показывает не больше, чем «Авто»: {lb}')
+            check(lb['selected']['shown'] == 0 and lb['none']['shown'] == 0, f'{path} [{lang}]: подписи не скрыты: {lb}')
+            check(lb['saved'] == 'auto', f'{path} [{lang}]: режим подписей не запомнен: {lb["saved"]}')
     if path == '/tests/ui-smoke.html':
         states = page.evaluate("""async () => {
           const { vis } = await import('/js/editor/scene.js');
