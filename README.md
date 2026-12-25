@@ -160,7 +160,9 @@ WebGL: `bash tests/mk_smoke.sh`.
 - **Camera:** 3D view and top view (T), a 1 m and 10 m grid, a compass.
 - **Labels:** by default (**Show → Labels → Auto**) only names that fit without overlapping; identical neighbours share one
   label with a count, and hovering or selecting an item shows its full `id · name`. Other modes: all, selected only, none.
-- **Saving and history:** undo/redo, autosave in the browser, project to a file.
+- **Saving and history:** undo/redo, autosave in the browser. In Chrome and Edge, Ctrl+S saves the project to the file you
+  opened (the browser asks for permission once), and **File → Save as…** picks another one; in Firefox and Safari the project
+  is downloaded as a file.
 - **Export → Archive .zip:** `brief.md` (the world in words), `world.json` (exact data), `topdown.png` (top-down map with
   coordinates and ids), `terrain_height.raw`. The heightmap is a uniform grid; its step (0.5–4 m) is chosen in the
   World panel, by default 1 m, or 0.5 m if the map has that much detail.
@@ -283,6 +285,7 @@ css/app.css       styles
 js/catalog.js     dictionaries: presets, layers, brushes, wall/zone/path types (the shared language with AI and Unity)
 js/geom.js        2D geometry: lengths, polygons, sectors, directions
 js/annotations.js 3D view of walls, zones, paths, notes; zone and road overlay on the terrain
+js/filelink.js    writing the project to the opened file (linked to the world by js/editor/project-file.js)
 js/labels.js      label layout: priority, free space, grouping (shown by js/editor/labels.js)
 js/map2d.js       top-down map (topdown.png), Canvas 2D; shared drawing for the 2D mode
 js/view2d.js      2D mode without WebGL: stub renderer, terrain cache, grid, minimap

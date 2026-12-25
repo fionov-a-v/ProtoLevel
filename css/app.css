@@ -147,6 +147,10 @@ table.keys.compact td:first-child { color: var(--muted); }
 
 .brand { font-weight: 700; letter-spacing: .3px; color: var(--accent); }
 .name-input { width: 170px; }
+/* файл, в который пишет Ctrl+S; точка — есть правки, которых в нём нет */
+#file-name { max-width: 190px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: 12px; cursor: default; }
+#file-name.dirty::before { content: '●'; margin-right: 5px; color: #ffd84a; }
+@media (max-width: 1180px) { #file-name { max-width: 110px; } }
 .group { display: flex; gap: 4px; align-items: center; padding-left: 10px; border-left: 1px solid var(--line); }
 .spacer { flex: 1; }
 

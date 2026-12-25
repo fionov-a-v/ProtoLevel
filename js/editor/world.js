@@ -28,6 +28,7 @@ import { renderLayerPalette } from './layers.js';
 import { updateHeightInfo } from './world-settings.js';
 import { CONTOUR_COLOR, cview, resetContourCache, syncContours } from './contours-mode.js';
 import { invalidateLabels } from './labels.js';
+import { fileForAutosave, fileTouched } from './project-file.js';
 
 // ======================= История / автосохранение =======================
 // Рельеф в истории — заплатки (Terrain.patchTo): только клетки, которые изменила правка, а не копия всей карты.
@@ -93,6 +94,7 @@ export function markDirty() {
   recarvePaths();
   syncContours(); // горизонтали поменялись — рельеф под ними пересчитывается
   minimap.invalidate();
+  fileTouched();
   clearTimeout(saveTimer);
   saveTimer = setTimeout(autosaveNow, 700);
 }
@@ -126,6 +128,8 @@ export function autosaveNow() {
   try {
     const proj = io.serializeProject(app.world);
     if (proj.catalog) proj.catalog = { ...proj.catalog, items: proj.catalog.items.map(({ preview, ...rest }) => rest) };
+    const file = fileForAutosave();
+    if (file) proj.file = file; // из какого файла мир: после перезагрузки Ctrl+S пишет туда же
     localStorage.setItem(AUTOSAVE_KEY, JSON.stringify(proj));
     return true;
   } catch (e) {

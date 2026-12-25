@@ -5,7 +5,8 @@
 2. Первый вход открывает пример «Деревня у реки» один раз. index.html?2d на русском и английском — редактор
    загружается без ошибок, по каждому шаблону создаётся мир,
    на английском в интерфейсе не остаётся русского текста.
-3. tests/ui-smoke.html — та же проверка шаблонов в 3D-ветке кода (рендерер-заглушка вместо WebGL).
+3. Открытый файл: Ctrl+S пишет в него же, привязка переживает перезагрузку, чужие правки не затираются.
+4. tests/ui-smoke.html — та же проверка шаблонов в 3D-ветке кода (рендерер-заглушка вместо WebGL).
 
 Любая ошибка JS (pageerror, console.error, красное окно ошибки редактора) — провал.
 
@@ -15,6 +16,7 @@
 import socket
 import subprocess
 import sys
+import tempfile
 import time
 import pathlib
 import urllib.request
@@ -129,6 +131,68 @@ WORLD_STATE = """() => ({
 })"""
 
 
+# Диалоги выбора файла в headless не открыть: подставляем настоящие файлы из закрытого хранилища браузера (OPFS).
+FAKE_PICKERS = """(() => {
+  const dir = () => navigator.storage.getDirectory();
+  window.showOpenFilePicker = async () => [await (await dir()).getFileHandle('level.protolevel.json')];
+  window.showSaveFilePicker = async (o) => { window.SAVE_ASKED = o.suggestedName; return (await dir()).getFileHandle('copy.protolevel.json', { create: true }); };
+  window.FILES = {
+    read: async (name) => JSON.parse(await (await (await (await dir()).getFileHandle(name)).getFile()).text()),
+    write: async (name, text) => { const w = await (await (await dir()).getFileHandle(name, { create: true })).createWritable(); await w.write(text); await w.close(); },
+    remove: async (name) => (await dir()).removeEntry(name),
+    save: async (shiftKey = false) => { document.body.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyS', key: 's', ctrlKey: true, shiftKey, bubbles: true, cancelable: true })); await new Promise((r) => setTimeout(r, 500)); },
+    rename: async (name) => { const i = document.querySelector('#world-name'); i.value = name; i.dispatchEvent(new Event('change')); await new Promise((r) => setTimeout(r, 50)); },
+    state: () => { const el = document.querySelector('#file-name'); return el.hidden ? null : el.textContent + (el.classList.contains('dirty') ? ' *' : ''); },
+  };
+})()"""
+
+# Открыли файл, поправили, Ctrl+S — правка в том же файле.
+FILE_OPEN_SAVE = """async () => {
+  const F = window.FILES, wait = (ms) => new Promise((r) => setTimeout(r, ms)), out = {};
+  const { serializeProject } = await import('/js/io.js');
+  const { worldFromTemplate } = await import('/js/templates.js');
+  await F.write('level.protolevel.json', JSON.stringify(serializeProject(worldFromTemplate('village', { name: 'Из файла' }))));
+  document.querySelector('[data-cmd=open]').click();
+  await wait(1500);
+  out.opened = [document.querySelector('#world-name').value, F.state()];
+  await F.rename('Правка 1');
+  out.edited = F.state();
+  await F.save();
+  out.saved = [(await F.read('level.protolevel.json')).name, F.state()];
+  await F.rename('Правка 2');
+  await wait(1000); // автосохранение
+  return out;
+}"""
+
+# После перезагрузки: мир и файл на месте; чужая правка; удалённый файл; новый мир.
+FILE_AFTER_RELOAD = """async () => {
+  const F = window.FILES, out = {}, asked = [];
+  let answer = false;
+  window.confirm = (m) => { asked.push(m); return answer; };
+  out.restored = [document.querySelector('#world-name').value, F.state()];
+  await F.save();
+  out.saved = [(await F.read('level.protolevel.json')).name, F.state(), asked.length];
+  const other = await F.read('level.protolevel.json');
+  await F.write('level.protolevel.json', JSON.stringify({ ...other, name: 'Чужая' }));
+  await F.rename('Правка 3');
+  await F.save();
+  out.refused = [(await F.read('level.protolevel.json')).name, F.state(), asked.length];
+  answer = true;
+  await F.save();
+  out.agreed = [(await F.read('level.protolevel.json')).name, F.state(), asked.length];
+  await F.remove('level.protolevel.json');
+  await F.rename('Правка 4');
+  await F.save();
+  out.missing = [(await F.read('copy.protolevel.json')).name, F.state()];
+  const d = document.querySelector('#dlg-new');
+  d.showModal();
+  d.close('ok');
+  await new Promise((r) => setTimeout(r, 800));
+  out.fresh = [F.state(), (await F.read('copy.protolevel.json')).name];
+  return out;
+}"""
+
+
 def wait_editor(page):
     page.wait_for_function("document.querySelector('#mode-hint')?.textContent.length > 0", timeout=30000)
 
@@ -158,6 +222,39 @@ def first_visit_checks(browser, base):
     check(r['objects'] == 0, f'без автосохранения у вернувшегося пользователя снова открылся пример: {r}')
     check(not errors, f'первый вход: ошибки JS: {errors[:5]}')
     page.context.close()
+
+
+def file_checks(playwright, base):
+    """Ctrl+S пишет в открытый файл, в том числе после перезагрузки. Профиль — на диске: в анонимном доступ к файлу не хранится."""
+    print('· сохранение в открытый файл')
+    with tempfile.TemporaryDirectory() as profile:
+        ctx = playwright.chromium.launch_persistent_context(profile, viewport={'width': 1366, 'height': 800}, locale='ru-RU')
+        ctx.add_init_script(FAKE_PICKERS)
+        page = ctx.new_page()
+        errors = []
+        page.on('pageerror', lambda e: errors.append(f'pageerror: {e}'))
+        page.on('console', lambda m: m.type == 'error' and errors.append(f'console.error: {m.text}'))
+        page.goto(base + '/index.html?2d')
+        wait_editor(page)
+        r = page.evaluate(FILE_OPEN_SAVE)
+        print(f'    {r}')
+        name = 'level.protolevel.json'
+        check(r['opened'] == ['Из файла', name], f'открытие: мир не связан с файлом: {r["opened"]}')
+        check(r['edited'] == name + ' *', f'правка не отмечена: {r["edited"]}')
+        check(r['saved'] == ['Правка 1', name], f'Ctrl+S не записал в открытый файл: {r["saved"]}')
+        page.reload()
+        wait_editor(page)
+        page.wait_for_timeout(500)
+        r = page.evaluate(FILE_AFTER_RELOAD)
+        print(f'    {r}')
+        check(r['restored'] == ['Правка 2', name + ' *'], f'после перезагрузки: {r["restored"]}')
+        check(r['saved'] == ['Правка 2', name, 0], f'Ctrl+S после перезагрузки: {r["saved"]}')
+        check(r['refused'] == ['Чужая', name + ' *', 1], f'чужая правка затёрта без согласия: {r["refused"]}')
+        check(r['agreed'] == ['Правка 3', name, 2], f'перезапись с согласия: {r["agreed"]}')
+        check(r['missing'] == ['Правка 4', 'copy.protolevel.json'], f'пропавший файл: {r["missing"]}')
+        check(r['fresh'] == [None, 'Правка 4'], f'новый мир остался связан со старым файлом: {r["fresh"]}')
+        check(not errors, f'сохранение в файл: ошибки JS: {errors[:5]}')
+        ctx.close()
 
 
 def editor_checks(browser, base, path, lang, templates):
@@ -221,6 +318,7 @@ def main():
             page.context.close()
 
             first_visit_checks(browser, base)
+            file_checks(p, base)
             for lang in ('ru', 'en'):
                 editor_checks(browser, base, '/index.html?2d', lang, ['village', 'arena', 'pass', 'empty'])
             editor_checks(browser, base, '/tests/ui-smoke.html', 'ru', ['village', 'pass'])

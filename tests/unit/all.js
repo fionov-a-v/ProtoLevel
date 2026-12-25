@@ -16,6 +16,7 @@ import './contours.test.js';
 import './ai-ops.test.js';
 import './rivers.test.js';
 import './labels.test.js';
+import './filelink.test.js';
 
 export { run } from './harness.js';
 export { sampleWorld } from './fixtures.js';

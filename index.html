@@ -34,12 +34,14 @@
   <header id="topbar">
     <div class="brand">ProtoLevel</div>
     <input id="world-name" class="name-input" title="Название мира" spellcheck="false">
+    <span id="file-name" hidden></span>
     <div class="menu">
       <button class="menu-btn" aria-haspopup="menu" aria-expanded="false">Файл ▾</button>
       <div class="menu-pop" role="menu" hidden>
         <button role="menuitem" data-cmd="new" title="Новый мир">Новый мир…</button>
         <button role="menuitem" data-cmd="open" title="Открыть проект (.protolevel.json) или world.json (заменит объекты)">Открыть…</button>
         <button role="menuitem" data-cmd="save" title="Сохранить проект (Ctrl+S)">Сохранить проект <kbd>Ctrl+S</kbd></button>
+        <button role="menuitem" data-cmd="save-as" title="Выбрать файл; дальше Ctrl+S пишет в него">Сохранить как… <kbd>Ctrl+Shift+S</kbd></button>
       </div>
     </div>
     <div class="menu">
@@ -401,7 +403,7 @@
       <tr><td>Ctrl+C / Ctrl+X / Ctrl+V</td><td>копировать / вырезать / вставить под курсором (и в другой мир)</td></tr>
       <tr><td>Миникарта</td><td>клик или перетаскивание — перенести камеру</td></tr>
       <tr><td>Ctrl+Z / Ctrl+Shift+Z</td><td>отмена / повтор</td></tr>
-      <tr><td>Ctrl+S</td><td>сохранить проект</td></tr>
+      <tr><td>Ctrl+S / Ctrl+Shift+S</td><td>сохранить проект (в открытый файл) / сохранить как…</td></tr>
       <tr><td>▶ Прогулка</td><td>пройтись по уровню: WASD, Shift — бег, Пробел — прыжок, C — вид, Esc — выход</td></tr>
       <tr><td><kbd>Esc</kbd></td><td>снять выбор / закончить расстановку</td></tr>
     </table>

@@ -1,4 +1,4 @@
-// Отмена/повтор, файлы проекта, экспорт (zip, карта, буфер обмена), диалог «Новый мир».
+// Отмена/повтор, открытие проекта, экспорт (zip, карта, буфер обмена), диалог «Новый мир». Сохранение — в project-file.js.
 
 import { PRESET_BY_ID, ensurePrefabPreset, registerPrefabPreset } from '../catalog.js';
 import * as io from '../io.js';
@@ -13,6 +13,7 @@ import { app } from './state.js';
 import { history, markDirty, rebuildAll, setWorld } from './world.js';
 import { select } from './selection.js';
 import { $, esc, toast } from './common.js';
+import { bindFile, pickFile, unbindFile } from './project-file.js';
 
 // ======================= Undo / файлы / экспорт =======================
 export function undo() { if (history.undo()) { markDirty(); toast(tr('Отменено')); } }
@@ -21,11 +22,6 @@ export function redo() { if (history.redo()) { markDirty(); toast(tr('Повто
 /** JSON с отступами, но короткие массивы чисел — в одну строку. */
 function prettyJson(obj) {
   return JSON.stringify(obj, null, 2).replace(/\[\n\s*([^\[\]{}]*?)\n\s*\]/g, (m, inner) => '[' + inner.split(/,\n\s*/).join(', ') + ']');
-}
-
-export function saveProject() {
-  io.download(`${io.fileSlug(app.world.name)}.protolevel.json`, JSON.stringify(io.serializeProject(app.world)));
-  toast(tr('Проект сохранён в файл'), false, true);
 }
 
 // README.md в zip-экспорте — на языке интерфейса.
@@ -121,15 +117,19 @@ $('#map-download').addEventListener('click', (e) => {
   renderTopdown(app.world).toBlob((b) => io.download('topdown.png', b));
 });
 
-$('#file-open').addEventListener('change', async (e) => {
-  const f = e.target.files[0];
-  e.target.value = '';
-  if (!f) return;
+/** Файл → Открыть…: проект заменяет мир (и Ctrl+S пишет в этот же файл), world.json — только его объекты. */
+export async function openProject() {
+  const picked = await pickFile();
+  if (!picked) return;
+  const { file: f, handle } = picked;
   try {
     const json = JSON.parse(await f.text());
     if (io.isFormat(json, 'project')) {
-      setWorld(io.deserializeProject(json));
+      const w = io.deserializeProject(json); // испорченный файл — ошибка здесь, прежний мир и его файл остаются
+      unbindFile();
+      setWorld(w);
       markDirty();
+      if (handle) bindFile(handle, f.lastModified);
       toast(tr('Открыт проект «{name}»', { name: app.world.name }), false, true);
     } else if (io.isFormat(json, 'world')) {
       const layers = io.layersFromWorldJson(json);
@@ -154,7 +154,7 @@ $('#file-open').addEventListener('change', async (e) => {
     console.error(err);
     toast(tr('Не удалось открыть: {msg}', { msg: err.message }), true);
   }
-});
+}
 
 export const dlgNew = $('#dlg-new');
 {
@@ -179,12 +179,14 @@ dlgNew.addEventListener('close', () => {
   const fd = new FormData(dlgNew.querySelector('form'));
   const tpl = String(fd.get('template') || 'empty');
   const maxHeight = Math.max(5, +fd.get('max') || 60);
-  setWorld(worldFromTemplate(tpl, {
+  const w = worldFromTemplate(tpl, {
     name: String(fd.get('name') || '').trim() || tr('Новый мир'),
     size: +fd.get('size') || 256,
     baseHeight: Math.min(maxHeight, Math.max(0, +fd.get('base') || 0)),
     maxHeight,
-  }));
+  });
+  unbindFile(); // новый мир не должен записаться поверх открытого файла
+  setWorld(w);
   markDirty();
   toast(tpl === 'empty' ? tr('Создан новый мир') : tr('Создан мир по шаблону «{name}»', { name: TEMPLATES.find((x) => x.id === tpl).label }), false, true);
 });

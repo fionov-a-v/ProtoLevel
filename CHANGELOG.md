@@ -16,6 +16,11 @@ versions. Downloads are on [Releases](https://github.com/fionov-a-v/ProtoLevel/r
 
 ### 2026-12-26
 
+- **Ctrl+S saves to the opened file** in Chrome, Edge and other Chromium browsers on desktop, with no new copies in
+  Downloads. The file name is shown next to the world name; a dot means some edits are not in the file yet. The link
+  to the file survives a page reload. If another program changed the file, the editor asks before overwriting it.
+  **File → Save as…** (Ctrl+Shift+S) picks another file. Firefox and Safari give pages no access to files, so saving
+  there is still a download.
 - Labels no longer pile up on dense or zoomed-out maps. In the new **Auto** mode a label shows only the name, moves
   around its object to find free space and is hidden if there is none; zones, roads and buildings come first.
   Identical neighbours share one label (“Barrel ×5”), and equal contour heights are not repeated side by side. The

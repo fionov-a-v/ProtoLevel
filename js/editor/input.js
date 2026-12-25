@@ -8,7 +8,8 @@ import { uncarveUnder } from '../carve.js';
 import { t as tr } from '../i18n.js';
 import { app, state } from './state.js';
 import { $, DEG, LAYERS, ptsOf, toast } from './common.js';
-import { redo, saveProject, undo } from './files.js';
+import { redo, undo } from './files.js';
+import { saveProject, saveProjectAs } from './project-file.js';
 import { isHidden, isLocked } from './groups.js';
 import { renderSceneList } from './scene-list.js';
 import { refreshInspectorValues, renderInspector } from './inspector.js';
@@ -441,10 +442,12 @@ function onWheel(e) {
 }
 
 window.addEventListener('keydown', (e) => {
+  const save = (e.ctrlKey || e.metaKey) && e.code === 'KeyS';
   if (e.target.closest?.('input, textarea, select')) {
-    if (e.key === 'Escape') e.target.blur();
-    return;
+    if (e.key === 'Escape' || (save && !e.target.closest('dialog'))) e.target.blur(); // правка из поля — в мир, потом сохраняем
+    if (!save) return;
   }
+  if (save) e.preventDefault(); // иначе браузер предложит сохранить саму страницу
   if (document.querySelector('dialog[open]')) return;
   if (app.playtest) return; // клавиши прогулки — в playtest-mode.js
   const ctrl = e.ctrlKey || e.metaKey;
@@ -453,7 +456,7 @@ window.addEventListener('keydown', (e) => {
   if (ctrl) {
     if (code === 'KeyZ') { e.preventDefault(); e.shiftKey ? redo() : undo(); }
     else if (code === 'KeyY') { e.preventDefault(); redo(); }
-    else if (code === 'KeyS') { e.preventDefault(); saveProject(); }
+    else if (save) { if (e.shiftKey) saveProjectAs(); else saveProject(); }
     else if (code === 'KeyD') { e.preventDefault(); duplicateSelected(); }
     else if (code === 'KeyC') { if (app.selection.size) { e.preventDefault(); copySelected(); } }
     else if (code === 'KeyX') { if (app.selection.size) { e.preventDefault(); cutSelected(); } }

@@ -22,6 +22,7 @@ import { applySnapSettings } from './editor/input.js';
 import { loop, resize, setTopView } from './editor/view.js';
 import { jumpTo } from './editor/view2d-mode.js';
 import { initMcpLink, mcpLink } from './editor/mcp-link.js';
+import { restoreFile } from './editor/project-file.js';
 
 // Язык интерфейса: статичную разметку переводим сразу, остальное переводится при отрисовке (tr()).
 // Смена языка — через перезагрузку: проект в автосохранении, так проще и надёжнее, чем перерисовывать всё.
@@ -60,11 +61,15 @@ function boot() {
   setLayer(state.layer);
   setBrush('raise');
 
-  let w = null, sample = false;
+  let w = null, sample = false, file = null;
   const first = firstVisit();
   try {
     const raw = localStorage.getItem(AUTOSAVE_KEY) ?? localStorage.getItem(LEGACY_AUTOSAVE_KEY);
-    if (raw) w = io.deserializeProject(JSON.parse(raw));
+    if (raw) {
+      const json = JSON.parse(raw);
+      w = io.deserializeProject(json);
+      file = json.file;
+    }
   } catch (e) { console.warn('autosave load failed', e); }
   // Первый вход: вместо пустой карты — «Деревня у реки», чтобы сразу было что осмотреть и пройти.
   if (!w && first) {
@@ -76,7 +81,7 @@ function boot() {
   try {
     setWorld(w ?? io.emptyWorld());
     // как «Новый мир» по шаблону: пример сразу в автосохранении, при следующем входе откроется он же
-    if (sample) { markDirty(); autosaveNow(); }
+    if (sample) { markDirty(); autosaveNow(); } else if (w) restoreFile(file);
   } catch (e) {
     // Не оставляем пустой экран: показываем ошибку и стартуем с чистым миром.
     showError(`${w && !sample ? tr('Не удалось загрузить мир из автосохранения:') : tr('Не удалось загрузить мир:')} ${e.stack ?? e}`);
