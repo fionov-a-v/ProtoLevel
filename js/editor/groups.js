@@ -23,11 +23,15 @@ export function isHidden(id) { const f = findEnt(id); return !!groupOf(f?.e)?.hi
 export function isLocked(id) { return !!groupOf(findEnt(id)?.e)?.locked; }
 /** Set id скрытых сущностей (или null, если скрытых групп нет). */
 export function hiddenIds() {
-  const offContours = !cview.on && app.world?.contours?.length;
-  if (!app.world?.groups?.some((g) => g.hidden) && !offContours) return null;
-  const hid = new Set(app.world.groups.filter((g) => g.hidden).map((g) => g.id));
+  return idsInGroups((g) => g.hidden, !cview.on && !!app.world?.contours?.length);
+}
+/** Set id заблокированных сущностей (или null, если таких групп нет). Для перебора всех: isLocked ищет каждый id заново. */
+export function lockedIds() { return idsInGroups((g) => g.locked); }
+function idsInGroups(test, allContours = false) {
+  const groups = new Set((app.world?.groups ?? []).filter(test).map((g) => g.id));
+  if (!groups.size && !allContours) return null;
   const out = new Set();
-  for (const key of Object.values(LAYERS)) for (const e of app.world[key]) if (hid.has(e.group) || (offContours && key === 'contours')) out.add(e.id);
+  for (const key of Object.values(LAYERS)) for (const e of app.world[key]) if (groups.has(e.group) || (allContours && key === 'contours')) out.add(e.id);
   return out;
 }
 function membersOf(gid) {
@@ -49,7 +53,8 @@ export function createGroup(name, ids = []) {
 
 /** Применить видимость групп к 3D-сцене, подложке и выбору. */
 export function applyGroupVisibility() {
-  for (const [id, g] of vis) g.visible = !isHidden(id);
+  const hidden = hiddenIds();
+  for (const [id, g] of vis) g.visible = !hidden?.has(id);
   invalidateLabels();
   repaintOverlay();
   const keep = [...app.selection].filter((id) => !isHidden(id));

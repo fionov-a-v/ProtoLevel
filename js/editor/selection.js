@@ -6,7 +6,7 @@ import { distToPolyline, pointInPolygon, polygonArea, segmentsOf } from '../geom
 import { bandDist, widthsOf } from '../rivers.js';
 import { app, state } from './state.js';
 import { $, DEG, PTS_TYPES, isClosed, ptsOf } from './common.js';
-import { isHidden, isLocked } from './groups.js';
+import { hiddenIds, isLocked, lockedIds } from './groups.js';
 import { renderSceneList } from './scene-list.js';
 import { refreshInspectorValues, renderInspector } from './inspector.js';
 import {
@@ -86,6 +86,7 @@ export function onTransformChange() {
   if (f?.type !== 'object') return;
   const g = vis.get(app.selectedId);
   if (state.ground && tc.getMode() === 'translate') g.position.y = app.world.terrain.heightAt(g.position.x, -g.position.z);
+  g.updateMatrix();
   readTransform(g, f.e);
   updateSelBox();
   refreshInspectorValues();
@@ -141,12 +142,12 @@ export function pickHandle() {
 
 /** Объект/стена/булавка заметки под курсором (если не закрыты рельефом). */
 export function pickMeshEntity() {
-  objectsRoot.updateMatrixWorld(true);
+  objectsRoot.updateMatrixWorld(); // только сдвинутые: остальные матрицы уже верны
   annoRoot.updateMatrixWorld(true);
   raycaster.setFromCamera(pointer, app.camera);
   raycaster.camera = app.camera;
-  const targets = [];
-  for (const g of vis.values()) if (['object', 'wall', 'note'].includes(g.userData.type) && g.visible && !isLocked(g.userData.entId)) targets.push(g);
+  const targets = [], locked = lockedIds();
+  for (const [id, g] of vis) if (['object', 'wall', 'note'].includes(g.userData.type) && g.visible && !locked?.has(id)) targets.push(g);
   const hits = raycaster.intersectObjects(targets, true);
   const tDist = app.hit ? raycaster.ray.origin.distanceTo(new THREE.Vector3(app.hit.x, app.hit.y, -app.hit.z)) : Infinity;
   for (const h of hits) {
@@ -171,7 +172,8 @@ export function pickAny() {
   if (!app.hit) return null;
   const p = [app.hit.x, app.hit.z];
   let best = null, bd = pxToMeters(10);
-  const ok = (e) => !isHidden(e.id) && !isLocked(e.id);
+  const hidden = hiddenIds(), locked = lockedIds();
+  const ok = (e) => !hidden?.has(e.id) && !locked?.has(e.id);
   for (const e of app.world.paths.filter(ok)) { const d = e.width > 0 ? bandDist(e, p[0], p[1]) : distToPolyline(p, e.points, e.closed); if (d < bd) { bd = d; best = e.id; } }
   for (const e of app.world.walls.filter(ok)) { const d = distToPolyline(p, e.points, e.closed) - e.thickness / 2; if (d < bd) { bd = d; best = e.id; } }
   for (const e of (app.world.contours ?? []).filter(ok)) { const d = distToPolyline(p, e.points, true); if (d < bd) { bd = d; best = e.id; } }

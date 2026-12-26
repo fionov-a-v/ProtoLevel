@@ -30,6 +30,8 @@ versions. Downloads are on [Releases](https://github.com/fionov-a-v/ProtoLevel/r
   distant scatter uses simpler shapes, and scatter outside the view is skipped. The scatter brush rebuilds only the
   part of the forest it touched. In 2D mode scatter is redrawn only when the zoom or the scatter itself changes. Only
   the picture is simplified: heights, brushes and export work with full data.
+- Maps with many objects draw faster at any distance: identical parts of all objects are drawn together. Undo, opening
+  a map and finding the object under the cursor are faster too.
 
 ### 2026-12-22
 

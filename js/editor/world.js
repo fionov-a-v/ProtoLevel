@@ -284,6 +284,8 @@ export function buildVis(type, e) {
     const label = new CSS2DObject(el);
     label.center.set(0.5, 1);
     label.position.set(0, 1.05, 0);
+    label.updateMatrix();
+    label.matrixAutoUpdate = false;
     g.add(label);
     g.userData.label = label;
     objectsRoot.add(g);

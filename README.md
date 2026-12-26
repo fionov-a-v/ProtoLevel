@@ -301,6 +301,7 @@ js/lod.js         level of detail by distance: coarser terrain grid without gaps
 js/carve.js       carving roads and rivers into the terrain, grades
 js/rivers.js      rivers: width at each point, tributaries, water strip
 js/objects.js     blockout models of presets, transforms
+js/object-view.js  objects in 3D: identical parts are drawn together
 js/io.js          project, world.json, RAW
 js/history.js     undo/redo
 js/templates.js   world templates for the New world dialog

@@ -3,6 +3,7 @@
 import * as THREE from 'three';
 import { BRUSHES } from '../catalog.js';
 import { r2 } from '../geom.js';
+import { PICK_LAYER } from '../objects.js';
 import { MIN_RIVER_WIDTH, keepWidths, mouthAt, setWidthAt } from '../rivers.js';
 import { uncarveUnder } from '../carve.js';
 import { t as tr } from '../i18n.js';
@@ -35,6 +36,7 @@ import { cview, lassoActive, lassoDblClick, lassoKey, lassoMove, lassoOpts, lass
 
 // ======================= Рамка выбора =======================
 export const raycaster = new THREE.Raycaster();
+raycaster.layers.enable(PICK_LAYER); // модели объектов камера не видит, а выбирать их нужно
 export const pointer = new THREE.Vector2();
 export let pointerInside = false;
 export let stroke = null;

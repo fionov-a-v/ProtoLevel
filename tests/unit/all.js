@@ -18,6 +18,7 @@ import './rivers.test.js';
 import './labels.test.js';
 import './filelink.test.js';
 import './lod.test.js';
+import './object-view.test.js';
 
 export { run } from './harness.js';
 export { sampleWorld } from './fixtures.js';

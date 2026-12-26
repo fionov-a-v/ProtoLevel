@@ -5,6 +5,7 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { TransformControls } from 'three/addons/controls/TransformControls.js';
 import { CSS2DRenderer } from 'three/addons/renderers/CSS2DRenderer.js';
+import { ObjectView } from '../object-view.js';
 import { ScatterView } from '../scatter-view.js';
 import { View2DRenderer, webglAvailable } from '../view2d.js';
 import { Ruler } from '../ruler.js';
@@ -54,6 +55,8 @@ export const objectsRoot = new THREE.Group();
 export const annoRoot = new THREE.Group();
 export const handlesGroup = new THREE.Group();
 scene.add(objectsRoot, annoRoot, handlesGroup);
+// сцена и корень объектов не двигаются: без этого Three пересчитывал бы мировые матрицы всех моделей в каждом кадре
+for (const o of [scene, objectsRoot]) o.matrixAutoUpdate = false;
 export const vis = new Map(); // id → Object3D
 
 // Колесо регистрируем раньше OrbitControls, чтобы перехватывать его в виде сверху и для радиуса кисти.
@@ -98,6 +101,7 @@ brushRing.frustumCulled = false;
 brushRing.visible = false;
 scene.add(brushRing);
 export const scatterView = new ScatterView(scene);
+export const objectView = new ObjectView(scene, objectsRoot);
 export const ruler = new Ruler(scene);
 
 // Ручки вершин

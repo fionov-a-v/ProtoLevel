@@ -4,8 +4,11 @@ import { PRESET_BY_ID } from './catalog.js';
 // Каждая форма строится в единичном объёме: x,z ∈ [-0.5, 0.5], y ∈ [0, 1],
 // затем группа масштабируется до size. Локальная «вперёд» (+Z Unity) = -Z Three.
 
+/** Слой моделей объектов: камера его не видит (рисуют пачки, js/object-view.js), а луч выбора — видит. */
+export const PICK_LAYER = 1;
+
 const matCache = new Map();
-function mat(color, ghost) {
+export function objectMaterial(color, ghost = false) {
   const key = color + (ghost ? ':g' : '');
   let m = matCache.get(key);
   if (!m) {
@@ -107,23 +110,36 @@ const SHAPES = {
   ],
 };
 
-/** Части формы пресета в единичном объёме: [[geometry, color], ...] (для инстансинга разброса). */
+const partsCache = new Map();
+/** Части формы пресета в единичном объёме: [[geometry, color], ...]. Массив и геометрия общие для всех — не менять. */
 export function shapeParts(presetId) {
-  const preset = PRESET_BY_ID[presetId];
-  return (SHAPES[preset?.shape] ?? SHAPES.box)(preset?.color ?? '#ff00ff');
+  const preset = PRESET_BY_ID[presetId], color = preset?.color ?? '#ff00ff', shape = SHAPES[preset?.shape] ? preset.shape : 'box';
+  const key = `${shape}|${color}`;
+  let parts = partsCache.get(key);
+  if (!parts) {
+    parts = SHAPES[shape](color);
+    for (const [geo] of parts) geo.userData.shared = true; // disposeVisual такую не освобождает
+    partsCache.set(key, parts);
+  }
+  return parts;
 }
 
-/** Создать Three-группу для объекта мира. obj: {preset, pos, rotY, size}. */
+/**
+ * Создать Three-группу для объекта мира. obj: {preset, pos, rotY, size}. Полупрозрачный «призрак» под курсором рисуется
+ * сам, остальные — пачками. Их матрица обновляется только явно (applyTransform или group.updateMatrix()), не в каждом кадре.
+ */
 export function buildObjectMesh(obj, { ghost = false } = {}) {
-  const preset = PRESET_BY_ID[obj.preset];
-  const color = preset?.color ?? '#ff00ff';
-  const shapeFn = SHAPES[preset?.shape] ?? SHAPES.box;
+  const parts = shapeParts(obj.preset);
   const group = new THREE.Group();
-  for (const [geo, c] of shapeFn(color)) {
-    const m = new THREE.Mesh(geo, mat(c, ghost));
+  group.matrixAutoUpdate = ghost;
+  for (const [geo, c] of parts) {
+    const m = new THREE.Mesh(geo, objectMaterial(c, ghost));
+    m.matrixAutoUpdate = false;
+    if (!ghost) m.layers.set(PICK_LAYER);
     group.add(m);
   }
   group.userData.objId = obj.id;
+  group.userData.parts = parts;
   applyTransform(group, obj);
   return group;
 }
@@ -132,6 +148,7 @@ export function applyTransform(group, obj) {
   group.position.set(obj.pos[0], obj.pos[1], -obj.pos[2]);
   group.rotation.set(0, -obj.rotY * Math.PI / 180, 0);
   group.scale.set(obj.size[0], obj.size[1], obj.size[2]);
+  group.updateMatrix();
 }
 
 /** Прочитать трансформ группы обратно в объект (мировые координаты Unity). */
