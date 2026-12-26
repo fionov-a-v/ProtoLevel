@@ -1,11 +1,9 @@
-import * as THREE from 'three';
 import { PRESETS, PRESET_BY_ID } from './catalog.js';
-import { shapeParts } from './objects.js';
 import { distToPolyline } from './geom.js';
 import { bandDist } from './rivers.js';
 
 // Разброс кистью: тысячи деревьев/кустов/камней без отдельных id.
-// world.scatter = { [presetId]: [[x, z, rotY, scale], ...] } — y всегда берётся из рельефа.
+// world.scatter = { [presetId]: [[x, z, rotY, scale], ...] } — y всегда берётся из рельефа. Отрисовка в 3D — js/scatter-view.js.
 
 export const SCATTER_PRESETS = PRESETS.filter((p) => p.kind === 'vegetation' || p.kind === 'rock');
 export const SCATTER_IDS = new Set(SCATTER_PRESETS.map((p) => p.id));
@@ -137,70 +135,4 @@ export function clipScatter(world) {
     const keep = list.filter((it) => T.contains(it[0], it[1]));
     if (keep.length) world.scatter[id] = keep; else delete world.scatter[id];
   }
-}
-
-// ---------- 3D: InstancedMesh на каждую часть формы пресета ----------
-
-const partCache = new Map();
-const matCache = new Map();
-function parts(id) {
-  if (!partCache.has(id)) partCache.set(id, shapeParts(id));
-  return partCache.get(id);
-}
-function mat(color) {
-  if (!matCache.has(color)) matCache.set(color, new THREE.MeshLambertMaterial({ color, flatShading: true }));
-  return matCache.get(color);
-}
-
-export class ScatterView {
-  constructor(scene) {
-    this.group = new THREE.Group();
-    this.group.name = 'scatter';
-    scene.add(this.group);
-    this.meshes = new Map(); // presetId → InstancedMesh[]
-  }
-
-  /** Перестроить экземпляры (все или только перечисленные пресеты). */
-  rebuild(world, ids = null) {
-    const sc = world.scatter ?? {};
-    const list = ids ? [...ids] : [...new Set([...Object.keys(sc), ...this.meshes.keys()])];
-    for (const id of list) this.rebuildOne(world, id, sc[id] ?? []);
-  }
-
-  rebuildOne(world, id, items) {
-    const old = this.meshes.get(id);
-    if (old && old[0].instanceMatrix.count < items.length) { this.drop(id); }
-    let meshes = this.meshes.get(id);
-    if (!items.length) { this.drop(id); return; }
-    if (!meshes) {
-      const cap = Math.max(64, Math.ceil(items.length * 1.5));
-      meshes = parts(id).map(([geo, color]) => {
-        const m = new THREE.InstancedMesh(geo, mat(color), cap);
-        m.frustumCulled = false;
-        m.raycast = () => {}; // экземпляры разброса не выделяются кликом
-        this.group.add(m);
-        return m;
-      });
-      this.meshes.set(id, meshes);
-    }
-    const p = PRESET_BY_ID[id];
-    const T = world.terrain;
-    const mtx = new THREE.Matrix4(), q = new THREE.Quaternion(), pos = new THREE.Vector3(), scl = new THREE.Vector3();
-    const up = new THREE.Vector3(0, 1, 0);
-    items.forEach(([x, z, r, s], i) => {
-      pos.set(x, T.heightAt(x, z), -z);
-      q.setFromAxisAngle(up, -r * DEG);
-      scl.set(p.size[0] * s, p.size[1] * s, p.size[2] * s);
-      mtx.compose(pos, q, scl);
-      for (const m of meshes) m.setMatrixAt(i, mtx);
-    });
-    for (const m of meshes) { m.count = items.length; m.instanceMatrix.needsUpdate = true; }
-  }
-
-  drop(id) {
-    for (const m of this.meshes.get(id) ?? []) { this.group.remove(m); m.dispose(); }
-    this.meshes.delete(id);
-  }
-
-  clear() { for (const id of [...this.meshes.keys()]) this.drop(id); }
 }

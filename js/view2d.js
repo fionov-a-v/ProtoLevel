@@ -164,7 +164,8 @@ export class Minimap {
         c.drawImage(underlay.image, (x0 - b.minX) * k, (b.maxZ - z1) * k, (x1 - x0) * k, (z1 - z0) * k);
         c.globalAlpha = 1;
       }
-      drawEntities(c, world, { X: (x) => (x - b.minX) * k, Y: (z) => (b.maxZ - z) * k, k, labels: false, hidden });
+      drawEntities(c, world, { X: (x) => (x - b.minX) * k, Y: (z) => (b.maxZ - z) * k, k, labels: false, hidden,
+        view: { x0: b.minX, x1: b.maxX, z0: b.minZ, z1: b.maxZ } });
       this.dirty = false;
       this.lastBuild = now;
       this.terrainVer = base.ver;

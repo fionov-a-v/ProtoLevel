@@ -26,6 +26,10 @@ versions. Downloads are on [Releases](https://github.com/fionov-a-v/ProtoLevel/r
   Identical neighbours share one label (“Barrel ×5”), and equal contour heights are not repeated side by side. The
   full `id · name` appears on hover and for the selected item. **Show → Labels** also has All (the old view),
   Selected only and None.
+- Large maps draw faster when zoomed out. Distant terrain is drawn with a coarser grid, with no gaps between parts;
+  distant scatter uses simpler shapes, and scatter outside the view is skipped. The scatter brush rebuilds only the
+  part of the forest it touched. In 2D mode scatter is redrawn only when the zoom or the scatter itself changes. Only
+  the picture is simplified: heights, brushes and export work with full data.
 
 ### 2026-12-22
 

@@ -2,7 +2,7 @@
 
 import * as THREE from 'three';
 import { PRESET_BY_ID, WALL_BY_ID, ZONE_BY_ID, pathColor } from '../catalog.js';
-import { drawEntities } from '../map2d.js';
+import { drawEntities, drawScatter } from '../map2d.js';
 import { Minimap, drawScaleBar, drawViewGrid, terrainBase } from '../view2d.js';
 import { app, state } from './state.js';
 import { $, DEG, isClosed, ptsOf } from './common.js';
@@ -27,6 +27,33 @@ function view2dTransform() {
   return { w, h, kv, X: (x) => w / 2 + (x - top.cx) * kv, Y: (z) => h / 2 - (z - top.cz) * kv };
 }
 
+// Разброс всей карты — готовым слоем: при сдвиге вида он только копируется. Слой рисуется заново, когда меняется
+// масштаб или сам разброс (мазок добавляет экземпляры в список, ластик и отмена заменяют список).
+const LAYER_MAX = 6e6;      // пикселей в слое; ближе, где слой был бы больше, видна малая часть карты — рисуем её напрямую
+const LAYER_MIN = 300;      // при меньшем числе экземпляров слой не нужен
+const LAYER_ZOOM_MS = 120;  // во время зума слой растягивается и перерисовывается не чаще
+const layer = { canvas: null, world: null, lists: [], s: 0, at: 0 };
+
+/** Слой разброса под масштаб kv (CSS-пикселей на метр) или null, если выгоднее рисовать напрямую. */
+function scatterLayer(kv, dpr, now) {
+  const s = kv * dpr; // пикселей слоя на метр
+  const world = app.world, T = world.terrain, b = T.bounds;
+  const w = Math.ceil(T.sizeX * s), h = Math.ceil(T.sizeZ * s), lists = Object.values(world.scatter ?? {});
+  if (w * h > LAYER_MAX || lists.reduce((n, l) => n + l.length, 0) < LAYER_MIN) { layer.world = null; return null; }
+  const key = [b.minX, b.maxZ, T.sizeX, T.sizeZ, ...lists.flatMap((l) => [l, l.length])];
+  const same = layer.world === world && key.length === layer.lists.length && key.every((v, i) => v === layer.lists[i]);
+  if (same && (layer.s === s || now - layer.at < LAYER_ZOOM_MS)) return layer.canvas;
+  const cv = layer.canvas ??= document.createElement('canvas');
+  cv.width = w; cv.height = h; // заодно очищает
+  const c = cv.getContext('2d');
+  c.setTransform(dpr, 0, 0, dpr, 0, 0);
+  drawScatter(c, world, {
+    X: (x) => (x - b.minX) * kv, Y: (z) => (b.maxZ - z) * kv, k: kv, view: { x0: b.minX, x1: b.maxX, z0: b.minZ, z1: b.maxZ },
+  });
+  Object.assign(layer, { world, lists: key, s, at: now });
+  return cv;
+}
+
 export function draw2D() {
   const ctx = view2dCtx;
   const dpr = app.renderer.pixelRatio;
@@ -44,16 +71,19 @@ export function draw2D() {
     ctx.drawImage(ul.image, X(x0), Y(z1), (x1 - x0) * kv, (z1 - z0) * kv);
     ctx.globalAlpha = 1;
   }
+  const view = {
+    x0: Math.max(b.minX, top.cx - w / 2 / kv), x1: Math.min(b.maxX, top.cx + w / 2 / kv),
+    z0: Math.max(b.minZ, top.cz - h / 2 / kv), z1: Math.min(b.maxZ, top.cz + h / 2 / kv),
+  };
   if ($('#opt-grid').checked) {
-    drawViewGrid(ctx, {
-      X, Y, kv,
-      x0: Math.max(b.minX, top.cx - w / 2 / kv), x1: Math.min(b.maxX, top.cx + w / 2 / kv),
-      z0: Math.max(b.minZ, top.cz - h / 2 / kv), z1: Math.min(b.maxZ, top.cz + h / 2 / kv),
-    });
+    drawViewGrid(ctx, { X, Y, kv, ...view });
   }
   ctx.strokeStyle = 'rgba(201,206,216,0.8)'; ctx.lineWidth = 1.5;
   ctx.strokeRect(X(b.minX), Y(b.maxZ), T.sizeX * kv, T.sizeZ * kv);
-  drawEntities(ctx, app.world, { X, Y, k: kv, labels: false, hidden: hiddenIds() });
+  const ready = scatterLayer(kv, dpr, performance.now());
+  const snap = (v) => Math.round(v * dpr) / dpr; // слой — ровно по пикселям, иначе он размоется
+  const scatter = !ready || (() => ctx.drawImage(ready, snap(X(b.minX)), snap(Y(b.maxZ)), ready.width * kv / layer.s, ready.height * kv / layer.s));
+  drawEntities(ctx, app.world, { X, Y, k: kv, labels: false, hidden: hiddenIds(), view, scatter });
   drawContours2D(ctx, X, Y);
 
   // выделение

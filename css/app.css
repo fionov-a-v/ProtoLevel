@@ -256,6 +256,7 @@ table.keys td:first-child { white-space: nowrap; }
 .label-layer.smart .zone-label { font-weight: 600; }
 .label-layer.smart .obj-label.selected, .label-layer.smart .obj-label.hover { background: #8a6d00; }
 .label-layer.smart .obj-label.off { opacity: 0; visibility: hidden; }
+@starting-style { .label-layer.smart .obj-label { opacity: 0; } }
 .note-card { pointer-events: auto; cursor: pointer; max-width: 220px; background: #ffe98a; color: #2a2410;
   border: 1px solid #b89b2a; border-radius: 4px; padding: 3px 6px; font: 12px system-ui, sans-serif;
   box-shadow: 0 2px 6px rgba(0,0,0,.35); white-space: normal; line-height: 1.3; }

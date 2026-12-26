@@ -12,6 +12,7 @@ const KEY = 'protolevel.labels.v1';
 const MODES = ['auto', 'all', 'selected', 'none'];
 const MOVE_MS = 80;     // при движении камеры раскладка пересчитывается не чаще
 const REFRESH_MS = 500; // и время от времени сама — на случай правок, о которых не сообщили
+const FADE_MS = 200;     // за это время скрытая подпись гаснет (transition в app.css)
 const HOVER_MS = 110;   // курсор задержался на объекте — показываем полную подпись
 
 let mode = 'auto';
@@ -107,7 +108,20 @@ function* entLabels() {
 
 function setText(el, text) { if (el.textContent !== text) el.textContent = text; }
 
+/** Скрыть подпись: погаснув, она выключается совсем, и CSS2DRenderer не тратит на неё время в каждом кадре. */
+function hideLabel(label, now) {
+  const el = label.element, d = label.userData;
+  if (!label.visible) return;
+  if (!el.classList.contains('off')) {
+    el.classList.add('off');
+    el.classList.remove('hover');
+    d.offAt = now;
+  }
+  if (!el.parentNode || !(now - d.offAt < FADE_MS)) label.visible = false; // ещё ни разу не показанной гаснуть незачем
+}
+
 function resetLabel(label, info) {
+  label.visible = true;
   setText(label.element, info.type === 'contour' ? info.short : info.full);
   label.element.classList.remove('off', 'hover');
   label.center.set(0.5, 1);
@@ -169,10 +183,11 @@ function layout(w, h, now, still) {
     // между пересчётами подпись едет вместе с сущностью
     label.center.set((ax - s.left) / s.w, (ay - s.top) / LABEL_H);
     setText(label.element, s.text);
+    label.visible = true;
     label.element.classList.remove('off');
     label.element.classList.toggle('hover', s.id === hoverId);
   }
-  for (const [id, it] of byId) if (!shown.has(id)) { it.label.element.classList.add('off'); it.label.element.classList.remove('hover'); }
+  for (const [id, it] of byId) if (!shown.has(id)) hideLabel(it.label, now);
 }
 
 /** Каждый кадр, перед labelRenderer.render: пересчитать раскладку, если что-то изменилось. */

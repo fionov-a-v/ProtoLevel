@@ -295,7 +295,9 @@ js/zip.js         minimal ZIP writer
 js/gltf.js        glTF 2.0 / GLB writer and the blockout export
 js/terrain.js     heightmap, brushes, raycast
 js/contours.js    contours: terrain from nested outlines, intermediates, isolines
-js/scatter.js     scatter: data, brush, instancing
+js/scatter.js     scatter: data, brush
+js/scatter-view.js  scatter in 3D: instancing by map cell, simpler shapes at a distance
+js/lod.js         level of detail by distance: coarser terrain grid without gaps
 js/carve.js       carving roads and rivers into the terrain, grades
 js/rivers.js      rivers: width at each point, tributaries, water strip
 js/objects.js     blockout models of presets, transforms

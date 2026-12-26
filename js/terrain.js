@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { LEAF_N, canCoarsen, coarseErrors, coarseIndex, pickStep, pxPerMeter } from './lod.js';
 import { TERRAIN_LAYERS, normalizeCustomLayers } from './catalog.js';
 import { t } from './i18n.js';
 
@@ -67,7 +68,7 @@ export function fbm(x, z) {
 
 // ---------- плитки и дерево квадратов ----------
 export const TILE = 64;                    // плитка, м
-const N = 16, P = N + 1, PP = P * P;       // клеток и точек по стороне квадрата, точек в квадрате
+const N = LEAF_N, P = N + 1, PP = P * P;       // клеток и точек по стороне квадрата, точек в квадрате
 export const MAX_LEVEL = 3;
 const SIZE = [64, 32, 16, 8];              // сторона квадрата по уровню, м
 export const DETAIL_STEPS = [4, 2, 1, 0.5]; // шаг сетки по уровню, м
@@ -228,6 +229,7 @@ function decodeTree(bytes, T) {
 // столько блоков, сколько у него листьев (drawRange). Невидимые куски не рисуются, правка обновляет только
 // свои листья, а при дроблении и слиянии — свой кусок. Вершины листа за краем карты стягиваются на край
 // (треугольники там вырождаются), поэтому карта может кончаться посреди квадрата.
+// Вдали у куска другой индекс — через несколько вершин (updateLod, js/lod.js); сами вершины те же.
 const CHUNK_TILES = 2;
 /** Общий индекс на cap блоков 17×17 (по 16×16 клеток, по два треугольника). */
 function leafIndex(cap) {
@@ -788,6 +790,7 @@ export class Terrain {
     this._nkx = Math.floor((this._tx0 + this._ntx - 1) / CHUNK_TILES) - this._kx0 + 1;
     this._nkz = Math.floor((this._tz0 + this._ntz - 1) / CHUNK_TILES) - this._kz0 + 1;
     this._indexes = new Map();
+    this._coarse = new Map(); // индексы огрублённых кусков: шаг и деление куска → индекс
     const group = new THREE.Group();
     group.name = 'terrain';
     this._chunks = [];
@@ -796,7 +799,8 @@ export class Terrain {
         const mesh = new THREE.Mesh(new THREE.BufferGeometry(), this.material);
         mesh.name = 'terrain-chunk';
         group.add(mesh);
-        const ch = { idx: this._chunks.length, kx: kx + this._kx0, kz: kz + this._kz0, mesh, geom: null, leaves: [], pos: null, nrm: null, col: null };
+        const ch = { idx: this._chunks.length, kx: kx + this._kx0, kz: kz + this._kz0, mesh, geom: null, leaves: [], pos: null, nrm: null, col: null,
+          box: new THREE.Box3(), step: 0, fine: 0, detail: null, sig: null };
         this._chunks.push(ch);
         this._buildChunk(ch);
       }
@@ -827,6 +831,9 @@ export class Terrain {
     ch.nrm = new Int8Array(V * 4);  // нормаль и цвет — по 4 байта (четвёртый — выравнивание/уровень), а не по 12
     ch.col = new Uint8Array(V * 4);
     leaves.forEach((lf, k) => { lf.ch = ch; lf.blk = k; });
+    ch.step = 0; // новый кусок рисуется целиком, пока updateLod не решит иначе
+    ch.fine = Math.min(...leaves.map((lf) => STEP[lf.L]));
+    ch.detail = ch.sig = null;
     for (const lf of leaves) this._fillLeaf(lf, ch.pos, ch.nrm, ch.col);
     const geom = new THREE.BufferGeometry();
     if (n) { geom.setIndex(this._leafIndex(n)); geom.setDrawRange(0, n * N * N * 6); }
@@ -893,7 +900,7 @@ export class Terrain {
   /** Сфера вокруг куска для отсечения невидимого. */
   _fitChunkSphere(ch) {
     const p = ch.pos, sph = ch.geom.boundingSphere;
-    if (!p.length) { sph.center.set(0, 0, 0); sph.radius = 0; return; }
+    if (!p.length) { sph.center.set(0, 0, 0); sph.radius = 0; ch.box.makeEmpty(); return; }
     let ax = Infinity, bx = -Infinity, lo = Infinity, hi = -Infinity, az = Infinity, bz = -Infinity;
     for (let i = 0; i < p.length; i += 3) {
       const x = p[i], y = p[i + 1], z = p[i + 2];
@@ -903,6 +910,52 @@ export class Terrain {
     }
     sph.center.set((ax + bx) / 2, (lo + hi) / 2, (az + bz) / 2);
     sph.radius = Math.hypot(bx - ax, hi - lo, bz - az) / 2;
+    ch.box.min.set(ax, lo, az);
+    ch.box.max.set(bx, hi, bz);
+  }
+
+  /**
+   * Перед кадром: дальние куски рисовать крупнее — клетка не больше нескольких пикселей. height — высота вида, px.
+   * Ошибку огрубления кусок считает один раз после правки; на это — не больше budgetMs за кадр, остальные ждут.
+   */
+  updateLod(camera, height, { budgetMs = 4 } = {}) {
+    if (!this._chunks || !(height > 0)) return;
+    const scale = pxPerMeter(camera, height), t0 = performance.now();
+    for (const ch of this._chunks) {
+      if (!ch.leaves.length) continue;
+      const k = scale(ch.box);
+      let step = 0;
+      if (canCoarsen(k, ch.fine)) {
+        if (!ch.detail) {
+          if (performance.now() - t0 > budgetMs) continue;
+          const s0 = ch.leaves[0].s[0];
+          ch.detail = { fine: ch.fine, errs: coarseErrors(ch.leaves, STEP, ch.pos), painted: ch.leaves.some((lf) => lf.s.some((v) => v !== s0)) };
+        }
+        step = pickStep(k, ch.detail, ch.step);
+      }
+      if (step !== ch.step) this._setStep(ch, step);
+    }
+  }
+
+  /** Индекс куска под шаг step (0 — все вершины). У кусков с одинаковым делением индекс общий. */
+  _setStep(ch, step) {
+    ch.step = step;
+    if (!step) {
+      ch.geom.setIndex(this._leafIndex(ch.leaves.length));
+      ch.geom.setDrawRange(0, ch.leaves.length * N * N * 6);
+      return;
+    }
+    const S = CHUNK_TILES * TILE, x0 = ch.kx * S, z0 = ch.kz * S;
+    ch.sig ??= ch.leaves.map((lf) => `${lf.L}:${lf.ox - x0}:${lf.oz - z0}`).join();
+    const key = `${step}|${ch.sig}`;
+    let a = this._coarse.get(key);
+    if (!a) {
+      if (this._coarse.size >= 256) this._coarse.delete(this._coarse.keys().next().value);
+      a = coarseIndex(ch.leaves, STEP, step, { minX: x0, minZ: z0, maxX: x0 + S, maxZ: z0 + S });
+      this._coarse.set(key, a);
+    }
+    ch.geom.setIndex(a);
+    ch.geom.setDrawRange(0, a.count);
   }
 
   /** Пересчитать вершины листьев в box (с запасом: нормали соседей зависят от высот рядом). */
@@ -926,7 +979,7 @@ export class Terrain {
       addRange(at.color, lf.blk * PP * 4, PP * 4);
       upd.add(ch);
     }
-    for (const ch of upd) this._fitChunkSphere(ch);
+    for (const ch of upd) { this._fitChunkSphere(ch); ch.detail = null; }
     this._rebuild.clear();
     this._refresh.clear();
   }
@@ -1557,7 +1610,9 @@ export class Terrain {
   }
 
   dispose() {
-    for (const ch of this._chunks ?? []) ch.geom.dispose();
+    // видеопамять индекса освобождается вместе с сеткой, на которой он стоит: раздать сеткам все индексы, и снятые тоже
+    const idx = [...this._indexes.values(), ...this._coarse.values()];
+    (this._chunks ?? []).forEach((ch, i) => { ch.geom.setIndex(idx[i] ?? null); ch.geom.dispose(); });
     this.material.dispose();
     this.overlayTexture.dispose();
   }

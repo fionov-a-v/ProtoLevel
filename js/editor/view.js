@@ -9,7 +9,7 @@ import { app, state } from './state.js';
 import { $, DEG, toast } from './common.js';
 import { showError } from './errors.js';
 import {
-  canvas, handlesGroup, labelRenderer, orbit, ortho, persp, scene, tc, top, viewport, vis,
+  canvas, handlesGroup, labelRenderer, orbit, ortho, persp, scatterView, scene, tc, top, viewport, vis,
 } from './scene.js';
 import { DIR_LABEL, extendMap, findEnt, noteAnchor } from './world.js';
 import { setExtendKeep } from './world-settings.js';
@@ -268,7 +268,13 @@ function frame() {
   updateCompass();
   updateEdgeButtons();
   updateExtendButtons();
-  if (app.mode2d) draw2D(); else app.renderer.render(scene, app.camera);
+  if (app.mode2d) draw2D();
+  else {
+    const { height } = labelRenderer.getSize();
+    app.world.terrain.updateLod(app.camera, height);
+    scatterView.update(app.camera, height);
+    app.renderer.render(scene, app.camera);
+  }
   updateLabels();
   labelRenderer.render(scene, app.camera);
   updateMinimap();

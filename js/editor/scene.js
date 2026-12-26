@@ -5,7 +5,7 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { TransformControls } from 'three/addons/controls/TransformControls.js';
 import { CSS2DRenderer } from 'three/addons/renderers/CSS2DRenderer.js';
-import { ScatterView } from '../scatter.js';
+import { ScatterView } from '../scatter-view.js';
 import { View2DRenderer, webglAvailable } from '../view2d.js';
 import { Ruler } from '../ruler.js';
 import { t as tr } from '../i18n.js';

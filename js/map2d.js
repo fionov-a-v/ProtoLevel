@@ -225,11 +225,35 @@ export function drawContours(ctx, t, X, Y, { alpha = 1, step: fixed = null } = {
   return step;
 }
 
+const inView = (v, x, z, pad) => !v || (x + pad >= v.x0 && x - pad <= v.x1 && z + pad >= v.z0 && z - pad <= v.z1);
+
+/** Разброс кругами. С view экземпляры в пару пикселей рисуются квадратами той же площади — это заметно быстрее. */
+export function drawScatter(ctx, world, { X, Y, k, view = null }) {
+  for (const [id, list] of Object.entries(world.scatter ?? {})) {
+    const p = PRESET_BY_ID[id];
+    if (!p) continue;
+    ctx.fillStyle = p.color;
+    ctx.strokeStyle = 'rgba(0,0,0,0.45)';
+    ctx.lineWidth = 1;
+    ctx.globalAlpha = 0.85;
+    for (const [x, z, , sc] of list) {
+      const r = Math.max(1.5, (p.size[0] * sc * k) / 2);
+      if (!inView(view, x, z, r / k)) continue;
+      if (view && r < 2) { const a = r * 1.77; ctx.fillRect(X(x) - a / 2, Y(z) - a / 2, a, a); continue; }
+      ctx.beginPath(); ctx.arc(X(x), Y(z), r, 0, Math.PI * 2); ctx.fill();
+      if (r > 3) ctx.stroke();
+    }
+    ctx.globalAlpha = 1;
+  }
+}
+
 /**
  * Зоны, дороги, стены, пути, разброс, объекты, подписи и заметки в координатах X(x), Y(z); k — пикселей на метр.
  * opts.labels = false — без подписей (в живом 2D-виде их рисует DOM), opts.hidden — Set скрытых id.
+ * opts.view = { x0, x1, z0, z1 } — видимая часть карты (живой вид, миникарта): объекты и разброс за ней пропускаются.
+ * opts.scatter — рисовать ли разброс; функция — нарисует его сама (живой вид берёт готовый слой).
  */
-export function drawEntities(ctx, world, { X, Y, k, fs = 12, labels = true, hidden = null, scatter = true }) {
+export function drawEntities(ctx, world, { X, Y, k, fs = 12, labels = true, hidden = null, scatter = true, view = null }) {
   const shown = (e) => !hidden || !hidden.has(e.id);
   const zones = world.zones.filter(shown), walls = world.walls.filter(shown), paths = world.paths.filter(shown);
   const objects = world.objects.filter(shown), notes = world.notes.filter(shown);
@@ -332,24 +356,13 @@ export function drawEntities(ctx, world, { X, Y, k, fs = 12, labels = true, hidd
   }
 
   // --- разброс: кроны деревьев, кусты, камни ---
-  for (const [id, list] of Object.entries(scatter ? world.scatter ?? {} : {})) {
-    const p = PRESET_BY_ID[id];
-    if (!p) continue;
-    ctx.fillStyle = p.color;
-    ctx.strokeStyle = 'rgba(0,0,0,0.45)';
-    ctx.lineWidth = 1;
-    ctx.globalAlpha = 0.85;
-    for (const [x, z, , sc] of list) {
-      const r = Math.max(1.5, (p.size[0] * sc * k) / 2);
-      ctx.beginPath(); ctx.arc(X(x), Y(z), r, 0, Math.PI * 2); ctx.fill();
-      if (r > 3) ctx.stroke();
-    }
-    ctx.globalAlpha = 1;
-  }
+  if (typeof scatter === 'function') scatter();
+  else if (scatter) drawScatter(ctx, world, { X, Y, k, view });
 
   // --- объекты ---
   const labelled = [];
   for (const o of objects) {
+    if (!inView(view, o.pos[0], o.pos[2], Math.hypot(o.size[0], o.size[2]) + 20 / k)) continue;
     const p = PRESET_BY_ID[o.preset];
     const cx = X(o.pos[0]), cy = Y(o.pos[2]);
     const a = o.rotY * Math.PI / 180;
