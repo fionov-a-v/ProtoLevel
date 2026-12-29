@@ -13,7 +13,7 @@ namespace ProtoLevel.Importer
 {
     public partial class ProtoLevelImporter
     {
-        internal const string Version = "0.4.1";
+        internal const string Version = "0.5.0";
         ProtoLevelWorld world;
         bool updating, migrating;
         ReimportPlan plan;

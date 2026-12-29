@@ -1,4 +1,4 @@
-# ProtoLevel Importer для Unity
+# ProtoLevel Importer для Unity 0.5.0
 
 [English](README.md) · **Русский**
 
@@ -8,12 +8,12 @@
 ## Установка
 
 Window → Package Manager → «+» → **Add package from git URL…** →
-`https://github.com/fionov-a-v/ProtoLevel.git?path=/unity/com.protolevel.importer#unity-v0.4.1`
+`https://github.com/fionov-a-v/ProtoLevel.git?path=/unity/com.protolevel.importer#unity-v0.5.0`
 
-Метка `#unity-v0.4.1` закрепляет релиз; без неё ставится последний код из `main`. Чтобы обновиться, поменяйте метку в
+Метка `#unity-v0.5.0` закрепляет релиз; без неё ставится последний код из `main`. Чтобы обновиться, поменяйте метку в
 `Packages/manifest.json`. Все версии и что в них изменилось — в [релизах](https://github.com/fionov-a-v/ProtoLevel/releases).
 
-Из файла: скачайте `com.protolevel.importer-0.4.1.tgz` из [релиза](https://github.com/fionov-a-v/ProtoLevel/releases/tag/unity-v0.4.1), положите его внутрь
+Из файла: скачайте `com.protolevel.importer-0.5.0.tgz` из [релиза](https://github.com/fionov-a-v/ProtoLevel/releases/tag/unity-v0.5.0), положите его внутрь
 проекта (например, в `Packages/`) и выберите «+» → **Add package from tarball…**. Unity запоминает путь к файлу, так что
 не перемещайте его.
 
@@ -115,6 +115,10 @@ ProtoLevel · <имя мира>     ProtoLevelWorld: имя, файл-источ
   Тайлы ставятся в мировые координаты эскиза, даже если угол карты отрицательный.
 - Слои ProtoLevel становятся TerrainLayer-ами с однотонной текстурой. Замените текстуры в
   `Assets/ProtoLevel/<мир>/Terrain/*.terrainlayer` на свои: обновление сохраняет существующие слои.
+- Импорт и обновление учитывают высоты точек дороги. У неврезанной дороги `null` в массиве `heights`
+  означает высоту рельефа. Чтобы увидеть приподнятое полотно, включите **Strip mesh for roads (over the terrain)**.
+  У врезанной дороги полотно следует экспортированному рельефу по всей длине, включая участки между точками.
+- Канава уже вырезана в экспортированном рельефе. Её ось отмечает `ProtoLevelPath` с типом `ditch`.
 - Дороги рисуются на террейне отдельным слоем для каждого покрытия: `road_asphalt`, `road_gravel`,
   `road_dirt`, `road_trail`. Реки рисуются слоем `water` и вдобавок получают меш-полосу воды.
   Если реку врезали в рельеф в редакторе, гладь воды ровная и стоит внутри русла.

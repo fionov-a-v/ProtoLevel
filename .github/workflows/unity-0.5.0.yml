@@ -1,0 +1,75 @@
+name: Unity importer 0.5.0
+
+on:
+  push:
+    tags: ['unity-v0.5.0']
+
+jobs:
+  publish:
+    if: github.repository == 'fionov-a-v/ProtoLevel' && github.event.created
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Package the tagged importer and verify the tar tested in Unity
+        shell: python
+        run: |
+          import gzip, hashlib, io, json, os, tarfile
+          from pathlib import Path
+
+          root = Path('unity/com.protolevel.importer')
+          package = json.loads((root / 'package.json').read_text(encoding='utf-8'))
+          version = package['version']
+          if os.environ['GITHUB_REF_NAME'] != f'unity-v{version}':
+              raise SystemExit('Tag and package version differ')
+          archive = io.BytesIO()
+          with tarfile.open(fileobj=archive, mode='w', format=tarfile.PAX_FORMAT) as tar:
+              for path in sorted((p for p in root.rglob('*') if p.is_file()), key=Path.as_posix):
+                  data = path.read_bytes()
+                  entry = tarfile.TarInfo('package/' + path.relative_to(root).as_posix())
+                  entry.mode = 0o644
+                  entry.size = len(data)
+                  tar.addfile(entry, io.BytesIO(data))
+          data = archive.getvalue()
+          # Check the uncompressed tar so the host zlib version cannot affect verification.
+          if hashlib.sha256(data).hexdigest() != '14cfd76c10b27f49bc31a5ad3278dfe3c4c32dcb3c3fbd17bd2d4fc569ee3cf4':
+              raise SystemExit('Package contents differ from the tested archive')
+          with open(f'com.protolevel.importer-{version}.tgz', 'wb') as out:
+              with gzip.GzipFile(filename='', fileobj=out, mode='wb', mtime=0) as gz:
+                  gz.write(data)
+
+      - name: Publish the verified package
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cat > "$RUNNER_TEMP/notes.md" <<'NOTES'
+          ## Road elevations on import and update
+
+          - Fixed elevations in `heights` now drive road points and the optional strip mesh. Unset points follow the terrain.
+          - Carved roads follow the exported ground profile between points. Ditch cuts are already part of the terrain.
+          - Reimport detects height-only edits even when X and Z stay the same.
+
+          ## Install or update
+
+          In Unity Package Manager, choose **Add package from git URL…** and paste
+
+          ```
+          https://github.com/fionov-a-v/ProtoLevel.git?path=/unity/com.protolevel.importer#unity-v0.5.0
+          ```
+
+          Or download `com.protolevel.importer-0.5.0.tgz` below and choose **Add package from tarball…**.
+          To upgrade an existing Git install, change the tag in `Packages/manifest.json` to `#unity-v0.5.0`.
+
+          ## Verification
+
+          30 EditMode tests passed in Unity 6000.7.0f1 with the tarball installed, including an import, update and comparison with a fresh import.
+
+          [English guide](https://github.com/fionov-a-v/ProtoLevel/blob/unity-v0.5.0/unity/com.protolevel.importer/README.md) · [Инструкция на русском](https://github.com/fionov-a-v/ProtoLevel/blob/unity-v0.5.0/unity/com.protolevel.importer/README.ru.md)
+          NOTES
+          gh release create "$GITHUB_REF_NAME" com.protolevel.importer-0.5.0.tgz \
+            --verify-tag --title "Unity importer 0.5.0" --notes-file "$RUNNER_TEMP/notes.md"

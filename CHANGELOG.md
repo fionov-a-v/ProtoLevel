@@ -14,6 +14,20 @@ versions. Downloads are on [Releases](https://github.com/fionov-a-v/ProtoLevel/r
 
 ## Editor
 
+### 2026-12-29
+
+- **Road elevation.** Set an elevation in meters for any point or choose **Follow terrain**. Editing a point's elevation
+  raises or lowers the ground under the road. Set the maximum grade in parts per thousand (‰). If two fixed points
+  require a steeper grade, the editor shows the required grade and leaves the terrain unchanged.
+- **Terrain → Ditch.** Choose depth, top and bottom widths and an edge profile, then draw the centerline.
+  Editing or deleting the ditch updates the terrain. The River tool has also moved to Terrain.
+- **Contours** replaces Lasso in the Terrain panel. Closing an outline opens a dialog with the elevation at the
+  first point. The ground stays unchanged until you apply the settings. Click a contour to edit it again.
+- When extending the map with **Continue edge terrain** off, choose the elevation of the new strip.
+  It defaults to the map's base height.
+- Fast brush strokes now leave a continuous trail. The 2D view redraws only the affected area while painting.
+- Where a player route overlaps a road, click the line to select the route or the edge to select the road.
+
 ### 2026-12-26
 
 - **Ctrl+S saves to the opened file** in Chrome, Edge and other Chromium browsers on desktop, with no new copies in
@@ -86,6 +100,14 @@ versions. Downloads are on [Releases](https://github.com/fionov-a-v/ProtoLevel/r
 
 Package `com.protolevel.importer`, folder [unity/com.protolevel.importer](unity/com.protolevel.importer/README.md).
 
+### [0.5.0](https://github.com/fionov-a-v/ProtoLevel/releases/tag/unity-v0.5.0) (2026-12-29)
+
+- The importer reads road point elevations from `heights`. On uncarved roads, points without an override
+  follow the terrain. Carved roads follow the finished profile in the exported terrain.
+- Reimport detects elevation changes even when X and Z stay the same. It updates `ProtoLevelPath` points
+  and the optional road mesh.
+- Tested in Unity 6000.7.0f1 with a local `.tgz` install, a road update and a ditch import.
+
 ### 0.4.1 (2026-12-21)
 
 - Builds in Unity 6.7: the reimport plan cache no longer uses `GetInstanceID()`.
@@ -131,6 +153,12 @@ First release; in development since 2026-12-12.
 ## MCP server
 
 [mcp/server.mjs](mcp/server.mjs), Node 22, no dependencies. Runs from the repository; not published separately.
+
+### 0.2.0 (2026-12-29)
+
+- `draw_path` with `kind: "ditch"` cuts a ditch into the terrain. Set `depth`, `width`, `bottomWidth` and `edge`
+  to shape the profile. Editing, moving or deleting a ditch updates the ground in both live and project file modes.
+- `carve_path` reports an error if fixed road elevations conflict with the grade limit.
 
 ### 0.1.0 (2026-12-13)
 

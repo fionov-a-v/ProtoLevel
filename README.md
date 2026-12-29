@@ -19,7 +19,7 @@ and the whole blockout exports to glTF (`.glb`) for Blender, Godot, Unreal and o
 
 ### Contours, river and road · 17 s
 
-Trace a plateau with the lasso and raise it to 15 m. Carve a riverbed and grade the slope for a gravel road.
+Trace a plateau with the Contours tool and raise it to 15 m. Carve a riverbed and grade the slope for a gravel road.
 
 ![Editing a contour and carving a river and road into the terrain](docs/media/terrain.webp)
 
@@ -91,32 +91,38 @@ WebGL: `bash tests/mk_smoke.sh`.
   It works with the brush or with a box: switch to **Box** (or press 8 again) and drag a rectangle to set the step in
   all of it. While Detail is selected, the 3D view colors the terrain by grid step. Large flat maps take several times
   less memory and file space.
-- **Contours (lasso, H):** the Lasso brush (7) outlines an area — freehand by dragging, or by points with clicks
-  (press 7 again to switch; close with a click on the first point, Enter or a double-click) — and turns it into a contour — a plateau at the chosen
-  level with a transition around it: smooth, straight, convex, concave or cliff, with its width, outside or inside
-  the outline. H toggles the contour view: terrain isolines plus the contour outlines. Contours stay editable — drag
-  the outline or its points, change the level or the transition, and the terrain is recomputed; deleting a contour
-  restores the terrain that was under it. Select two neighbor contours (one inside the other) with Shift+click to
-  add intermediate contours between them: the count or the step, and the spacing — even, denser at the outer or the
-  inner one, or in the middle. Contours are saved in the project file; exports get the resulting terrain.
+- **Terrain → Contours (7).** Draw freehand or press 7 again to place individual points. Close the outline by
+  clicking its first point, pressing Enter or double-clicking. The dialog starts with the elevation at the first point.
+  Set the elevation, slope profile, width and side, then click **Apply** to change the terrain.
+  Click a contour to edit it, drag the outline or its points, or delete it to restore the ground underneath.
+  H toggles contours and isolines. Shift-click two nested contours to add intermediate ones by count or interval.
+  The project stores the contours. Exports include the resulting terrain.
 - **Terrain heights:** the “Terrain heights…” dialog in the World panel sets the height ceiling, raises or
   lowers the whole terrain and scales the relief; objects and notes can stay on the ground. Undoable.
 - **Objects:** 22 presets (blockout, buildings, vegetation, rocks, props, gameplay), G/R/S gizmo, snapping to the grid and to the ground.
 - **Walls (W):** wall, half wall, fence, cliff, invisible boundary; drawn as polylines that follow the terrain.
 - **Zones (Z):** area, combat, safe, trigger, spawn zone, quest, restricted; highlighted right on the ground.
-- **Paths (P):** player route, patrol, arrow, road, river; the direction is shown with arrows. A path or a wall can be
+- **Path (P).** Draw a player route, patrol, arrow or road. Where a route follows a road, click the route line
+  to select it or click near the road edge to select the road. A path or a wall can be
   extended: select it and click the **＋** icon at either end, or start drawing the same kind from its end.
 - **Scatter (L):** a brush that plants forests, bushes and rocks by the thousand. Set the density, the height range in meters
   for each kind (say, trees 6–12 m), and keep plants off roads, water and steep slopes. Shift erases.
-- **Rivers and tributaries:** a river's width can change from point to point. Drag the blue points on the banks, or
+- **Terrain → Ditch.** Set the depth, top and bottom widths and edge profile. Draw a line and press Enter to dig.
+  Moving, reshaping or deleting the ditch updates the ground.
+- **Terrain → River.** Place points downstream, press Enter, then select **Carve into terrain** to dig the bed.
+  A river's width can change from point to point. Drag the blue points on the banks, or
   type the width of the selected point in the inspector, so the river spreads out into a pool or narrows into a channel.
   If the river is carved, its bed is re-dug right away when you change the width or move points: where the new bed
   follows the old one, the water keeps its level, and the old bed off to the side is filled in.
   Drag a river's end onto another river and it snaps to that river's axis: the river becomes a tributary. A tributary
   follows the main river when you move it.
-- **Carving into the terrain:** the **Carve into terrain** button on a road levels the roadbed and limits the grade by
-  surface (asphalt 8 %, gravel 12 %, dirt 15 %, trail 30 %), with smooth slopes on the sides. On a river it digs a
-  riverbed as wide as the river, where the water never flows uphill. A tributary meets the main river's water level and
+- **Road elevation.** Roads follow the terrain by default. Select a point on the map or in the inspector and enter
+  its elevation in meters. The terrain adjusts to the road. **Follow terrain** clears the override.
+  **Max grade, ‰** sets the maximum rise in meters per kilometer. For example, 40‰ means 4%.
+  If two fixed points require a steeper grade, the editor identifies them and leaves the terrain unchanged.
+- **Carve into terrain** levels the roadbed and blends the shoulders into the surrounding ground.
+  An empty grade field uses the surface limit of 80‰ for asphalt, 120‰ for gravel, 150‰ for dirt or 300‰ for trails.
+  On a river the button digs a riverbed as wide as the river, where the water never flows uphill. A tributary meets the main river's water level and
   does not fill in its bed. Carving the main river again re-carves its tributaries. The inspector shows the road's
   current grade. When a carved road is moved or its width changes, it is carved again along the new line, and the old
   cut is smoothed back into the ground around it. Reshaping the terrain under a carved road with a brush marks it as no
@@ -126,8 +132,8 @@ WebGL: `bash tests/mk_smoke.sh`.
 - **Extending the map:** start small (64 m). Move the camera to the edge, and “＋ 128 256 512 [custom] m” appears
   there: click a number, or type your own whole number of meters (up to 10 000) and press Enter. The N/S/W/E buttons
   in the World panel use the same steps. By default the edge terrain continues. Untick **Continue edge terrain** (next to
-  the steps, or in the pill at the edge) to get flat ground at the map's base height instead, with a smooth 32 m
-  transition from the edge; the base height is set right there. Objects keep their coordinates, and the extension can
+  the steps, or in the pill at the edge) to set the elevation of the new flat strip. It defaults to the map's base height
+  and blends into the old edge over 32 m. Editing the field leaves the map's base height unchanged. Objects keep their coordinates, and the extension can
   be undone. The map size has no fixed limit; very large maps are limited by the browser's memory.
 - **Notes (N):** sticky notes in the world; clicking an object attaches the note to it.
 - **Shape editing:** drag points with the mouse, a gray midpoint adds a vertex, Del removes one; drag the whole shape;
@@ -183,12 +189,13 @@ The format is described in [docs/WORLD_FORMAT.md](docs/WORLD_FORMAT.md); the mac
 
 Export the village from the first demo as a ZIP and open it via **Tools → ProtoLevel → Import World…**.
 
-Non-destructive reimport updates entities by ID and preserves Unity edits in unchanged terrain areas.
+Importer **0.5.0** reads road point elevations on import and update. The terrain already includes ditch cuts.
+Reimport matches entities by ID and preserves Unity edits in unchanged terrain areas.
 
 The importer package is [unity/com.protolevel.importer](unity/com.protolevel.importer/README.md) (Unity 2021.3+,
 Built-in/URP/HDRP). To add it: Window → Package Manager → “+” → **Add package from git URL…** →
-`https://github.com/fionov-a-v/ProtoLevel.git?path=/unity/com.protolevel.importer#unity-v0.4.1`
-(the tag pins a release). You can also install the `.tgz` from the [release](https://github.com/fionov-a-v/ProtoLevel/releases/tag/unity-v0.4.1), or use
+`https://github.com/fionov-a-v/ProtoLevel.git?path=/unity/com.protolevel.importer#unity-v0.5.0`
+(the tag pins a release). You can also install the `.tgz` from the [release](https://github.com/fionov-a-v/ProtoLevel/releases/tag/unity-v0.5.0), or use
 Add package from disk → `unity/com.protolevel.importer/package.json` from a clone of the repository.
 To import: Tools → ProtoLevel → Import World… → pick `<name>_export.zip` → **Import into the open scene**.
 
@@ -228,7 +235,7 @@ ProtoLevel · <world name>   extras: format, bounds, groups
 
 ## AI agents: Claude and others edit the world (MCP)
 
-ProtoLevel includes an [MCP](https://modelcontextprotocol.io) server. Claude Desktop, Claude Code and other MCP clients
+ProtoLevel includes an [MCP](https://modelcontextprotocol.io) server **0.2.0**. Claude Desktop, Claude Code and other MCP clients
 read and edit the open world directly: they place houses, draw roads, zones and walls, shape hills and pits, and plant
 forests. Every edit appears in the editor right away and is one Ctrl+Z step. The server needs only Node.js 22+
 (no `npm install`).
@@ -259,7 +266,8 @@ The AI gets these tools:
 - reading: `get_status`, `get_brief`, `get_catalog`, `get_world_json`, `find_entities`, `get_entities`, `sample_terrain`
   (heights, slopes, surface), and with the editor only, `get_map_image` (topdown.png), `get_selection` (what you
   selected) and `show_entities` (select and frame for you);
-- editing: `place_objects`, `draw_wall`, `draw_zone`, `draw_path` (roads and rivers can be carved into the terrain),
+- editing: `place_objects`, `draw_wall`, `draw_zone`, `draw_path` (carve roads and rivers or use
+  `kind: "ditch"` with `width`, `bottomWidth`, `depth` and `edge` to dig a ditch),
   `add_note`, `create_group`, `update_entities`, `move_entities`, `delete_entities`, `carve_path`, `shape_terrain`
   (a contour: plateau, hill or pit that stays editable), `paint_terrain`, `scatter`, `clear_scatter`.
 
@@ -310,7 +318,7 @@ js/editor/        the app itself: state.js (shared state), scene.js (Three.js se
                   autosave, entities), selection.js, operations.js, tools.js, input.js, view.js,
                   view2d-mode.js (no-WebGL mode, minimap), files.js (save/export/new world), panels:
                   left-panel.js, groups.js, underlay.js, prefabs.js, scene-list.js, inspector.js,
-                  playtest-mode.js (walk mode), contours-mode.js (lasso and contours), mcp-link.js (AI agent link)
+                  playtest-mode.js (walk mode), contours-mode.js (contours), mcp-link.js (AI agent link)
 js/ai/            world operations and tool descriptions for AI agents, shared by the editor and the MCP server
 mcp/              MCP server (Node 22, no dependencies): stdio for the AI app, WebSocket to the editor tab
 js/i18n.js        interface translation: t(), tn(), browser language, switcher

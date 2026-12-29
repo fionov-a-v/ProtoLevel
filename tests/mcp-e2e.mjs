@@ -113,6 +113,7 @@ await test('mcp: initialize, список инструментов, неизве
   const init = await S.rpc('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'e2e', version: '1' } });
   eq(init.result.protocolVersion, '2025-06-18');
   eq(init.result.serverInfo.name, 'protolevel');
+  eq(init.result.serverInfo.version, '0.2.0');
   ok(init.result.capabilities.tools);
   ok(/Ctrl\+Z/.test(init.result.instructions));
   const old = await S.rpc('initialize', { protocolVersion: '1999-01-01', capabilities: {} });

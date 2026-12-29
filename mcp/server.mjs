@@ -23,7 +23,7 @@ console.log = console.info = console.debug = console.error;
 const log = (...a) => process.stderr.write(`[protolevel-mcp] ${a.join(' ')}\n`);
 
 const ROOT = realpathSync(fileURLToPath(new URL('..', import.meta.url)));
-const VERSION = '0.1.0'; // версия MCP-сервера (протокол редактор ↔ сервер описан в js/editor/mcp-link.js)
+const VERSION = '0.2.0'; // версия MCP-сервера (протокол редактор ↔ сервер описан в js/editor/mcp-link.js)
 
 // ---------- параметры ----------
 const HELP = `ProtoLevel MCP server ${VERSION}

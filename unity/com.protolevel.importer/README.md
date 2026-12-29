@@ -1,4 +1,4 @@
-# ProtoLevel Importer for Unity
+# ProtoLevel Importer for Unity 0.5.0
 
 **English** · [Русский](README.ru.md)
 
@@ -8,12 +8,12 @@ Works in Unity 2021.3 and later with the Built-in pipeline, URP and HDRP.
 ## Installation
 
 Window → Package Manager → "+" → **Add package from git URL…** →
-`https://github.com/fionov-a-v/ProtoLevel.git?path=/unity/com.protolevel.importer#unity-v0.4.1`
+`https://github.com/fionov-a-v/ProtoLevel.git?path=/unity/com.protolevel.importer#unity-v0.5.0`
 
-The `#unity-v0.4.1` tag pins a release; without it you get the latest code from `main`. To update, change the tag in
+The `#unity-v0.5.0` tag pins a release; without it you get the latest code from `main`. To update, change the tag in
 `Packages/manifest.json`. All versions and what changed in each: [Releases](https://github.com/fionov-a-v/ProtoLevel/releases).
 
-From a file: download `com.protolevel.importer-0.4.1.tgz` from the [release](https://github.com/fionov-a-v/ProtoLevel/releases/tag/unity-v0.4.1), put it inside
+From a file: download `com.protolevel.importer-0.5.0.tgz` from the [release](https://github.com/fionov-a-v/ProtoLevel/releases/tag/unity-v0.5.0), put it inside
 your project (for example in `Packages/`), then "+" → **Add package from tarball…**. Unity keeps the path to the file,
 so leave it there.
 
@@ -113,6 +113,10 @@ Assets (TerrainData, layers, materials, meshes) are created in `Assets/ProtoLeve
   Tiles are placed at the sketch's world coordinates, even when the map corner is negative.
 - ProtoLevel layers become TerrainLayers with a plain color texture. Replace the textures in
   `Assets/ProtoLevel/<world>/Terrain/*.terrainlayer` with your own: existing layers survive updates.
+- Road points with explicit elevations keep their height on import and update. On an uncarved road,
+  `null` entries in `heights` follow the terrain. Enable **Strip mesh for roads (over the terrain)** to see a raised road above the ground.
+  On carved roads the importer follows the exported terrain along the whole road, including between control points.
+- Ditches are already cut into the exported terrain. A `ProtoLevelPath` with kind `ditch` marks the centerline.
 - Roads are painted on the terrain with a separate layer per surface: `road_asphalt`, `road_gravel`,
   `road_dirt`, `road_trail`. Rivers are painted with the `water` layer and also get a water strip mesh.
   If a river was carved into the terrain in the editor, the water surface is flat and sits inside the riverbed.

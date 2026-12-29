@@ -287,7 +287,7 @@ namespace ProtoLevel.Tests
             foreach (var g in world.GetComponentsInChildren<ProtoLevelGenerated>()) Object.DestroyImmediate(g);
             options.migrationSketchWins = true;
             UpdateWorld();
-            Assert.AreEqual("0.4.1", world.importerVersion);
+            Assert.AreEqual("0.5.0", world.importerVersion);
             Assert.AreEqual(10, world.GetComponentInChildren<Terrain>().terrainData.treeInstanceCount);
             Assert.AreSame(world, world.Find("a").owner);
             Assert.AreEqual(5, world.Find("b").transform.position.x);
