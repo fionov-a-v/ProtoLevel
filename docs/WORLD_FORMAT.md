@@ -130,6 +130,10 @@ in `refs`, `attachedTo` and in a conversation with an AI. Renaming an id in the 
   (for example, spawns inside a combat zone).
 - **Path** (`paths`): a polyline `points` on the ground, **direction = point order**. `width > 0` is a strip
   (road, river), `0` is a line. `closed: true` is a loop (a circular patrol). `refs` are who walks the path.
+  Roads can specify `heights`, an array of absolute elevations in meters with one entry per point.
+  A `null` entry follows the terrain. Omitting the array makes the entire road follow the terrain.
+  Optional `maxGradePermille` limits the grade during carving in parts per thousand (40 means 4%, 0 means flat).
+  The default depends on the surface. Carving is skipped if fixed elevations conflict with the limit.
   A river may have `widths` and `joins` (see “River width and tributaries”).
 - **Note** (`notes`): text `text` at point `pos` `[x, y, z]`. `attachedTo` is the id of the element the note refers
   to (or `null`).
@@ -150,7 +154,12 @@ An importer that does not know a layer can use its `color`.
 `spawn_area` spawn zone, `quest` quest area, `restricted` restricted area.
 
 **Path kinds** (`kind`): `route` player route, `patrol` patrol, `arrow` designer pointer,
-`road` road, `river` river (6 m, flows in point order).
+`road` road, `river` river (6 m, flows in point order), `ditch` ditch.
+
+A ditch cuts into the terrain when drawn. Its top width (`width`), floor width (`bottomWidth`) and depth below
+local ground (`depth`) default to 4, 1 and 1 meters respectively. The `edge` profile is one of `smooth`, `linear`,
+`convex`, `concave` or `cliff`. Exported terrain already includes the cut. Where the floor reaches zero,
+`clipped` stores [x, z, actual cut depth] triples for restoring the ground on edits.
 
 **Road surface** (`surface`, only on paths with `kind: "road"`). The default width depends on the surface:
 
@@ -192,7 +201,7 @@ The full list is in `scatter.json`:
 ### Carved roads and rivers
 
 A `road` or `river` path may have `carved: true`. It means the terrain under it has already been leveled with the
-**Carve into terrain** button, and `terrain_height.raw` includes that. Under a road there is a flat roadbed with a
+**Carve into terrain** button or by editing a road point elevation, and `terrain_height.raw` includes that. Under a road there is a flat roadbed with a
 limited grade; under a river, a riverbed `min(3, max(1, width / 4))` m deep, where `width` is the river's width at that
 spot. The riverbed never goes below 0.1 m: where the water is too low for the full depth, it stands higher and the banks
 are raised to it. When a carved road or river is moved or its width changes, the editor carves it again under the new

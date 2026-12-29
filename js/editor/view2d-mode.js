@@ -12,7 +12,7 @@ import { brushRing, canvas, handlesGroup, orbit, persp, ruler, top, viewport } f
 import { selectedEnts } from './selection.js';
 import { findEnt } from './world.js';
 import { snapXZ } from './tools.js';
-import { detailZoneBox, pointerInside } from './input.js';
+import { detailZoneBox, pointerInside, stroke } from './input.js';
 import { updateOrtho } from './view.js';
 import { drawPlaytest2D } from './playtest-mode.js';
 import { contourStep2D, drawContours2D } from './contours-mode.js';
@@ -63,7 +63,7 @@ export function draw2D() {
   ctx.fillRect(0, 0, w, h);
   const T = app.world.terrain, b = T.bounds;
   ctx.imageSmoothingEnabled = kv < 6;
-  ctx.drawImage(terrainBase(T, { step: contourStep2D() }).canvas, X(b.minX), Y(b.maxZ), T.sizeX * kv, T.sizeZ * kv);
+  ctx.drawImage(terrainBase(T, { step: contourStep2D(), stroke }).canvas, X(b.minX), Y(b.maxZ), T.sizeX * kv, T.sizeZ * kv);
   const ul = underlayDrawable();
   if (ul) {
     const [x0, z0, x1, z1] = ul.rect;
@@ -122,7 +122,7 @@ export function draw2D() {
     // при продлении — цвет продлеваемой стены/пути
     const ext = app.draft.extend ? findEnt(app.draft.extend.id)?.e : null;
     const color = app.draft.type === 'wall' ? WALL_BY_ID[ext?.type ?? state.wallType].color : app.draft.type === 'zone' ? ZONE_BY_ID[state.zoneKind].color
-      : pathColor(ext ?? { kind: state.pathKind, surface: state.roadSurface });
+      : pathColor(ext ?? { kind: state.terrainLine ?? state.pathKind, surface: state.roadSurface });
     ctx.beginPath();
     pts.forEach(([x, z], i) => (i ? ctx.lineTo(X(x), Y(z)) : ctx.moveTo(X(x), Y(z))));
     if (app.draft.type === 'zone' && pts.length > 2) ctx.closePath();

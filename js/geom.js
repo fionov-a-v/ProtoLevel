@@ -96,3 +96,19 @@ export function sectorName(x, z, b) {
   const r = Math.min(2, Math.max(0, Math.floor(((z - b.minZ) / (b.maxZ - b.minZ)) * 3)));
   return t(SECTORS[r][c]);
 }
+
+/** Высоты в отсчётах sampleAlong/sampleBand. null оставляет обычную драпировку по земле. */
+export function roadProfile(terrain, points, closed, heights, step = 1) {
+  if (!heights) return null;
+  const levels = points.map(([x, z], i) => heights[i] ?? terrain.heightAt(x, z));
+  const result = [];
+  segmentsOf(points, closed).forEach(([a, b], i) => {
+    const j = (i + 1) % points.length;
+    const fixed = heights[i] != null || heights[j] != null;
+    const n = Math.max(1, Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / step));
+    for (let k = 0; k < n; k++) result.push(fixed ? levels[i] + (levels[j] - levels[i]) * k / n : null);
+  });
+  const last = closed && points.length > 2 ? 0 : points.length - 1;
+  result.push(heights[last] ?? null);
+  return result;
+}

@@ -19,7 +19,9 @@ export const state = {
   wallType: 'wall',
   zoneKind: 'combat',
   pathKind: 'route',
+  terrainLine: null, // ditch | river — рисуются ломаной из панели рельефа
   roadSurface: 'dirt',
+  ditch: { width: 4, depth: 1, bottomWidth: 1, edge: 'smooth' },
   scatterPresets: ['tree'],
   scatterRadius: 15,
   scatterDensity: 1,
@@ -27,6 +29,7 @@ export const state = {
   scatterAvoid: true,
   scatterSlope: true,
   extendStep: 128,          // шаг расширения для кнопок С/Ю/З/В панели «Мир», м
+  extendHeight: null, // null — базовая высота текущей карты
   extendKeep: true,         // новая полоса продолжает рельеф края (иначе — ровная, на базовой высоте карты)
   minimap: true,
   panel: 'select',          // панель слева: инструмент, 'objects' или 'world'

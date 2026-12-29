@@ -965,6 +965,7 @@ export class Terrain {
 
   /** Довести отрисовку до данных: перестроить куски с новым делением, обновить вершины изменённых листьев. */
   _syncMesh() {
+    if (this._batchBrush) { this._meshPending = true; return; }
     this.version++;
     if (!this._chunks) return;
     for (const c of this._rebuild) this._buildChunk(this._chunks[c]);
@@ -1392,6 +1393,15 @@ export class Terrain {
       }
     }
     return any ? this.writeRegion(r, { coarsen: false }) : 0;
+  }
+
+  /** Несколько отпечатков между кадрами меняют данные сразу, а геометрию обновляют один раз. */
+  batchBrush(draw) {
+    this._batchBrush = true;
+    try { draw(); } finally {
+      this._batchBrush = false;
+      if (this._meshPending) { this._meshPending = false; this._syncMesh(); }
+    }
   }
 
   /** Конец мазка: укрупнить плитки, которые кисть раздробила. Возвращает, было ли что укрупнять. */

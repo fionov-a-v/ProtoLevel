@@ -63,6 +63,11 @@ export function deleteSelected() {
     history.record();
     const old = pts.map((p) => [...p]);
     pts.splice(app.activeVertex.index, 1);
+    if (f.e.heights) {
+      f.e.heights.splice(app.activeVertex.index, 1);
+      if (!f.e.heights.some(Number.isFinite)) delete f.e.heights;
+    }
+    if (f.e.kind === 'road') delete f.e.carved;
     if (f.type === 'path') keepWidths(f.e, old);
     app.activeVertex = null;
     rebuildVis(app.selectedId);

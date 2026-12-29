@@ -207,3 +207,16 @@ test('ai-ops: чтение — find, get, catalog, brief, world_info не мен
   fails(w, 'nope', {}, /Unknown operation/);
   ok(findEntity(w, 'wall_01'));
 });
+
+test('ai-ops: канава меняет грунт один раз и засыпается при удалении', () => {
+  const w = world();
+  const r = run(w, 'draw_path', { id: 'ditch_test', kind: 'ditch', points: [[10, 20], [60, 20]],
+    width: 6, depth: 2, bottomWidth: 2, edge: 'linear' });
+  ok(r.changes.terrain);
+  near(w.terrain.heightAt(30, 20), 3);
+  near(w.terrain.heightAt(30, 22), 4);
+  run(w, 'update_entities', { updates: [{ id: 'ditch_test', depth: 3 }] });
+  near(w.terrain.heightAt(30, 20), 2);
+  run(w, 'delete_entities', { ids: ['ditch_test'] });
+  near(w.terrain.heightAt(30, 20), 5);
+});

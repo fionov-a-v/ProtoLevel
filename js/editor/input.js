@@ -175,7 +175,7 @@ canvas.addEventListener('pointermove', (e) => {
     panDrag.x = e.clientX; panDrag.y = e.clientY;
     updateOrtho();
   }
-  if (stroke) stroke.invert = e.shiftKey;
+  if (stroke) { stroke.invert = e.shiftKey; return; } // одна трассировка за кадр
   if (zoneSel) zoneSel.invert = e.shiftKey;
   if (boxSel) { boxSel.x1 = e.clientX; boxSel.y1 = e.clientY; updateBoxEl(); return; }
   updateHover();
@@ -206,6 +206,9 @@ canvas.addEventListener('pointermove', (e) => {
     }
   }
   if (vdrag && app.hit) {
+    if (!vdrag.moved && Math.hypot(e.clientX - vdrag.x, e.clientY - vdrag.y) < 3) return;
+    if (!vdrag.moved) history.record();
+    vdrag.moved = true;
     const f = findEnt(app.selectedId);
     if (f) {
       let { x, z } = snapXZ(app.hit.x, app.hit.z);
@@ -303,7 +306,7 @@ canvas.addEventListener('pointerdown', (e) => {
       }
       history.record();
       // dabs — где мазок менял высоты: врезанные дороги там уже не ровные (uncarveUnder)
-      stroke = { target: state.flattenFixed ? state.flattenHeight : app.hit.y, invert: e.shiftKey, dabs: [] };
+      stroke = { target: state.flattenFixed ? state.flattenHeight : app.hit.y, invert: e.shiftKey, dabs: [], last: app.hit, started: false };
       canvas.setPointerCapture(e.pointerId);
       return;
     }
@@ -320,7 +323,7 @@ canvas.addEventListener('pointerdown', (e) => {
   if (h && app.hit) {
     const f = findEnt(app.selectedId);
     const pts = ptsOf(f.type, f.e);
-    history.record();
+    if (h.mid || h.bank !== undefined) history.record();
     if (h.bank !== undefined) {
       app.activeVertex = { id: app.selectedId, index: h.bank };
       wdrag = { index: h.bank };
@@ -334,12 +337,14 @@ canvas.addEventListener('pointerdown', (e) => {
       const { x, z } = snapXZ(app.hit.x, app.hit.z);
       const old = pts.map((p) => [...p]);
       pts.splice(h.insert, 0, [r2(x), r2(z)]);
+      if (f.e.heights) f.e.heights.splice(h.insert, 0, null);
       if (f.type === 'path') keepWidths(f.e, old); // у новой точки — ширина реки в этом месте
+      delete f.e.carved;
       index = h.insert;
       rebuildVis(app.selectedId);
     }
     app.activeVertex = { id: app.selectedId, index };
-    vdrag = { index, joins: f.e.joins };
+    vdrag = { index, joins: f.e.joins, moved: !!h.mid, x: e.clientX, y: e.clientY };
     canvas.setPointerCapture(e.pointerId);
     updateHandles();
     refreshInspectorValues();
@@ -367,7 +372,39 @@ canvas.addEventListener('dblclick', () => {
   if (state.tool === 'ruler' && ruler.active) { ruler.finish(); updateRuler(); }
 });
 
-window.addEventListener('pointerup', () => {
+// Соединяем соседние отсчёты даже при редких кадрах; сила задаётся за секунду, а не за отпечаток.
+export function paintStroke(dt, finish = false) {
+  updateHover();
+  const end = app.hit;
+  const start = stroke.last ?? end;
+  stroke.last = end;
+  if (!end) return;
+  const { brush, radius, strength, layer, detail } = state;
+  const dx = end.x - start.x, dz = end.z - start.z;
+  if (finish && stroke.started && !dx && !dz) return;
+  const steps = Math.max(1, Math.ceil(Math.hypot(dx, dz) / (radius * 0.4)));
+  const opts = { invert: stroke.invert, target: stroke.target, layer, detail };
+  const first = !stroke.started && (dx || dz) ? 0 : 1;
+  stroke.started = true;
+  const T = app.world.terrain;
+  const tick = dt / (steps + 1 - first);
+  T.batchBrush(() => {
+    for (let i = first; i <= steps; i++) {
+      const x = start.x + dx * i / steps, z = start.z + dz * i / steps;
+      const n = T.applyBrush(brush, x, z, radius, strength, tick, opts);
+      const last = stroke.dabs.at(-1);
+      if (n && brush !== 'paint' && (!last || last[2] !== radius ||
+        Math.hypot(last[0] - x, last[1] - z) > radius / 4)) stroke.dabs.push([x, z, radius]);
+    }
+  });
+  if (app.mode2d) {
+    const pad = radius + 2 * T.cell;
+    stroke.patch = { minX: Math.min(start.x, end.x) - pad, maxX: Math.max(start.x, end.x) + pad,
+      minZ: Math.min(start.z, end.z) - pad, maxZ: Math.max(start.z, end.z) + pad };
+  }
+}
+
+window.addEventListener('pointerup', (e) => {
   if (lassoActive()) lassoUp();
   if (zoneSel) {
     const box = detailZoneBox(), invert = zoneSel.invert;
@@ -376,6 +413,8 @@ window.addEventListener('pointerup', () => {
     updateHover();
   }
   if (stroke) {
+    updatePointer(e);
+    paintStroke(1 / 60, true);
     const roads = uncarveUnder(app.world, stroke.dabs);
     stroke = null;
     app.world.terrain.endStroke();
@@ -399,8 +438,8 @@ window.addEventListener('pointerup', () => {
       toast(f.e.joins ? tr('{id} впадает в {main}', { id: f.e.id, main: f.e.joins }) : tr('{id} больше не впадает в {main}', { id: f.e.id, main: vdrag.joins }));
       renderInspector();
     }
+    if (vdrag.moved) markDirty();
     vdrag = null;
-    markDirty();
   }
   if (bodyDrag) {
     if (!bodyDrag.moved) history.discard(); else { markDirty(); renderSceneList(); }

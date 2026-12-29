@@ -35,7 +35,7 @@ export function carvedBeds(world) {
     if ((p.kind !== 'river' && p.kind !== 'road') || !p.carved || p.points.length < 2) continue;
     out.set(p.id, {
       kind: p.kind, points: p.points.map((q) => [...q]), widths: [...widthsOf(p)], closed: !!p.closed, joins: p.joins ?? null,
-      ...(p.kind === 'road' ? { surface: p.surface } : {}),
+      ...(p.kind === 'road' ? { surface: p.surface, maxGradePermille: p.maxGradePermille, heights: p.heights?.slice() } : {}),
     });
   }
   return out;
@@ -143,6 +143,12 @@ export function scaleWidths(p, w) {
 
 /** После смены числа точек реки (вставка, удаление, правка списком): ширины перенести на новые точки. */
 export function keepWidths(p, oldPoints) {
+  // При вставке, удалении и продлении высота остаётся у прежней вершины.
+  if (p.heights && p.heights.length !== p.points.length) {
+    const byPoint = new Map(oldPoints.map((pt, i) => [pt.join(','), p.heights[i]]));
+    p.heights = p.points.map((pt) => byPoint.get(pt.join(',')) ?? null);
+    if (!p.heights.some(Number.isFinite)) delete p.heights;
+  }
   if (!p.widths) return;
   if (p.widths.length === p.points.length && oldPoints.length === p.points.length) return;
   const r = tidyWidths(remapWidths(oldPoints, p.widths, p.closed, p.points), p.points.length, p.width);

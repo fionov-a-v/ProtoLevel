@@ -5,17 +5,18 @@ import {
   ZONE_BY_ID, ZONE_KINDS, pathColor,
 } from '../catalog.js';
 import { polygonArea, polylineLength, r1, r2 } from '../geom.js';
-import { carvePath, gradeLimit, maxGrade } from '../carve.js';
+import { carvePath, gradeConflict, gradeLimit, maxGrade } from '../carve.js';
 import { MIN_RIVER_WIDTH, canJoin, keepWidths, riverById, scaleWidths, setWidthAt, syncJoins, tributariesOf, widthsOf } from '../rivers.js';
 import { tn, t as tr } from '../i18n.js';
 import { app } from './state.js';
-import { allIds, findEnt, history, markDirty, rebuildDraped, rebuildVis } from './world.js';
+import { allIds, findEnt, history, markDirty, rebuildDraped, rebuildVis, repaintOverlay } from './world.js';
 import { deleteSelected, dropToGround, duplicateSelected, focusSelected, renameEntity } from './operations.js';
 import { isMulti, select, selectedEnts, updateGizmo, updateHandles } from './selection.js';
 import { $, PTS_TYPES, esc, minPts, toast } from './common.js';
 import { applyGroupVisibility, createGroup, groupFromSelection, isLocked, renderGroups } from './groups.js';
 import { renderSceneList } from './scene-list.js';
-import { SIDES, TRANSITIONS, TRANSITION_BY_ID } from '../contours.js';
+import { ditchSettings } from '../io.js';
+import { DITCH_EDGES, SIDES, TRANSITIONS, TRANSITION_BY_ID } from '../contours.js';
 import { CONTOUR_COLOR, bindIntermediates, contourInfo, intermediatesHtml } from './contours-mode.js';
 
 // ======================= Инспектор =======================
@@ -46,6 +47,10 @@ const SPECS = {
     { f: 'surface', t: 'select', l: 'Покрытие дороги', options: ROAD_SURFACES, when: (e) => e.kind === 'road' }, // i18n-key
     { t: 'info', get: gradeInfo, when: (e) => e.kind === 'road' || e.kind === 'river' },
     { row: [['width', (e) => (e.widths ? 'Наибольшая ширина, м' : 'Ширина, м'), 0.5]] }, // i18n-key
+    { row: [['depth', 'Глубина, м', 0.1], ['bottomWidth', 'Ширина дна, м', 0.1]], when: (e) => e.kind === 'ditch' }, // i18n-key
+    { f: 'edge', t: 'select', l: 'Тип края', options: DITCH_EDGES, when: (e) => e.kind === 'ditch' }, // i18n-key
+    { f: 'maxGradePermille', t: 'grade', when: (e) => e.kind === 'road' },
+    { f: 'heights', t: 'vheight', when: (e) => e.kind === 'road' },
     { f: 'vwidth', t: 'vwidth', when: (e) => e.kind === 'river' }, // ширина в выбранной точке
     { f: 'joins', t: 'joins', l: 'Впадает в', when: (e) => e.kind === 'river' && !e.closed }, // i18n-key
     { f: 'closed', t: 'bool', l: 'Замкнутый (петля)' }, { t: 'info', get: lenInfo }, // i18n-key
@@ -105,6 +110,11 @@ function fieldHtml(s, i, e) {
     case 'bool': return `<label class="chk-row"><input type="checkbox" ${attrs}> ${s.l}</label>`;
     case 'select': return `<label>${s.l}<select ${attrs}>${s.options.map((o) => `<option value="${o.id}">${esc(o.label)} (${o.id})</option>`).join('')}</select></label>`;
     case 'group': return `<label>${s.l}<select ${attrs}>${groupOptions()}</select></label>`;
+    case 'grade': return `<label>${tr('Макс. уклон, ‰')}<input type="number" step="any" min="0" ${attrs}
+      title="${tr('Перепад в метрах на 1000 м. Очистите поле для нормы покрытия.')}"></label>`;
+    case 'vheight': return `<label>${tr('Точка дороги')}<select data-f="vertex" data-t="vertex"></select></label>
+      <label><span data-height-label></span><input type="number" step="0.01" min="0" ${attrs}></label>
+      <button data-act="follow-ground">${tr('По рельефу')}</button>`;
     case 'vwidth': return `<label><span data-vlabel></span><input type="number" step="0.5" min="${MIN_RIVER_WIDTH}" ${attrs}></label>`;
     case 'joins': {
       const opts = app.world.paths.filter((p) => p.id === e.joins || canJoin(app.world, e, p)).map((p) => p.id).sort();
@@ -229,6 +239,26 @@ export function refreshInspectorValues() {
   const body = $('#inspector-body');
   if (body.dataset.id !== f.e.id) return; // в панели ещё поля другого объекта
   for (const el of body.querySelectorAll('[data-f]')) {
+    if (el.dataset.t === 'vertex') {
+      const road = f.e;
+      if (el.options.length !== road.points.length + 1) {
+        el.replaceChildren(new Option(tr('выберите точку'), ''), ...road.points.map((_, i) => new Option(String(i + 1), i)));
+      }
+      el.value = app.activeVertex?.id === road.id ? app.activeVertex.index : '';
+      continue;
+    }
+    if (el.dataset.t === 'grade') el.placeholder = String(1000 * gradeLimit({ kind: 'road', surface: f.e.surface }));
+    if (el.dataset.t === 'vheight') {
+      const i = app.activeVertex?.id === f.e.id ? app.activeVertex.index : -1;
+      const h = f.e.heights?.[i];
+      el.parentElement.querySelector('[data-height-label]').textContent = i < 0 ? tr('Высота дороги, м') : tr('Высота точки {n}, м', { n: i + 1 });
+      el.disabled = i < 0;
+      el.max = app.world.terrain.maxHeight;
+      el.placeholder = i < 0 ? tr('выберите точку') : tr('По рельефу');
+      if (document.activeElement !== el) el.value = i < 0 ? '' : h ?? r2(app.world.terrain.heightAt(...f.e.points[i]));
+      body.querySelector('[data-act="follow-ground"]').disabled = h == null;
+      continue;
+    }
     if (el.dataset.t === 'vwidth') { refreshVertexWidth(f.e, el); continue; }
     if (document.activeElement === el) continue;
     const v = getVal(f.e, el.dataset.f);
@@ -276,6 +306,37 @@ $('#inspector-body').addEventListener('change', (ev) => {
     return;
   }
 
+  if (t === 'vertex') {
+    app.activeVertex = el.value === '' ? null : { id: e.id, index: Number(el.value) };
+    updateHandles();
+    refreshInspectorValues();
+    return;
+  }
+  if (t === 'grade') {
+    if (el.validity.badInput || el.valueAsNumber < 0) { el.value = e.maxGradePermille ?? ''; return; }
+    history.record();
+    const previous = gradeLimit(e);
+    if (el.value === '') delete e.maxGradePermille;
+    else e.maxGradePermille = el.valueAsNumber;
+    if (gradeLimit(e) !== previous) updateRoadGround(e);
+    markDirty();
+    renderInspector();
+    return;
+  }
+  if (t === 'vheight') {
+    const i = app.activeVertex?.id === e.id ? app.activeVertex.index : -1;
+    if (i < 0 || el.validity.badInput) return;
+    const h = el.value === '' ? null : r2(Math.min(app.world.terrain.maxHeight, Math.max(0, el.valueAsNumber)));
+    if ((e.heights?.[i] ?? null) === h) return;
+    history.record();
+    e.heights ??= e.points.map(() => null);
+    e.heights[i] = h;
+    if (!e.heights.some(Number.isFinite)) delete e.heights;
+    updateRoadGround(e);
+    markDirty();
+    renderInspector();
+    return;
+  }
   if (t === 'vwidth') {
     const i = app.activeVertex?.id === e.id ? app.activeVertex.index : -1;
     const w = parseFloat(el.value);
@@ -322,6 +383,11 @@ $('#inspector-body').addEventListener('change', (ev) => {
       if (f === 'width') num = Math.max(0, num);
       if (f === 'level') num = Math.min(app.world.terrain.maxHeight, Math.max(0, num));
       if (f === 'rotY') num = ((num % 360) + 360) % 360;
+      if (type === 'path' && e.kind === 'ditch' && ['depth', 'width', 'bottomWidth'].includes(f)) {
+        Object.assign(e, ditchSettings({ ...e, [f]: r2(num) }));
+        el.value = e[f];
+        break;
+      }
       if (f === 'width' && type === 'path') {
         // у реки с разной шириной — вся река в той же пропорции; русло или полотно под прежней шириной
         if (e.kind === 'river') scaleWidths(e, Math.max(MIN_RIVER_WIDTH, r2(num))); else e.width = r2(num);
@@ -345,10 +411,13 @@ $('#inspector-body').addEventListener('change', (ev) => {
       if (type === 'wall') { const d = WALL_BY_ID[el.value]; e.height = d.height; e.thickness = d.thickness; }
       if (type === 'path' && f === 'kind') {
         if (el.value === 'road') { e.surface = SURFACE_BY_ID[e.surface] ? e.surface : 'dirt'; e.width = SURFACE_BY_ID[e.surface].width; }
-        else { delete e.surface; e.width = PATH_BY_ID[el.value].width; }
+        else { delete e.maxGradePermille; delete e.heights; delete e.surface; e.width = PATH_BY_ID[el.value].width; }
+        if (el.value === 'ditch') Object.assign(e, ditchSettings(e));
+        else { delete e.depth; delete e.bottomWidth; delete e.edge; delete e.clipped; }
+        delete e.carved;
         if (el.value !== 'river') { delete e.widths; delete e.joins; }
       }
-      if (type === 'path' && f === 'surface') e.width = SURFACE_BY_ID[el.value].width;
+      if (type === 'path' && f === 'surface') { e.width = SURFACE_BY_ID[el.value].width; delete e.carved; }
       break;
     default: e[f] = el.value;
   }
@@ -366,15 +435,33 @@ $('#inspector-body').addEventListener('click', (e) => {
   const b = e.target.closest('[data-act]');
   if (!b) return;
   ({
+    'follow-ground': () => {
+      const el = $('#inspector-body [data-t="vheight"]');
+      el.value = '';
+      el.dispatchEvent(new Event('change', { bubbles: true }));
+    },
     ground: dropToGround, focus: focusSelected, dup: duplicateSelected, carve: carveSelected, 'group-new': groupFromSelection,
     del: () => { app.activeVertex = null; deleteSelected(); },
   })[b.dataset.act]?.();
 });
 
+// Для уже врезанной дороги markDirty восстановит прежнюю выемку и пересчитает профиль.
+function updateRoadGround(e) {
+  if (e.carved) delete e.carved;
+  else if (e.heights && !gradeConflict(e)) {
+    carvePath(app.world.terrain, e, app.world);
+    e.carved = true;
+    rebuildDraped();
+    repaintOverlay();
+  }
+  if (gradeConflict(e) || !e.carved) { rebuildVis(e.id); updateHandles(); }
+}
+
 /** Врезать выбранную дорогу/реку в рельеф. */
 function carveSelected() {
   const f = findEnt(app.selectedId);
   if (f?.type !== 'path' || !['road', 'river'].includes(f.e.kind) || f.e.points.length < 2) return;
+  if (gradeConflict(f.e)) { toast(gradeInfo(f.e), true); return; }
   history.record();
   const r = carvePath(app.world.terrain, f.e, app.world); // у реки — и её врезанные притоки
   if (!r.changed) { history.discard(); toast(tr('Рельеф под путём уже ровный — менять нечего')); return; }
@@ -383,7 +470,7 @@ function carveSelected() {
   markDirty();
   toast(f.e.kind === 'river'
     ? tr('Русло реки врезано ({n} точек рельефа). Ctrl+Z — отменить.', { n: r.changed })
-    : tr('Дорога врезана в рельеф ({n} точек), макс. уклон теперь {g}%. Ctrl+Z — отменить.', { n: r.changed, g: Math.round(r.grade * 100) }), false, true);
+    : tr('Дорога врезана в рельеф ({n} точек), макс. уклон теперь {g}‰. Ctrl+Z — отменить.', { n: r.changed, g: Math.round(r.grade * 1000) }), false, true);
 }
 
 /** Уклон дороги по текущему рельефу — для инспектора. */
@@ -398,8 +485,9 @@ function gradeInfo(e) {
       trib.length ? tr('притоки: {ids}', { ids: trib.join(', ') }) : '',
     ].filter(Boolean).join(' · ');
   }
-  const g = maxGrade(app.world.terrain, e.points, e.closed), lim = gradeLimit(e);
-  const pct = Math.round(g * 100), limPct = Math.round(lim * 100);
-  return tr('Макс. уклон по рельефу {g}%', { g: pct }) + (g > lim + 0.005 ? tr(' — круче нормы {lim}% для этого покрытия', { lim: limPct }) : tr(' (норма до {lim}%)', { lim: limPct })) +
+  const lim = r2(gradeLimit(e) * 1000), conflict = gradeConflict(e);
+  if (conflict) return tr('Точки {a}–{b} требуют не менее {need}‰ при лимите {lim}‰. Измените высоты или лимит.', { ...conflict, lim });
+  const g = Math.round(maxGrade(app.world.terrain, e.points, e.closed, e.carved ? null : e.heights) * 1000);
+  return tr('Уклон до {g}‰ · лимит {lim}‰', { g, lim }) + (g > lim ? tr(' · превышен') : '') +
     (e.carved ? tr(' · врезана') : '');
 }

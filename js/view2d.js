@@ -39,11 +39,25 @@ const baseCache = new WeakMap(); // terrain → Map(шаг изолиний → 
  * Отмывка рельефа с изолиниями на весь террейн (север вверху), k пикселей на метр.
  * Пересчитывается, когда меняется terrain.version, но не чаще раза в minInterval мс (во время мазка кистью).
  */
-export function terrainBase(t, { maxPx = 2048, minInterval = 300, step = null } = {}) {
+export function terrainBase(t, { maxPx = 2048, minInterval = 300, step = null, stroke = null } = {}) {
   let byStep = baseCache.get(t);
   if (!byStep) baseCache.set(t, (byStep = new Map()));
   let c = byStep.get(step);
   const now = performance.now();
+  // Живая отмывка только под кистью. Всю карту и изолинии обновляем после отпускания.
+  if (c && stroke) {
+    if (stroke.patch && c.ver !== t.version) {
+      const r = t.readRegion(stroke.patch, { step: t.cell });
+      if (r) {
+        const { canvas, k } = c;
+        canvas.getContext('2d').drawImage(shadeTerrain(t, r),
+          (r.x0 - t.x0) * k, (t.bounds.maxZ - r.z0 - (r.h - 1) * r.cell) * k,
+          (r.w - 1) * r.cell * k, (r.h - 1) * r.cell * k);
+        c.time = -Infinity;
+      }
+    }
+    return c;
+  }
   if (c && (c.ver === t.version || now - c.time < minInterval)) return c;
   const k = Math.min(4, maxPx / Math.max(t.sizeX, t.sizeZ));
   const cv = c?.canvas ?? document.createElement('canvas');

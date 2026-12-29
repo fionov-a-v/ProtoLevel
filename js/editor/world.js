@@ -8,7 +8,7 @@ import { buildContour, buildNote, buildPath, buildWall, buildZone, disposeVisual
 import { labelOf } from '../labels.js';
 import { centroid, r2 } from '../geom.js';
 import { carvedBeds, syncJoins } from '../rivers.js';
-import { recarveEdited } from '../carve.js';
+import { ditchBeds, recarveEdited, syncDitches } from '../carve.js';
 import { History } from '../history.js';
 import * as io from '../io.js';
 import { t as tr } from '../i18n.js';
@@ -63,7 +63,7 @@ export const history = new History(
       layers: JSON.stringify({ ...Object.fromEntries(io.LAYER_KEYS.map((k) => [k, app.world[k]])), contours: app.world.contours ?? [], scatter: app.world.scatter ?? {}, groups: app.world.groups ?? [] }),
     };
     tUndo.open = snap;
-    bedsBefore = { snap, beds: carvedBeds(app.world) };
+    bedsBefore = { snap, beds: carvedBeds(app.world), ditches: ditchBeds(app.world) };
     return snap;
   },
   (snap, cur) => {
@@ -89,9 +89,10 @@ export const history = new History(
 );
 
 export let saveTimer = null;
-export function markDirty() {
+export function markDirty({ pathsSynced = false } = {}) {
   syncRivers();
-  recarvePaths();
+  if (pathsSynced) bedsBefore = null;
+  else recarvePaths();
   syncContours(); // горизонтали поменялись — рельеф под ними пересчитывается
   minimap.invalidate();
   fileTouched();
@@ -110,10 +111,13 @@ function recarvePaths() {
   const b = bedsBefore;
   bedsBefore = null;
   // запись могли отбросить (history.discard — правки не было): её линии уже не «до правки»
-  if (!b?.beds.size || history.undoStack.at(-1) !== b.snap) return;
+  if (!b || history.undoStack.at(-1) !== b.snap) return;
   const { rivers, roads } = recarveEdited(app.world.terrain, app.world, b.beds);
-  if (!rivers.length && !roads.length) return;
+  const ditches = syncDitches(app.world.terrain, app.world, b.ditches);
+  if (!ditches && !rivers.length && !roads.length) return;
   rebuildDraped();
+  repaintOverlay();
+  if (!rivers.length && !roads.length) return;
   if ([...rivers, ...roads].includes(app.selectedId)) renderInspector();
   const msg = [
     rivers.length ? tr('Русло перекопано под изменённую реку: {ids}.', { ids: rivers.join(', ') }) : '',
@@ -141,6 +145,7 @@ export function autosaveNow() {
 
 // ======================= Мир и сущности =======================
 export function setWorld(w) {
+  state.extendHeight = null;
   cancelDraft();
   if (app.world) { scene.remove(app.world.terrain.mesh); app.world.terrain.dispose(); }
   app.world = w;
@@ -221,7 +226,7 @@ export function extendMap(dir, amount = state.extendStep) {
   }
   const T = app.world.terrain;
   const ns = dir === 'north' || dir === 'south';
-  const flat = state.extendKeep ? null : T.baseHeight;
+  const flat = state.extendKeep ? null : Math.min(T.maxHeight, state.extendHeight ?? T.baseHeight);
   let next;
   try {
     next = T.extended(dir, amount, { flat });
@@ -236,7 +241,7 @@ export function extendMap(dir, amount = state.extendStep) {
   repaintOverlay();
   markDirty();
   const t = app.world.terrain;
-  const msg = { n: amount, dir: tr(DIR_LABEL[dir]), sx: t.sizeX, sz: t.sizeZ, h: Math.round(t.baseHeight * 10) / 10 };
+  const msg = { n: amount, dir: tr(DIR_LABEL[dir]), sx: t.sizeX, sz: t.sizeZ, h: flat };
   toast(flat === null ? tr('Карта расширена на {n} м на {dir}: теперь {sx}×{sz} м', msg)
     : tr('Карта расширена на {n} м на {dir}: теперь {sx}×{sz} м. Новая полоса — ровная земля на {h} м', msg), false, true);
   return true;

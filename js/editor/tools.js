@@ -6,6 +6,7 @@ import {
 } from '../catalog.js';
 import { buildObjectMesh } from '../objects.js';
 import { buildPath, buildWall, buildZone, disposeVisual } from '../annotations.js';
+import { DITCH_EDGES } from '../contours.js';
 import { r2 } from '../geom.js';
 import { keepWidths, mouthAt } from '../rivers.js';
 import * as io from '../io.js';
@@ -19,7 +20,7 @@ import { buildVis, findEnt, history, markDirty, nextId, rebuildVis, repaintOverl
 import { isHidden, isLocked } from './groups.js';
 import { pxToMeters, select, updateGizmo, updateHandles } from './selection.js';
 import { pointerInside, scatterStroke, updateHover } from './input.js';
-import { commitLasso, lassoByPoints, lassoOpts, renderLassoPanel } from './contours-mode.js';
+import { cview, setContourView, commitLasso, lassoByPoints, lassoOpts, renderLassoPanel } from './contours-mode.js';
 
 // ======================= Рисование стен / зон / путей =======================
 export function addDraftPoint() {
@@ -60,7 +61,7 @@ export function updateDraftPreview() {
   } else if (app.draft.type === 'zone') {
     app.draftVis = buildZone({ id: '__draft', kind: state.zoneKind, polygon: pts }, T, { ghost: true });
   } else {
-    app.draftVis = buildPath({ id: '__draft', kind: state.pathKind, surface: state.roadSurface, points: pts, closed: false }, T, { ghost: true });
+    app.draftVis = buildPath({ id: '__draft', kind: state.terrainLine ?? state.pathKind, surface: state.roadSurface, points: pts, closed: false }, T, { ghost: true });
   }
   scene.add(app.draftVis);
 }
@@ -74,7 +75,7 @@ export function finishDraft() {
   let e;
   if (type === 'wall') e = io.normalizeWall({ id: nextId(state.wallType), type: state.wallType, points: app.draft.points });
   else if (type === 'zone') e = io.normalizeZone({ id: nextId(`zone_${state.zoneKind}`), kind: state.zoneKind, polygon: app.draft.points });
-  else e = io.normalizePath({ id: nextId(state.pathKind), kind: state.pathKind, surface: state.roadSurface, points: app.draft.points });
+  else e = io.normalizePath({ id: nextId(state.terrainLine ?? state.pathKind), kind: state.terrainLine ?? state.pathKind, surface: state.roadSurface, ...(state.terrainLine === 'ditch' ? state.ditch : {}), points: app.draft.points });
   if (type === 'path') snapMouth(e);
   app.world[LAYERS[type]].push(e);
   cancelDraft();
@@ -101,7 +102,7 @@ function findEndAt(tool, x, z) {
   let best = null, bd = tol;
   for (const e of app.world[LAYERS[tool]]) {
     if (e.closed || e.points.length < 2 || isLocked(e.id) || isHidden(e.id)) continue;
-    if (tool === 'wall' ? e.type !== state.wallType : e.kind !== state.pathKind) continue;
+    if (tool === 'wall' ? e.type !== state.wallType : e.kind !== (state.terrainLine ?? state.pathKind)) continue;
     for (const atStart of [true, false]) {
       const p = atStart ? e.points[0] : e.points[e.points.length - 1];
       const d = Math.hypot(p[0] - x, p[1] - z);
@@ -117,7 +118,8 @@ export function startExtend(id, atStart = false) {
   if (!f || (f.type !== 'wall' && f.type !== 'path')) return;
   if (f.e.closed) { toast(tr('Замкнутую линию продлить нельзя — снимите «Замкнуть»'), true); return; }
   if (isLocked(id)) { toast(tr('Группа заблокирована — разблокируйте, чтобы менять'), true); return; }
-  if (state.tool !== f.type) setTool(f.type);
+  const terrainLine = f.type === 'path' && TERRAIN_LINES.includes(f.e.kind) ? f.e.kind : null;
+  if (state.tool !== f.type || state.terrainLine !== terrainLine) setTool(f.type, { terrainLine });
   cancelDraft();
   const pts = f.e.points.map((p) => [...p]);
   if (atStart) pts.reverse();
@@ -176,15 +178,20 @@ export function openPanel(panel) {
   setTool('select', { panel });
 }
 
-export function setTool(tool, { panel } = {}) {
+export function setTool(tool, { panel, terrainLine = null } = {}) {
   if (tool !== 'terrain') commitLasso();
-  if (app.draft && tool !== app.draft.type) {
+  if (app.draft && (tool !== app.draft.type || terrainLine !== state.terrainLine)) {
     if (app.draft.points.length >= minPts(app.draft.type)) finishDraft(); else cancelDraft();
   }
   if (tool !== 'place') cancelPlacement(false);
   if (tool !== 'ruler' && state.tool === 'ruler') { ruler.clear(); updateRulerInfo(null); }
   state.tool = tool;
-  showPanel(panel ?? (tool === 'place' ? 'objects' : tool));
+  state.terrainLine = terrainLine;
+  showPanel(terrainLine ? 'terrain' : panel ?? (tool === 'place' ? 'objects' : tool));
+  $('#brush-options').hidden = !!terrainLine;
+  $('#terrain-line-options').hidden = !terrainLine;
+  for (const b of document.querySelectorAll('[data-terrain-line]')) b.classList.toggle('active', b.dataset.terrainLine === terrainLine);
+  for (const b of document.querySelectorAll('[data-brush]')) b.classList.toggle('active', !terrainLine && b.dataset.brush === state.brush);
   canvas.style.cursor = ['wall', 'zone', 'path', 'note', 'place', 'ruler'].includes(tool) ||
     (tool === 'terrain' && (state.brush === 'lasso' || (state.brush === 'detail' && state.detailShape === 'box'))) ? 'crosshair' : '';
   brushRing.visible = false;
@@ -204,7 +211,7 @@ export function setBrush(id) {
   $('#detail-opts').style.display = id === 'detail' ? '' : 'none';
   $('#terrain-panel').classList.toggle('lasso', id === 'lasso');
   if (state.tool === 'terrain') canvas.style.cursor = id === 'lasso' || (id === 'detail' && state.detailShape === 'box') ? 'crosshair' : '';
-  if (id === 'lasso') renderLassoPanel();
+  if (id === 'lasso') { if (!cview.on) setContourView(true); renderLassoPanel(); }
   if (state.tool !== 'terrain') setTool('terrain');
   updateModeHint();
 }
@@ -256,12 +263,43 @@ export function snapXZ(x, z) {
   return { x: Math.round(x), z: Math.round(z) };
 }
 
+export const TERRAIN_LINES = ['ditch', 'river'];
 export const DRAW_DEFS = {
   wall: { title: 'Тип стены', list: WALL_TYPES, key: 'wallType' }, // i18n-key
   zone: { title: 'Тип зоны', list: ZONE_KINDS, key: 'zoneKind' }, // i18n-key
-  path: { title: 'Тип пути', list: PATH_KINDS, key: 'pathKind' }, // i18n-key
+  path: { title: 'Тип пути', list: PATH_KINDS.filter(t => !TERRAIN_LINES.includes(t.id)), key: 'pathKind' }, // i18n-key
 };
+function terrainLineHint() {
+  return state.terrainLine === 'river'
+    ? tr('Река: ставьте точки по течению. Enter — завершить. Для создания русла нажмите «Врезать в рельеф» в свойствах.')
+    : tr('Канава: ставьте точки вдоль выемки. Enter — вырыть, Esc — отменить.');
+}
+
+function renderTerrainLine() {
+  const container = $('#terrain-line-options');
+  container.replaceChildren();
+  if (state.terrainLine === 'ditch') {
+    const d = state.ditch;
+    container.insertAdjacentHTML('beforeend', `<div class="ditch-options">
+      <label>${tr('Ширина, м')}<input data-ditch="width" type="number" min="1" step="0.5" value="${d.width}"></label>
+      <label>${tr('Глубина, м')}<input data-ditch="depth" type="number" min="0.01" step="0.01" value="${d.depth}"></label>
+      <label>${tr('Ширина дна, м')}<input data-ditch="bottomWidth" type="number" min="0" step="0.5" value="${d.bottomWidth}"></label>
+      <label>${tr('Тип края')}<select data-ditch="edge">${DITCH_EDGES.map(t => `<option value="${t.id}">${esc(t.label)}</option>`).join('')}</select></label>
+    </div>`);
+    const panel = $('.ditch-options');
+    panel.querySelector('select').value = d.edge;
+    panel.onchange = ({ target }) => {
+      const key = target.dataset.ditch;
+      const v = key === 'edge' ? target.value : target.valueAsNumber;
+      Object.assign(d, io.ditchSettings({ ...d, [key]: Number.isNaN(v) ? d[key] : v }));
+      for (const el of panel.querySelectorAll('[data-ditch]')) el.value = d[el.dataset.ditch];
+    };
+  }
+  container.insertAdjacentHTML('beforeend', `<div class="hint">${esc(terrainLineHint())}</div>`);
+}
+
 export function renderDrawPanel() {
+  if (state.terrainLine) return renderTerrainLine();
   const def = DRAW_DEFS[state.tool];
   if (!def && state.tool !== 'note' && state.tool !== 'ruler') return;
   if (state.tool === 'ruler') {
@@ -297,9 +335,9 @@ export function updateModeHint() {
       ? tr('Прогулка (вид сверху): WASD — идти (W — север), Shift — бег, Пробел — прыжок, колесо — зум, R — на старт, Esc — выход')
       : tr('Прогулка: WASD — идти, Shift — бег, Пробел — прыжок, мышь — обзор (клик — захватить), C — вид, R — на старт, Esc — выход');
   } else if (app.draft?.extend) t = tr('Продление {id}: ЛКМ — новые точки, Enter/двойной клик — готово, Backspace — убрать точку, Esc — отмена', { id: app.draft.extend.id });
-  else if (tool === 'terrain' && lassoByPoints()) t = tr('Лассо по точкам: ЛКМ — точка, щелчок по первой / Enter / двойной щелчок — замкнуть, Backspace — убрать точку, Esc — отмена');
-  else if (tool === 'terrain' && state.brush === 'lasso' && lassoOpts.mode === 'points') t = tr('Лассо по точкам: щёлкайте по контуру области (зажимать не нужно); 7 — обводка от руки, H — горизонтали');
-  else if (tool === 'terrain' && state.brush === 'lasso') t = tr('Лассо: обведите область мышью, задайте уровень и переход слева; Enter — применить, Esc — отмена, 7 — по точкам, H — горизонтали');
+  else if (tool === 'terrain' && lassoByPoints()) t = tr('Горизонтали по точкам: ЛКМ — точка, щелчок по первой / Enter / двойной щелчок — замкнуть, Backspace — убрать точку, Esc — отмена');
+  else if (tool === 'terrain' && state.brush === 'lasso' && lassoOpts.mode === 'points') t = tr('Горизонтали по точкам: щёлкайте по контуру области (зажимать не нужно); 7 — обводка от руки, H — горизонтали');
+  else if (tool === 'terrain' && state.brush === 'lasso') t = tr('Горизонтали: обведите область и задайте высоту в окне. Щелчок по горизонтали — правка, 7 — по точкам, H — горизонтали');
   else if (tool === 'terrain' && state.brush === 'detail') {
     const step = state.detail === 'coarse' ? tr('4 м (огрубить)') : state.detail === 0.5 ? tr('0,5 м') : tr('1 м');
     t = state.detailShape === 'box'
@@ -310,6 +348,7 @@ export function updateModeHint() {
   else if (tool === 'place') t = tr('Расстановка «{name}»: ЛКМ — поставить, Q/E — поворот ({rot}°), Esc — закончить', { name: PRESET_BY_ID[state.placePreset]?.label, rot: state.ghostRot });
   else if (tool === 'wall') t = tr('Стена «{name}»: ЛКМ — точки, двойной клик/Enter — готово, Esc — отмена', { name: WALL_BY_ID[state.wallType].label });
   else if (tool === 'zone') t = tr('Зона «{name}»: ЛКМ — вершины, клик по первой/Enter — замкнуть, Esc — отмена', { name: ZONE_BY_ID[state.zoneKind].label });
+  else if (state.terrainLine) t = terrainLineHint();
   else if (tool === 'path') t = tr('Путь «{name}»: ЛКМ — точки по направлению движения, Enter — готово', { name: PATH_BY_ID[state.pathKind].label + (state.pathKind === 'road' ? ', ' + SURFACE_BY_ID[state.roadSurface].label.toLowerCase() : '') });
   else if (tool === 'note') t = tr('Заметка: клик по земле или по объекту');
   else if (tool === 'ruler') t = tr('Линейка: клик — точка, двойной клик/Enter — закончить, Backspace — убрать точку, Esc — сбросить');

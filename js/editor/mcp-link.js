@@ -152,7 +152,7 @@ function applyChanges(ch) {
   }
   if (ch.terrain) rebuildDraped(); // сетку рельефа операции обновляют сами (Terrain.writeRegion)
   if (ch.created.some((id) => findEnt(id)?.type === 'contour') && !cview.on) setContourView(true); // новую горизонталь видно и можно править
-  markDirty(); // горизонтали → пересчёт рельефа, автосохранение
+  markDirty({ pathsSynced: true }); // горизонтали → пересчёт рельефа, автосохранение
   const ids = [...new Set([...ch.created, ...ch.updated])].filter((id) => findEnt(id) && !isHidden(id));
   selectMany(ids.length ? ids : [...app.selection].filter((id) => findEnt(id)));
 }

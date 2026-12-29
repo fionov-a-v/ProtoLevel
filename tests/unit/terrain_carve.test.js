@@ -1,7 +1,9 @@
 import { test, eq, deepEq, near, ok } from './harness.js';
 import { DETAIL_TOL, MAX_EXTEND, Terrain, brushStep, parseExtendAmount } from '../../js/terrain.js';
-import { carvePath, maxGrade, gradeLimit, MAX_GRADE, recarveEdited, riverDepth, uncarveUnder } from '../../js/carve.js';
-import { carvedBeds } from '../../js/rivers.js';
+import { ditchBeds, syncDitches, previewHeights, carvePath, maxGrade, gradeLimit, MAX_GRADE, recarveEdited, riverDepth, uncarveUnder } from '../../js/carve.js';
+import { normalizePath } from '../../js/io.js';
+import { roadProfile } from '../../js/geom.js';
+import { carvedBeds, keepWidths } from '../../js/rivers.js';
 import { baseAt, grid, setPoint, shapeTerrain } from './fixtures.js';
 
 function slope(grade, { sizeX = 80, sizeZ = 20, base = 5 } = {}) {
@@ -495,4 +497,95 @@ test('carve: кисть по врезанной дороге снимает от
   deepEq(uncarveUnder(w, [[20, 30, 5], [20, 7, 5]]), ['r'], 'кисть задела полотно');
   eq(road.carved, undefined);
   eq(river.carved, true, 'река остаётся врезанной');
+});
+
+test('дорога: высота вершины, нулевая отметка, вставка, удаление и экспорт', () => {
+  const t = flat(), road = normalizePath({ id: 'r', kind: 'road', points: [[0, 0], [2, 0], [4, 0], [6, 0]],
+    heights: [null, 0, null, null], maxGradePermille: 45 });
+  eq(gradeLimit(road), 0.045);
+  deepEq(roadProfile(t, road.points, false, road.heights), [5, 2.5, 0, 2.5, null, null, null]);
+  const old = road.points;
+  road.points = [[-1, 0], ...old];
+  keepWidths(road, old);
+  deepEq(road.heights, [null, null, 0, null, null]);
+  const more = road.points;
+  road.points = old.filter((_, i) => i !== 1);
+  keepWidths(road, more);
+  eq(road.heights, undefined);
+});
+
+test('дорога: врезка учитывает промилле и фиксированную высоту', () => {
+  const t = flat();
+  const road = { kind: 'road', width: 4, points: [[10, 30], [60, 30], [110, 30]],
+    maxGradePermille: 40, heights: [null, 10, null] };
+  ok(carvePath(t, road).changed);
+  near(t.heightAt(60, 30), 10, 0.002);
+  eq(previewHeights(road), null);
+  for (let x = 11; x <= 110; x++) ok(Math.abs(t.heightAt(x, 30) - t.heightAt(x - 1, 30)) <= 0.041);
+  road.maxGradePermille = 0;
+  carvePath(t, road);
+  near(t.heightAt(10, 30), 10, 0.002);
+  near(t.heightAt(110, 30), 10, 0.002);
+});
+
+test('дорога: невозможный уклон между заданными отметками не меняет рельеф', () => {
+  const t = flat(), v = t.version;
+  const road = { kind: 'road', width: 4, points: [[10, 30], [60, 30], [110, 30]],
+    maxGradePermille: 40, heights: [5, null, 10] };
+  deepEq(carvePath(t, road).conflict, { a: 1, b: 3, need: 50 });
+  eq(t.version, v);
+  eq(road.carved, undefined);
+});
+
+test('кисть: серия отпечатков обновляет сетку один раз, не меняя результат', () => {
+  const a = flat(), b = flat(), version = a.version;
+  const draw = (t) => { for (let i = 0; i < 10; i++) t.applyBrush('raise', 50 + i, 20, 4, 1, 0.02); };
+  a.batchBrush(() => draw(a));
+  eq(a.version, version + 1);
+  draw(b);
+  a.endStroke(); b.endStroke();
+  for (let i = 0; i < 10; i++) near(a.heightAt(50 + i, 20), b.heightAt(50 + i, 20));
+});
+
+test('расширение: выбор уровня полосы не меняет ноль карты', () => {
+  const t = flat({ baseHeight: 5 });
+  const a = t.extended('west', 64, { flat: 31 });
+  const b = a.extended('south', 64, { flat: a.baseHeight });
+  near(a.heightAt(-62, 40), 31);
+  near(b.heightAt(100, -60), 5);
+  eq(b.baseHeight, 5);
+});
+
+test('канава: ширина дна, разные откосы, смена глубины и перенос без накопления', () => {
+  const t = flat(), p = normalizePath({ id: 'd', kind: 'ditch', width: 10, bottomWidth: 2,
+    edge: 'linear', depth: 4, points: [[10, 30], [90, 30]] });
+  const w = { paths: [p] };
+  syncDitches(t, w, new Map());
+  near(t.heightAt(50, 30), 1);
+  near(t.heightAt(50, 31), 1);
+  near(t.heightAt(50, 32), 2);
+  near(t.heightAt(50, 35), 5);
+  const a = ditchBeds(w);
+  p.depth = 2; p.edge = 'cliff';
+  syncDitches(t, w, a);
+  near(t.heightAt(50, 30), 3);
+  near(t.heightAt(50, 34), 3);
+  const b = ditchBeds(w);
+  p.points[0][1] = p.points[1][1] = 50;
+  syncDitches(t, w, b);
+  near(t.heightAt(50, 30), 5);
+  near(t.heightAt(50, 50), 3);
+  const v = t.version;
+  syncDitches(t, w, ditchBeds(w));
+  eq(t.version, v);
+});
+
+test('канава: пересечение, ограничение дном карты, загрузка и удаление', () => {
+  const t = flat(), p = normalizePath({ kind: 'ditch', depth: 8, points: [[10, 10], [50, 50], [10, 50], [50, 10]] });
+  const w = { paths: [p] };
+  syncDitches(t, w, new Map());
+  near(t.heightAt(30, 30), 0);
+  const saved = normalizePath(JSON.parse(JSON.stringify(p)));
+  syncDitches(t, { paths: [] }, ditchBeds({ paths: [saved] }));
+  near(t.heightAt(30, 30), 5);
 });

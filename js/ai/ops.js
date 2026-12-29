@@ -5,8 +5,8 @@
 
 import { KINDS, PATH_BY_ID, PATH_KINDS, PRESET_BY_ID, PRESETS, ROAD_SURFACES, SURFACE_BY_ID, WALL_BY_ID, WALL_TYPES, ZONE_BY_ID, ZONE_KINDS } from '../catalog.js';
 import { buildWorldJson, normalizeNote, normalizeObject, normalizePath, normalizeWall, normalizeZone } from '../io.js';
-import { SIDES, TRANSITIONS, TRANSITION_BY_ID, normalizeContour } from '../contours.js';
-import { carvePath, maxGrade, recarveEdited } from '../carve.js';
+import { DITCH_EDGES, SIDES, TRANSITIONS, TRANSITION_BY_ID, normalizeContour } from '../contours.js';
+import { ditchBeds, syncDitches, carvePath, maxGrade, recarveEdited } from '../carve.js';
 import { MIN_RIVER_WIDTH, canJoin, carvedBeds, keepWidths, riverById, scaleWidths, syncJoins, tributariesOf } from '../rivers.js';
 import { SCATTER_IDS, SCATTER_PRESETS, defaultHeightRange, scatterDab } from '../scatter.js';
 import { buildBrief } from '../brief.js';
@@ -396,7 +396,7 @@ const OPS = {
     for (const f of ['widths', 'joins']) if (a[f] !== undefined && a[f] !== null && k.id !== 'river') throw new OpError(`"${f}" is only for kind "river".`);
     const pts = points(world, a.points, 'points', 2);
     const e = normalizePath({
-      kind: k.id, name: a.name ?? '', surface: a.surface, points: pts, closed: !!a.closed,
+      ...ditchFields(a, k.id), kind: k.id, name: a.name ?? '', surface: a.surface, points: pts, closed: !!a.closed,
       width: a.width === undefined ? undefined : num(a.width, 'width'),
       widths: a.widths == null ? undefined : widthList(a.widths, pts.length, 'widths'),
       refs: strList(a.refs, 'refs'), tags: strList(a.tags, 'tags'), note: a.note ?? '', group: resolveGroup(world, a.group) ?? undefined,
@@ -409,7 +409,8 @@ const OPS = {
     const out = { created: e.id, length: r2(polylineLength(e.points, e.closed)), width: e.width };
     if (e.widths) out.widths = e.widths;
     if (e.joins) Object.assign(out, { joins: e.joins, mouth: e.points[e.points.length - 1] });
-    if (a.carve) Object.assign(out, carve(world, e, ch));
+    if (e.kind === 'ditch') Object.assign(out, { depth: e.depth, bottomWidth: e.bottomWidth, edge: e.edge });
+    else if (a.carve) Object.assign(out, carve(world, e, ch));
     else if (k.id === 'road') out.maxGrade = r2(maxGrade(world.terrain, e.points, e.closed));
     return out;
   },
@@ -626,6 +627,7 @@ function carve(world, p, ch) {
   if (p.kind !== 'road' && p.kind !== 'river') throw new OpError(`Only roads and rivers can be carved; "${p.id}" is a ${p.kind}.`);
   // у реки заново врезаются и её врезанные притоки (устья под новым руслом)
   const r = carvePath(world.terrain, p, world);
+  if (r.conflict) throw new OpError(`Points ${r.conflict.a}–${r.conflict.b} require ${r.conflict.need}‰.`);
   if (r.changed) ch.terrain = true;
   const out = { carvedCells: r.changed, maxGrade: r2(r.grade) };
   const trib = p.kind === 'river' ? tributariesOf(world, p.id).filter((q) => q.carved).map((q) => q.id) : [];
@@ -639,7 +641,7 @@ function patched(world, { type, e }, u, at) {
     object: ['name', 'preset', 'x', 'y', 'z', 'rotY', 'size', 'tags', 'note', 'group'],
     wall: ['name', 'type', 'points', 'closed', 'height', 'thickness', 'tags', 'note', 'group'],
     zone: ['name', 'kind', 'polygon', 'refs', 'tags', 'note', 'group'],
-    path: ['name', 'kind', 'surface', 'points', 'closed', 'width', 'widths', 'joins', 'refs', 'tags', 'note', 'group'],
+    path: ['name', 'kind', 'surface', 'points', 'closed', 'width', 'widths', 'joins', 'depth', 'bottomWidth', 'edge', 'refs', 'tags', 'note', 'group'],
     note: ['text', 'x', 'z', 'attachedTo', 'group'],
     contour: ['name', 'level', 'transition', 'width', 'side', 'points', 'group', 'note'],
   }[type];
@@ -705,6 +707,7 @@ function patched(world, { type, e }, u, at) {
   if (type === 'path') {
     if (u.kind !== undefined && !PATH_BY_ID[u.kind]) throw new OpError(`${at}: unknown path kind "${u.kind}".`);
     if (u.kind !== undefined) n.kind = u.kind;
+    Object.assign(n, ditchFields(u, n.kind));
     if (u.surface !== undefined) {
       if (n.kind !== 'road') throw new OpError(`${at}: "surface" is only for roads.`);
       if (!SURFACE_BY_ID[u.surface]) throw new OpError(`${at}: unknown road surface "${u.surface}".`);
@@ -774,11 +777,13 @@ export function runOp(world, name, args = {}, { syncTerrain } = {}) {
   const changes = newChanges();
   const before = TERRAIN_OPS.has(name) ? grounded(world) : null;
   const beds = WRITE_OPS.has(name) ? carvedBeds(world) : null; // линии врезанных дорог и рек до правки
+  const ditches = beds && ditchBeds(world);
   const result = op(world, args, changes);
   // притоки остаются на своих реках: главную сдвинули, удалили или сменили ей вид
   if (WRITE_OPS.has(name)) for (const id of syncJoins(world)) if (!changes.updated.includes(id)) changes.updated.push(id);
   // врезанные дороги и реки, которые правка сдвинула или сделала шире/уже, — врезка под новую линию
   const recarved = beds ? recarveEdited(world.terrain, world, beds) : { rivers: [], roads: [] };
+  if (ditches && syncDitches(world.terrain, world, ditches)) changes.terrain = true;
   for (const [key, ids] of [['recarvedRivers', recarved.rivers], ['recarvedRoads', recarved.roads]]) {
     if (!ids.length) continue;
     changes.terrain = true;
@@ -800,4 +805,18 @@ export function runOp(world, name, args = {}, { syncTerrain } = {}) {
     }
   }
   return { result, changes };
+}
+
+function ditchFields(input, kind) {
+  const fields = {};
+  for (const key of ['edge', 'depth', 'bottomWidth']) {
+    if (input[key] === undefined) continue;
+    if (kind !== 'ditch') throw new OpError(`${key} is only for ditches.`);
+    const value = input[key];
+    if (key === 'edge') {
+      if (!DITCH_EDGES.some((t) => t.id === value)) throw new OpError('Unknown ditch edge.');
+    } else if (num(value, key) < (key === 'depth' ? 0.01 : 0)) throw new OpError(`Invalid ${key}.`);
+    fields[key] = value;
+  }
+  return fields;
 }

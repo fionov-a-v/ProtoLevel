@@ -12,11 +12,11 @@ import { t as tr, tn } from '../i18n.js';
 import { app } from './state.js';
 import { $, esc, toast } from './common.js';
 import { scene } from './scene.js';
-import { history, markDirty, nextId, rebuildDraped, rebuildVis, removeVis } from './world.js';
+import { history, markDirty, nextId, rebuildDraped, rebuildVis } from './world.js';
 import { isHidden, applyGroupVisibility } from './groups.js';
-import { pxToMeters, selectMany } from './selection.js';
+import { pickContour, pxToMeters, select, selectMany } from './selection.js';
 import { renderSceneList } from './scene-list.js';
-import { updateModeHint } from './tools.js';
+import { setTool, updateModeHint } from './tools.js';
 
 export const CONTOUR_COLOR = '#ff9f43';
 const KEY = 'protolevel.contours.v1';
@@ -40,7 +40,7 @@ let drapePending = false;
 /** Запомнить текущие горизонтали как уже применённые (после undo, загрузки мира, правки высот). */
 export function resetContourCache() {
   applied = structuredClone(app.world?.contours ?? []);
-  if (pendingId && !app.world?.contours?.some((c) => c.id === pendingId)) { pendingId = null; renderLassoPanel(); }
+  cancelLasso();
 }
 
 /** Пересчитать рельеф под изменившимися горизонталями (вызывается из markDirty). live — во время перетаскивания. */
@@ -130,7 +130,8 @@ export function setContourStep(v) {
 
 // ======================= Лассо =======================
 let lasso = null;       // { pts, mode, cursor? } — обводка: от руки (пока зажата кнопка) или по точкам (щелчками)
-let pendingId = null;   // горизонталь из лассо, ещё не подтверждённая (уровень и переход меняются с предпросмотром)
+const dialog = $('#dlg-lasso');
+let pending = null; // черновик вне мира и истории до явного применения
 const lassoLine = new THREE.Line(new THREE.BufferGeometry(), new THREE.LineBasicMaterial({ color: 0xffffff, depthTest: false, transparent: true }));
 lassoLine.renderOrder = 20;
 lassoLine.frustumCulled = false;
@@ -138,10 +139,11 @@ lassoLine.visible = false;
 scene.add(lassoLine);
 
 export const lassoActive = () => !!lasso;
-const pendingContour = () => (pendingId ? app.world.contours.find((c) => c.id === pendingId) : null);
+
 
 /** Точки линии предпросмотра: по точкам — с «резинкой» до курсора и замыканием на первую. */
 function lassoPreview() {
+  if (pending) return [...pending, pending[0]];
   if (lasso.mode !== 'points') return lasso.pts;
   const pts = lasso.cursor ? [...lasso.pts, lasso.cursor] : [...lasso.pts];
   if (pts.length >= 3) pts.push(lasso.pts[0]);
@@ -149,7 +151,7 @@ function lassoPreview() {
 }
 
 function updateLassoLine() {
-  lassoLine.visible = !!lasso && !app.mode2d;
+  lassoLine.visible = !!(lasso || pending) && !app.mode2d;
   if (!lassoLine.visible) return;
   const T = app.world.terrain;
   const pts = lassoPreview();
@@ -166,6 +168,14 @@ function nearFirst(x, z) {
 }
 
 /** ЛКМ по земле кистью «Лассо». true — нужен захват указателя (обводка от руки). */
+function editContourAt(p, inside) {
+  const id = pickContour(p, inside);
+  if (!id) return false;
+  setTool('select');
+  select(id);
+  return true;
+}
+
 export function startLasso() {
   if (!app.hit) return false;
   const p = [r2(app.hit.x), r2(app.hit.z)];
@@ -178,6 +188,7 @@ export function startLasso() {
     updateModeHint();
     return false;
   }
+  if (lassoOpts.mode === 'points' && editContourAt(p, false)) return false;
   lasso = { pts: [p], mode: lassoOpts.mode, cursor: p };
   updateLassoLine();
   updateModeHint();
@@ -189,6 +200,7 @@ export function lassoUp() {
   if (lasso?.mode !== 'free') return;
   if (lasso.pts.length < 3) {
     lasso = null; updateLassoLine(); updateModeHint();
+    if (app.hit && editContourAt([app.hit.x, app.hit.z], true)) return;
     toast(tr('Ведите мышью с зажатой кнопкой — или переключите обводку на «По точкам»'), true);
     return;
   }
@@ -253,54 +265,48 @@ export function finishLasso() {
   if (!pts || pts.length < 3) return;
   // точки, поставленные щелчками, — как есть; обводку от руки упрощаем
   const poly = mode === 'points' ? pts.map(([x, z]) => [r2(x), r2(z)]) : simplifyClosed(pts, Math.max(0.2, pxToMeters(2))).map(([x, z]) => [r2(x), r2(z)]);
-  if (poly.length < 3 || polygonArea(poly) < 2) { toast(tr('Лассо слишком маленькое — обведите область побольше'), true); return; }
-  const pend = pendingContour();
-  if (pend) {
-    // обвели заново, пока горизонталь не применена, — меняется только контур
-    pend.points = poly;
-    rebuildVis(pend.id);
-    syncContours();
-    renderLassoPanel();
-    return;
-  }
-  history.record();
+  if (poly.length < 3 || polygonArea(poly) < 2) { toast(tr('Контур слишком маленький — обведите область побольше'), true); return; }
+  pending = poly;
+  updateLassoLine();
   const st = heightsInside(poly);
+  $('#lasso-id').textContent = nextId('contour');
+  $('#lasso-range').textContent = tr('Высоты внутри контура: {min}…{max} м · площадь {a} м²', { min: r1(st.min), max: r1(st.max), a: Math.round(polygonArea(poly)) });
+  const field = $('#lasso-level');
+  field.value = r2(app.world.terrain.heightAt(...pts[0]));
+  field.max = app.world.terrain.maxHeight;
+  field.placeholder = tr('Без изменений');
+  renderLassoPanel();
+  dialog.showModal();
+  field.focus();
+  field.select();
+}
+
+function applyLasso() {
+  const field = $('#lasso-level');
+  if (!pending || !field.reportValidity()) return;
   const c = normalizeContour({
-    id: nextId('contour'), level: Math.round(st.mean * 2) / 2,
-    transition: lassoOpts.transition, width: lassoOpts.width, side: lassoOpts.side, points: poly,
+    id: nextId('contour'), level: field.valueAsNumber, points: pending,
+    transition: lassoOpts.transition, width: lassoOpts.width, side: lassoOpts.side,
   });
+  cancelLasso();
+  history.record();
   app.world.contours.push(c);
-  pendingId = c.id;
   if (!cview.on) setContourView(true);
   rebuildVis(c.id);
-  syncContours();
-  renderSceneList();
-  renderLassoPanel();
   markDirty();
+  renderSceneList();
+  toast(tr('Горизонталь {id}: {h} м. Контур и уровень правятся инструментом «Выбор» (V).', { id: c.id, h: c.level }), false, true);
 }
 
-/** Подтвердить горизонталь из лассо (Enter, «Применить», смена инструмента). */
+export function cancelLasso() {
+  pending = null;
+  if (dialog.open) dialog.close();
+  updateLassoLine();
+}
+
 export function commitLasso() {
   dropLassoDraw();
-  const c = pendingContour();
-  pendingId = null;
-  renderLassoPanel();
-  if (c) toast(tr('Горизонталь {id}: {h} м. Контур и уровень правятся инструментом «Выбор» (V).', { id: c.id, h: c.level }), false, true);
-}
-
-/** Отменить горизонталь из лассо: рельеф возвращается. */
-export function cancelLasso() {
-  const c = pendingContour();
-  pendingId = null;
-  if (c) {
-    app.world.contours = app.world.contours.filter((x) => x !== c);
-    removeVis(c.id);
-    syncContours();
-    history.discard();
-    renderSceneList();
-    markDirty();
-  }
-  renderLassoPanel();
+  if (pending) cancelLasso();
 }
 
 /** Enter/Esc для лассо. true — клавиша обработана. */
@@ -314,48 +320,19 @@ export function lassoKey(code) {
       return true;
     }
   }
-  if (!pendingId) return false;
-  if (code === 'Enter' || code === 'NumpadEnter') { commitLasso(); return true; }
-  if (code === 'Escape') { cancelLasso(); return true; }
   return false;
 }
 
 /** Панель лассо (часть панели «Рельеф»). */
 export function renderLassoPanel() {
-  const pend = app.world ? pendingContour() : null;
-  $('#lasso-pending').hidden = !pend;
-  $('#lasso-btns').hidden = !pend;
   document.querySelectorAll('#lasso-mode [data-mode]').forEach((b) => b.classList.toggle('active', b.dataset.mode === lassoOpts.mode));
-  $('#lasso-hint').textContent = pend
-    ? tr('Рельеф уже изменён — это предпросмотр. Обведите заново, чтобы поправить контур. Enter — применить, Esc — отмена.')
-    : lassoOpts.mode === 'points'
-      ? tr('Щёлкайте по точкам контура; замкнуть — щелчок по первой точке, Enter или двойной щелчок. Затем задайте уровень и переход.')
-      : tr('Обведите область мышью, затем задайте уровень и переход. Рельеф меняется сразу.');
-  $('#lasso-transition').value = pend?.transition ?? lassoOpts.transition;
-  $('#lasso-width').value = pend?.width ?? lassoOpts.width;
-  $('#lasso-side').value = pend?.side ?? lassoOpts.side;
-  $('#lasso-width').disabled = $('#lasso-side').disabled = ($('#lasso-transition').value === 'cliff');
-  if (!pend) return;
-  $('#lasso-id').textContent = pend.id;
-  if (document.activeElement !== $('#lasso-level')) $('#lasso-level').value = pend.level;
-  const st = heightsInside(pend.points);
-  const T = app.world.terrain;
-  // под горизонталью рельеф уже поднят — исходный диапазон берём из базы
-  let lo = Infinity, hi = -Infinity;
-  let x0 = Infinity, z0 = Infinity, x1 = -Infinity, z1 = -Infinity;
-  for (const [x, z] of pend.points) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); z0 = Math.min(z0, z); z1 = Math.max(z1, z); }
-  const r = T.readRegion({ minX: x0, minZ: z0, maxX: x1, maxZ: z1 }, { base: true });
-  if (r?.base) {
-    for (let iz = 0; iz < r.h; iz++) {
-      for (let ix = 0; ix < r.w; ix++) {
-        const b = r.base[iz * r.w + ix];
-        if (Number.isNaN(b) || !pointInPolygon([r.x0 + ix * r.cell, r.z0 + iz * r.cell], pend.points)) continue;
-        lo = Math.min(lo, b); hi = Math.max(hi, b);
-      }
-    }
-  }
-  if (!Number.isFinite(lo)) { lo = st.min; hi = st.max; }
-  $('#lasso-range').textContent = tr('Было под лассо: {min}…{max} м · площадь {a} м²', { min: r1(lo), max: r1(hi), a: Math.round(polygonArea(pend.points)) });
+  $('#lasso-hint').textContent = lassoOpts.mode === 'points'
+    ? tr('Щёлкайте по точкам контура; замкнуть — щелчок по первой точке, Enter или двойной щелчок. Затем задайте уровень и переход.')
+    : tr('Обведите область или щёлкните по готовой горизонтали, чтобы изменить её.');
+  $('#lasso-transition').value = lassoOpts.transition;
+  $('#lasso-width').value = lassoOpts.width;
+  $('#lasso-side').value = lassoOpts.side;
+  $('#lasso-width').disabled = $('#lasso-side').disabled = lassoOpts.transition === 'cliff';
 }
 
 /** Обводка от руки или по точкам. Начатая обводка сбрасывается. */
@@ -368,14 +345,8 @@ export function setLassoMode(mode) {
 }
 
 function lassoParam(field, value) {
-  if (field !== 'level') { lassoOpts[field] = value; save(); }
-  const pend = pendingContour();
-  if (pend) {
-    pend[field] = value;
-    rebuildVis(pend.id);
-    syncContours();
-    markDirty();
-  }
+  lassoOpts[field] = value;
+  save();
   renderLassoPanel();
 }
 
@@ -471,13 +442,13 @@ export function drawContours2D(ctx, X, Y) {
     }
     ctx.restore();
   }
-  if (lasso) {
+  if (lasso || pending) {
     ctx.save();
     ctx.beginPath();
     lassoPreview().forEach(([x, z], i) => (i ? ctx.lineTo(X(x), Y(z)) : ctx.moveTo(X(x), Y(z))));
     ctx.strokeStyle = 'rgba(0,0,0,0.6)'; ctx.lineWidth = 4; ctx.stroke();
     ctx.strokeStyle = '#fff'; ctx.lineWidth = 2; ctx.setLineDash([5, 4]); ctx.stroke(); ctx.setLineDash([]);
-    if (lasso.mode === 'points') {
+    if (lasso?.mode === 'points') {
       lasso.pts.forEach(([x, z], i) => {
         const big = i === 0 && lasso.pts.length >= 3;
         const hot = big && lasso.cursor === lasso.pts[0];
@@ -504,22 +475,16 @@ export function initContoursUi() {
     const v = parseFloat(e.target.value);
     lassoParam('width', Number.isFinite(v) ? Math.min(200, Math.max(0, r2(v))) : lassoOpts.width);
   });
-  $('#lasso-level').addEventListener('change', (e) => {
-    const v = parseFloat(e.target.value);
-    if (Number.isFinite(v)) lassoParam('level', Math.min(app.world.terrain.maxHeight, Math.max(0, r2(v))));
-    else renderLassoPanel();
-  });
-  for (const id of ['#lasso-level', '#lasso-width']) {
-    $(id).addEventListener('keydown', (e) => {
-      if (e.key !== 'Enter') return;
+  dialog.addEventListener('cancel', cancelLasso);
+  dialog.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' && e.target.tagName === 'INPUT') {
       e.preventDefault();
-      e.target.dispatchEvent(new Event('change'));
       e.target.blur();
-      commitLasso();
-    });
-  }
+      applyLasso();
+    }
+  });
   document.querySelectorAll('#lasso-mode [data-mode]').forEach((b) => b.addEventListener('click', () => setLassoMode(b.dataset.mode)));
-  $('#lasso-apply').addEventListener('click', commitLasso);
+  $('#lasso-apply').addEventListener('click', applyLasso);
   $('#lasso-cancel').addEventListener('click', cancelLasso);
   for (const id of ['#opt-contours', '#contour-show']) $(id).addEventListener('change', (e) => setContourView(e.target.checked));
   $('#contour-step').addEventListener('change', (e) => setContourStep(e.target.value));

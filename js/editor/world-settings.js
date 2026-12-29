@@ -19,27 +19,41 @@ export function updateHeightInfo() {
   if (!t) return;
   const st = t.stats();
   $('#map-height-info').textContent = tr('Высоты {min}…{max} м из {top} м', { min: r1(st.min), max: r1(st.max), top: t.maxHeight });
-  const flat = $('#extend-flat');
-  if (document.activeElement !== flat) flat.value = r1(t.baseHeight);
-  flat.max = t.maxHeight;
+  syncExtensionFields();
   updateExportStep();
 }
 
-/**
- * Продолжать ли рельеф края при расширении карты (галочка в панели «Мир» и у кнопок у краёв карты — одна).
- * Без неё новая полоса — ровная земля на базовой высоте карты (поле под галочкой).
- */
+// Высота полосы — настройка инструмента, не меняет базовую высоту проекта.
+export function syncFlatInput(input) {
+  const t = app.world.terrain;
+  if (+input.max !== t.maxHeight) input.max = t.maxHeight;
+  const value = Math.min(t.maxHeight, state.extendHeight ?? t.baseHeight);
+  if (input !== document.activeElement && input.valueAsNumber !== value) input.value = value;
+}
+
+function syncExtensionFields() {
+  for (const input of document.querySelectorAll('#extend-flat, .edge-flat input')) syncFlatInput(input);
+}
+
 export function setExtendKeep(on) {
   state.extendKeep = on;
   for (const el of document.querySelectorAll('.extend-keep input')) el.checked = on;
-  $('#extend-flat-opts').hidden = on;
+  for (const el of document.querySelectorAll('#extend-flat-opts, .edge-flat')) el.hidden = on;
+  syncExtensionFields();
 }
+
+export function bindFlatInput(input) {
+  input.addEventListener('change', () => {
+    const v = input.valueAsNumber;
+    state.extendHeight = Number.isFinite(v) ? Math.min(app.world.terrain.maxHeight, Math.max(0, r2(v))) : null;
+    input.value = state.extendHeight ?? app.world.terrain.baseHeight;
+    syncExtensionFields();
+  });
+  input.addEventListener('keydown', (e) => { if (e.key === 'Enter') input.blur(); });
+}
+
 $('#world-panel .extend-keep input').addEventListener('change', (e) => setExtendKeep(e.target.checked));
-$('#extend-flat').addEventListener('change', (e) => {
-  const t = app.world.terrain, v = parseFloat(e.target.value);
-  if (Number.isFinite(v)) { t.baseHeight = Math.min(t.maxHeight, Math.max(0, Math.round(v * 10) / 10)); markDirty(); }
-  e.target.value = r1(t.baseHeight);
-});
+bindFlatInput($('#extend-flat'));
 
 const fmt = (v) => (getLang() === 'ru' ? String(v).replace('.', ',') : String(v));
 
@@ -127,6 +141,9 @@ dlg.addEventListener('close', () => {
   t.mapHeights((h) => mapHeight(h, st.min, o));
   t.baseHeight = Math.round(mapHeight(t.baseHeight, st.min, o) * 10) / 10;
   for (const c of app.world.contours ?? []) c.level = r2(mapHeight(c.level, st.min, o));
+  for (const p of app.world.paths) {
+    if (p.heights) p.heights = p.heights.map((h) => h == null ? null : r2(mapHeight(h, st.min, o)));
+  }
   resetContourCache();
   if (o.follow) {
     [...app.world.objects, ...app.world.notes].forEach((e, i) => {

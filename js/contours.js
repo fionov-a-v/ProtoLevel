@@ -20,6 +20,7 @@ export const TRANSITIONS = [
   { id: 'cliff', label: 'Обрыв', description: 'Отвесный край без склона' }, // i18n-key
   { id: 'neighbor', label: 'К соседней горизонтали', description: 'Склон тянется до внешней горизонтали; у промежуточных — так' }, // i18n-key
 ];
+export const DITCH_EDGES = TRANSITIONS.filter((t) => t.id !== 'neighbor');
 export const TRANSITION_BY_ID = Object.fromEntries(TRANSITIONS.map((t) => [t.id, t]));
 export const SIDES = [
   { id: 'out', label: 'Снаружи', description: 'Склон снаружи: контур — бровка площадки' }, // i18n-key

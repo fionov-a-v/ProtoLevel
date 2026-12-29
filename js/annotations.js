@@ -1,11 +1,12 @@
+import { previewHeights } from './carve.js';
 import * as THREE from 'three';
 import { Line2 } from 'three/addons/lines/Line2.js';
 import { LineMaterial } from 'three/addons/lines/LineMaterial.js';
 import { LineGeometry } from 'three/addons/lines/LineGeometry.js';
 import { CSS2DObject } from 'three/addons/renderers/CSS2DRenderer.js';
 import { WALL_BY_ID, ZONE_BY_ID, PATH_BY_ID, pathColor } from './catalog.js';
-import { sampleAlong, segmentsOf, labelPoint } from './geom.js';
-import { sampleBand, traceBand } from './rivers.js';
+import { roadProfile, sampleAlong, segmentsOf, labelPoint } from './geom.js';
+import { clipAtMouth, sampleBand, traceBand } from './rivers.js';
 import { t } from './i18n.js';
 import { labelOf } from './labels.js';
 
@@ -24,10 +25,11 @@ export function lineMat(color, width = 3, opts = {}) {
 }
 export function setLineResolution(w, h) { for (const m of lineMats.values()) m.resolution.set(w, h); }
 
-function drapedLine(points, closed, terrain, lift, mat) {
+function drapedLine(points, closed, terrain, lift, mat, heights) {
   const pts = sampleAlong(points, closed, Math.max(0.5, terrain.cell));
   const pos = [];
-  for (const [x, z] of pts) pos.push(x, terrain.heightAt(x, z) + lift, -z);
+  const profile = roadProfile(terrain, points, closed, heights, Math.max(0.5, terrain.cell));
+  pts.forEach(([x, z], i) => pos.push(x, (profile?.[i] ?? terrain.heightAt(x, z)) + lift, -z));
   const g = new LineGeometry();
   g.setPositions(pos);
   const line = new Line2(g, mat);
@@ -117,12 +119,22 @@ export function buildWall(w, terrain, { ghost = false } = {}) {
 }
 
 export function buildPath(p, terrain, { ghost = false } = {}) {
+  const heights = previewHeights(p);
   const k = PATH_BY_ID[p.kind] ?? PATH_BY_ID.arrow;
   const group = new THREE.Group();
   if (p.points.length < 2) return group;
   const lift = 0.35;
   const color = pathColor(p);
-  group.add(drapedLine(p.points, p.closed, terrain, lift, lineMat(color, ghost ? 2 : 4, { opacity: ghost ? 0.6 : 1 })));
+  group.add(drapedLine(p.points, p.closed, terrain, lift, lineMat(color, ghost ? 2 : 4, { opacity: ghost ? 0.6 : 1 }), heights));
+  if (heights && p.width > 0) {
+    const { positions, indices } = ribbonPrimitive(p.points, p.closed, p.width, 0.05, terrain, false, null, null, heights);
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+    geo.setIndex(new THREE.BufferAttribute(indices, 1));
+    const road = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color, side: THREE.DoubleSide }));
+    road.userData.ownMaterial = true;
+    group.add(road);
+  }
   if (k.arrows) {
     const coneGeo = new THREE.ConeGeometry(0.6, 1.8, 10);
     const coneMat = new THREE.MeshBasicMaterial({ color });
@@ -148,7 +160,7 @@ export function buildPath(p, terrain, { ghost = false } = {}) {
   if (!ghost) {
     const [x, z] = p.points[0];
     const label = makeLabel(labelOf(p));
-    label.position.set(x, terrain.heightAt(x, z) + 1.5, -z);
+    label.position.set(x, (heights?.[0] ?? terrain.heightAt(x, z)) + 1.5, -z);
     group.add(label);
   }
   return group;
@@ -235,7 +247,7 @@ export function paintOverlay(terrain, world, selected, hidden = null) {
   ctx.lineJoin = 'round';
   for (const p of world.paths.filter(shown)) {
     const kd = PATH_BY_ID[p.kind];
-    if (!kd?.width || p.points.length < 2) continue;
+    if (previewHeights(p) || p.kind === 'ditch' || !kd?.width || p.points.length < 2) continue;
     ctx.globalAlpha = 0.92;
     if (p.widths) {
       // река разной ширины: полоса, а не линия одной толщины
@@ -256,7 +268,52 @@ export function paintOverlay(terrain, world, selected, hidden = null) {
 /** Освободить ресурсы визуала (кроме общих материалов) и убрать DOM-подписи. */
 export function disposeVisual(obj) {
   obj.traverse((o) => {
+    if (o.userData.ownMaterial) o.material.dispose();
     if (o.isCSS2DObject) o.element.remove();
     if (o.geometry && !o.geometry.userData?.shared) o.geometry.dispose();
   });
+}
+
+// Общая геометрия полосы для редактора и glTF.
+export function ribbonPrimitive(points, closed, width, lift, terrain, levelAcross, material, main = null, heights = null) {
+  let band = sampleBand(points, Array.isArray(width) ? width : points.map(() => width), closed, 1);
+  if (main) band = clipAtMouth(band, main);
+  const line = band.pts;
+  const profile = roadProfile(terrain, points, closed, heights);
+  const liftAt = typeof lift === 'function' ? lift : () => lift;
+  const pos = [];
+  for (let i = 0; i < line.length; i++) {
+    const half = band.w[i] / 2, up = liftAt(band.w[i]);
+    let prev = line[Math.max(0, i - 1)], next = line[Math.min(line.length - 1, i + 1)];
+    if (closed && i === 0) prev = line[line.length - 2];
+    if (closed && i === line.length - 1) next = line[1];
+    let dx = next[0] - prev[0], dz = next[1] - prev[1];
+    const l = Math.hypot(dx, dz);
+    if (l > 1e-6) { dx /= l; dz /= l; } else { dx = 0; dz = 1; }
+    const nx = -dz, nz = dx;
+    const [x, z] = line[i];
+    const lx = x + nx * half, lz = z + nz * half, rx = x - nx * half, rz = z - nz * half;
+    const yc = (profile?.[i] ?? terrain.heightAt(x, z)) + up;
+    const flat = levelAcross || profile?.[i] != null;
+    pos.push(lx, flat ? yc : terrain.heightAt(lx, lz) + up, -lz, rx, flat ? yc : terrain.heightAt(rx, rz) + up, -rz);
+  }
+  const n = pos.length / 3;
+  const indices = [];
+  for (let i = 0; i < n / 2 - 1; i++) {
+    const L0 = i * 2, R0 = L0 + 1, L1 = L0 + 2, R1 = L0 + 3;
+    // нормаль вверх: при взгляде сверху обход L0 → R0 → R1 против часовой
+    indices.push(L0, R0, R1, L0, R1, L1);
+  }
+  const normals = new Float32Array(n * 3);
+  for (let i = 0; i < n; i++) normals[i * 3 + 1] = 1;
+  const positions = Float32Array.from(pos);
+  // ориентацию треугольников выравниваем по факту: нормаль грани должна смотреть вверх
+  const idx = Uint32Array.from(indices);
+  for (let t = 0; t < idx.length; t += 3) {
+    const [a, b, c] = [idx[t], idx[t + 1], idx[t + 2]];
+    const ux = positions[b * 3] - positions[a * 3], uz = positions[b * 3 + 2] - positions[a * 3 + 2];
+    const vx = positions[c * 3] - positions[a * 3], vz = positions[c * 3 + 2] - positions[a * 3 + 2];
+    if (uz * vx - ux * vz < 0) { idx[t + 1] = c; idx[t + 2] = b; } // y-компонента векторного произведения
+  }
+  return { positions, normals, indices: idx, material };
 }

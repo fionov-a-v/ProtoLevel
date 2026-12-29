@@ -277,6 +277,77 @@ def editor_checks(browser, base, path, lang, templates):
             check(lb['all']['shown'] > lb['auto']['shown'], f'{path} [{lang}]: «Все» показывает не больше, чем «Авто»: {lb}')
             check(lb['selected']['shown'] == 0 and lb['none']['shown'] == 0, f'{path} [{lang}]: подписи не скрыты: {lb}')
             check(lb['saved'] == 'auto', f'{path} [{lang}]: режим подписей не запомнен: {lb["saved"]}')
+    if path == '/index.html?2d':
+        contours = page.evaluate("""async () => {
+          const { app } = await import('/js/editor/state.js');
+          const { setBrush } = await import('/js/editor/tools.js');
+          const h = await import('/js/editor/contours-mode.js');
+          setBrush('lasso');
+          h.setLassoMode('points');
+          const draw = x => {
+            for (const [dx, z] of [[0, 30], [20, 30], [20, 50], [0, 50]]) {
+              app.hit = { x: x + dx, z };
+              h.startLasso();
+            }
+            h.finishLasso();
+          };
+          const t = app.world.terrain, before = t.version;
+          const field = document.querySelector('#lasso-level');
+          draw(30);
+          const pending = document.querySelector('#dlg-lasso').open && t.version === before;
+          field.value = '17';
+          document.querySelector('#lasso-apply').click();
+          const c = app.world.contours.at(-1), version = t.version;
+          draw(80);
+          const firstHeight = field.valueAsNumber === +t.heightAt(80, 30).toFixed(2);
+          document.querySelector('#lasso-cancel').click();
+          app.selectedId = null;
+          app.hit = { x: 30, z: 40 };
+          h.startLasso();
+          return { pending, firstHeight, applied: c?.level === 17 && t.heightAt(40, 40) === 17,
+                   unchanged: t.version === version, selected: app.selectedId === c?.id };
+        }""")
+        check(all(contours.values()), f'{path} [{lang}]: горизонтали {contours}')
+        paths = page.evaluate("""async () => {
+          const { app, state } = await import('/js/editor/state.js');
+          const { setTool, addDraftPoint, finishDraft } = await import('/js/editor/tools.js');
+          const { pickAny, select, updateHandles } = await import('/js/editor/selection.js');
+          const { refreshInspectorValues } = await import('/js/editor/inspector.js');
+          const { history } = await import('/js/editor/world.js');
+          const t = app.world.terrain, z = 90, old = t.heightAt(50, z);
+          const draw = kind => {
+            const terrain = ['ditch', 'river'].includes(kind);
+            setTool(terrain ? 'terrain' : 'path');
+            const attr = terrain ? 'data-terrain-line' : 'data-draw';
+            document.querySelector('[' + attr + '="' + kind + '"]').click();
+            for (const x of [30, 50, 70]) { app.hit = { x, z, y: old }; addDraftPoint(); }
+            finishDraft();
+            return app.world.paths.at(-1);
+          };
+          const ditch = draw('ditch');
+          const cut = Math.abs(t.heightAt(50, z) - old + ditch.depth) < .01;
+          history.undo();
+          const restored = Math.abs(t.heightAt(50, z) - old) < .01;
+          const road = draw('road');
+          setTool('select');
+          select(road.id);
+          app.activeVertex = {id: road.id, index: 1};
+          updateHandles();
+          refreshInspectorValues();
+          const field = document.querySelector('[data-t=vheight]');
+          field.value = old + 2;
+          field.dispatchEvent(new Event('change', {bubbles:true}));
+          const raised = road.carved && Math.abs(t.heightAt(50, z) - old - 2) < .01;
+          const route = draw('route');
+          app.hit = {x: 40, z, y: t.heightAt(40,z)};
+          const routePicked = pickAny() === route.id;
+          const river = draw('river');
+          const inTerrain = state.panel === 'terrain' && river.kind === 'river';
+          setTool('path');
+          const separate = !state.terrainLine && !document.querySelector('[data-draw="ditch"],[data-draw="river"]');
+          return {cut, restored, raised, routePicked, inTerrain, separate};
+        }""")
+        check(all(paths.values()), f'{path} [{lang}]: пути {paths}')
     if path == '/tests/ui-smoke.html':
         states = page.evaluate("""async () => {
           const { vis } = await import('/js/editor/scene.js');

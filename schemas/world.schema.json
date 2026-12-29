@@ -85,7 +85,8 @@
             "note": { "type": "string" },
             "step": { "type": "number", "exclusiveMinimum": 0 },
             "xs": { "type": "array", "items": { "type": "number" } },
-            "heights": {
+            "maxGradePermille": { "type": "number", "minimum": 0, "description": "Maximum road grade in per mille." },
+        "heights": {
               "type": "array",
               "items": {
                 "type": "object", "required": ["z", "h"], "additionalProperties": false,
@@ -158,11 +159,19 @@
       "type": "object", "required": ["id", "points"], "additionalProperties": false,
       "properties": {
         "id": { "$ref": "#/$defs/id" },
-        "kind": { "enum": ["route", "patrol", "arrow", "road", "river"] },
+        "kind": { "enum": ["route", "patrol", "arrow", "road", "river", "ditch"] },
         "name": { "type": "string" },
         "surface": { "enum": ["asphalt", "gravel", "dirt", "trail"], "description": "Только у kind: road" },
         "points": { "$ref": "#/$defs/points" }, "closed": { "type": "boolean" },
         "width": { "type": "number", "minimum": 0, "description": "Ширина полосы, м; у реки с widths — наибольшая из них" },
+        "depth": { "type": "number", "exclusiveMinimum": 0 },
+        "bottomWidth": { "type": "number", "minimum": 0 },
+        "edge": { "enum": ["linear", "smooth", "convex", "concave", "cliff"] },
+        "clipped": { "type": "array", "items": { "type": "array", "minItems": 3, "maxItems": 3, "items": { "type": "number" } } },
+        "heights": {
+          "description": "Road elevation at each point in metres. A null entry follows the terrain.",
+          "type": "array", "items": { "type": ["number", "null"] }
+        },
         "widths": {
           "type": "array", "items": { "type": "number", "minimum": 0.5 },
           "description": "Только у kind: river — ширина в каждой точке (столько же чисел, сколько точек); между точками плавный переход"

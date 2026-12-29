@@ -1,10 +1,10 @@
 // Левая панель: инструменты, кисти, слои, пресеты объектов, стены/зоны/пути, разброс.
 
-import { BRUSHES, KINDS, PRESETS } from '../catalog.js';
+import { BRUSHES, KINDS, PATH_BY_ID, PRESETS } from '../catalog.js';
 import { parseExtendAmount } from '../terrain.js';
 import { t as tr } from '../i18n.js';
 import { app, state } from './state.js';
-import { DRAW_DEFS, cancelPlacement, openPanel, renderDrawPanel, renderScatterCounts, renderScatterHeights, renderScatterPanel, setScatterHeight, setBrush, setDetailMode, setDetailShape, setRadius, setScatterRadius, setTool, startPlacement, updateDraftPreview, updateModeHint } from './tools.js';
+import { TERRAIN_LINES, DRAW_DEFS, cancelPlacement, openPanel, renderDrawPanel, renderScatterCounts, renderScatterHeights, renderScatterPanel, setScatterHeight, setBrush, setDetailMode, setDetailShape, setRadius, setScatterRadius, setTool, startPlacement, updateDraftPreview, updateModeHint } from './tools.js';
 import { applySnapSettings } from './input.js';
 import { extendMap, history, markDirty, rebuildAll } from './world.js';
 import { focusSelected } from './operations.js';
@@ -27,7 +27,15 @@ import { initLabelsUi } from './labels.js';
 export function buildLeftPanel() {
   $('#brushes').innerHTML = BRUSHES.map((b, i) =>
     `<button class="brush" data-brush="${b.id}" title="${esc(b.hint)}">${b.icon} ${b.label}<kbd>${i + 1}</kbd></button>`).join('');
-  $('#brushes').addEventListener('click', (e) => { const b = e.target.closest('[data-brush]'); if (b) setBrush(b.dataset.brush); });
+  for (const id of TERRAIN_LINES) {
+    const t = PATH_BY_ID[id];
+    $('#brushes').insertAdjacentHTML('beforeend', `<button class="brush" data-terrain-line="${id}" title="${esc(t.description)}">${id === 'river' ? '≋' : '∪'} ${t.label}</button>`);
+  }
+  $('#brushes').addEventListener('click', (e) => {
+    const b = e.target.closest('button');
+    if (b?.dataset.brush) setBrush(b.dataset.brush);
+    else if (b?.dataset.terrainLine) setTool('path', { terrainLine: b.dataset.terrainLine });
+  });
 
   const byKind = {};
   for (const p of PRESETS) (byKind[p.kind] ??= []).push(p);

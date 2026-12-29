@@ -1,3 +1,4 @@
+import { previewHeights } from './carve.js';
 // Экспорт блокаута в glTF 2.0 (.glb): Blender, Godot, Unreal и любой движок, который читает glTF.
 // Сцена строится из данных мира (не из 3D-вида редактора): рельеф, объекты, разброс, стены, зоны, дороги и реки,
 // пути и заметки — узлами с понятными именами. Данные ProtoLevel (id, kind, теги, связи, точки) лежат в extras
@@ -7,8 +8,8 @@
 import * as THREE from 'three';
 import { PRESET_BY_ID, layersOf, WALL_BY_ID, ZONE_BY_ID, pathColor } from './catalog.js';
 import { shapeParts } from './objects.js';
-import { wallGeometry } from './annotations.js';
-import { clipAtMouth, sampleBand, waterLift, widthsOf } from './rivers.js';
+import { ribbonPrimitive, wallGeometry } from './annotations.js';
+import { waterLift, widthsOf } from './rivers.js';
 
 const DEG = Math.PI / 180;
 const r3 = (v) => Math.round(v * 1000) / 1000; // метры: точность 1 мм
@@ -235,46 +236,7 @@ export function terrainPrimitive(terrain, maxSide = TERRAIN_MAX_VERTS_SIDE) {
  * lift — подъём над рельефом (число или функция ширины). levelAcross — ровная поперёк (гладь реки в русле).
  * main — река, в которую впадает эта: полоса обрезается у её берега.
  */
-export function ribbonPrimitive(points, closed, width, lift, terrain, levelAcross, material, main = null) {
-  let band = sampleBand(points, Array.isArray(width) ? width : points.map(() => width), closed, 1);
-  if (main) band = clipAtMouth(band, main);
-  const line = band.pts;
-  const liftAt = typeof lift === 'function' ? lift : () => lift;
-  const pos = [];
-  for (let i = 0; i < line.length; i++) {
-    const half = band.w[i] / 2, up = liftAt(band.w[i]);
-    let prev = line[Math.max(0, i - 1)], next = line[Math.min(line.length - 1, i + 1)];
-    if (closed && i === 0) prev = line[line.length - 2];
-    if (closed && i === line.length - 1) next = line[1];
-    let dx = next[0] - prev[0], dz = next[1] - prev[1];
-    const l = Math.hypot(dx, dz);
-    if (l > 1e-6) { dx /= l; dz /= l; } else { dx = 0; dz = 1; }
-    const nx = -dz, nz = dx;
-    const [x, z] = line[i];
-    const lx = x + nx * half, lz = z + nz * half, rx = x - nx * half, rz = z - nz * half;
-    const yc = terrain.heightAt(x, z) + up;
-    pos.push(lx, levelAcross ? yc : terrain.heightAt(lx, lz) + up, -lz, rx, levelAcross ? yc : terrain.heightAt(rx, rz) + up, -rz);
-  }
-  const n = pos.length / 3;
-  const indices = [];
-  for (let i = 0; i < n / 2 - 1; i++) {
-    const L0 = i * 2, R0 = L0 + 1, L1 = L0 + 2, R1 = L0 + 3;
-    // нормаль вверх: при взгляде сверху обход L0 → R0 → R1 против часовой
-    indices.push(L0, R0, R1, L0, R1, L1);
-  }
-  const normals = new Float32Array(n * 3);
-  for (let i = 0; i < n; i++) normals[i * 3 + 1] = 1;
-  const positions = Float32Array.from(pos);
-  // ориентацию треугольников выравниваем по факту: нормаль грани должна смотреть вверх
-  const idx = Uint32Array.from(indices);
-  for (let t = 0; t < idx.length; t += 3) {
-    const [a, b, c] = [idx[t], idx[t + 1], idx[t + 2]];
-    const ux = positions[b * 3] - positions[a * 3], uz = positions[b * 3 + 2] - positions[a * 3 + 2];
-    const vx = positions[c * 3] - positions[a * 3], vz = positions[c * 3 + 2] - positions[a * 3 + 2];
-    if (uz * vx - ux * vz < 0) { idx[t + 1] = c; idx[t + 2] = b; } // y-компонента векторного произведения
-  }
-  return { positions, normals, indices: idx, material };
-}
+export { ribbonPrimitive };
 
 // ---------------------------------------------------------------- зоны
 
@@ -423,6 +385,9 @@ export function buildBlockoutGlb(world, opts = {}) {
       const extras = { ...common(e), kind: e.kind, closed: !!e.closed, points: e.points };
       if (e.kind === 'road') extras.surface = e.surface;
       if (e.width) extras.width = e.width;
+      if (e.maxGradePermille != null) extras.maxGradePermille = e.maxGradePermille;
+      if (e.kind === 'ditch') Object.assign(extras, { depth: e.depth, edge: e.edge, bottomWidth: e.bottomWidth });
+      if (e.heights) extras.heights = e.heights;
       if (e.widths) extras.widths = e.widths;
       if (e.joins) extras.joins = e.joins;
       let mesh = null;
@@ -432,7 +397,7 @@ export function buildBlockoutGlb(world, opts = {}) {
         const lift = river && e.carved ? waterLift : river ? 0.15 : 0.05;
         const mat = river ? W.material('#3f79b5', { alpha: 0.8, name: 'water', roughness: 0.15 }) : W.material(pathColor(e));
         const main = river && e.joins ? world.paths.find((p) => p.id === e.joins && p.kind === 'river') : null;
-        mesh = W.mesh(`path_${e.id}`, [ribbonPrimitive(e.points, e.closed, river ? widthsOf(e) : e.width, lift, T, river && !!e.carved, mat, main)]);
+        mesh = W.mesh(`path_${e.id}`, [ribbonPrimitive(e.points, e.closed, river ? widthsOf(e) : e.width, lift, T, river && !!e.carved, mat, main, previewHeights(e))]);
       }
       const pn = W.node({ name: nodeName(e), mesh, extras }, pRoot);
       if (!mesh) {

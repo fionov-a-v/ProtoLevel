@@ -161,6 +161,8 @@ namespace ProtoLevel.Importer
                     s.shape = Fingerprint(s.shape, d.Get("widths"), joins,
                         main?.Get("points"), main?.Get("widths"), main?.Get("width"), main?.Bool("closed"));
                 }
+                if (type == "Path" && kind == "road" && d.Get("heights") != null)
+                    s.shape = Fingerprint(s.shape, d.Get("heights"));
                 visual = Key(s.shape, type == "Zone" && opt.zoneTriggers, type == "Path" && opt.roadMeshes, type == "Path" && opt.riverMeshes);
             }
             s.visual = Fingerprint(type, visual, opt.markStatic);
@@ -201,7 +203,9 @@ namespace ProtoLevel.Importer
                     !zone.polygon.SequenceEqual(poly.Select(p => p - center));
             }
             var origin = Position(s.pose);
-            var points = d.Points2("points").Select(p => new Vector3(p.x, Ground(p.x, p.y), p.y) - origin);
+            var vertices = d.Points2("points");
+            var heights = RoadHeights(d, vertices.Count);
+            var points = vertices.Select((p, i) => new Vector3(p.x, PathY(p, heights, i), p.y) - origin);
             if (e.type == ProtoLevelEntityType.Wall)
             {
                 var w = e.GetComponent<ProtoLevelWall>();

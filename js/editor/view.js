@@ -12,11 +12,11 @@ import {
   canvas, handlesGroup, labelRenderer, objectView, orbit, ortho, persp, scatterView, scene, tc, top, viewport, vis,
 } from './scene.js';
 import { DIR_LABEL, extendMap, findEnt, noteAnchor } from './world.js';
-import { setExtendKeep } from './world-settings.js';
+import { bindFlatInput, setExtendKeep, syncFlatInput } from './world-settings.js';
 import { startExtend, updateModeHint } from './tools.js';
 import { isMulti } from './selection.js';
 import { isHidden, isLocked } from './groups.js';
-import { stroke, updateHover } from './input.js';
+import { stroke, updateHover, paintStroke } from './input.js';
 import { draw2D, updateMinimap } from './view2d-mode.js';
 import { updatePlaytest } from './playtest-mode.js';
 import { updateIsolines } from './contours-mode.js';
@@ -116,7 +116,14 @@ function makeEdgeButtons(dir) {
   const cb = Object.assign(document.createElement('input'), { type: 'checkbox', checked: state.extendKeep });
   cb.addEventListener('change', () => setExtendKeep(cb.checked));
   keep.append(cb, tr('рельеф края'));
-  el.append(keep);
+  const flat = document.createElement('label');
+  flat.className = 'edge-flat';
+  const height = Object.assign(document.createElement('input'), { type: 'number', min: 0, step: 0.1 });
+  bindFlatInput(height);
+  flat.append(tr('Высота, м'), ' ', height);
+  flat.hidden = state.extendKeep;
+  cb.addEventListener('change', () => { if (!cb.checked) { height.focus(); height.select(); } });
+  el.append(keep, flat);
   el.addEventListener('pointerdown', (e) => e.stopPropagation());
   el.addEventListener('click', (e) => e.stopPropagation());
   const o = new CSS2DObject(el);
@@ -177,6 +184,9 @@ function updateEdgeButtons() {
     // скрытая плашка не в документе: галочку, сменённую в другом месте, она берёт при показе
     const keep = o.element.querySelector('.edge-keep input');
     if (keep.checked !== state.extendKeep) keep.checked = state.extendKeep;
+    const flat = o.element.querySelector('.edge-flat');
+    if (flat.hidden !== state.extendKeep) flat.hidden = state.extendKeep;
+    if (!flat.hidden) syncFlatInput(flat.firstElementChild);
     o.position.set(x, T.heightAt(x, z) + 2, -z);
     placeOutside(o, dir, hintBottom);
   }
@@ -238,22 +248,11 @@ export function loop() {
 }
 function frame() {
   const dt = Math.min(clock.getDelta(), 0.05);
-  if (stroke) {
-    updateHover();
-    if (app.hit) {
-      const n = app.world.terrain.applyBrush(state.brush, app.hit.x, app.hit.z, state.radius, state.strength, dt, {
-        invert: stroke.invert, target: stroke.target, layer: state.layer, detail: state.detail,
-      });
-      // где кисть меняла высоты (слой краски — не в счёт): круги через четверть радиуса
-      const last = stroke.dabs.at(-1);
-      if (n > 0 && state.brush !== 'paint' && (!last || last[2] !== state.radius ||
-        Math.hypot(last[0] - app.hit.x, last[1] - app.hit.z) > state.radius / 4)) stroke.dabs.push([app.hit.x, app.hit.z, state.radius]);
-    }
-  }
+  if (stroke) paintStroke(dt);
   app.world.terrain.setDetailView(state.tool === 'terrain' && state.brush === 'detail' && !app.playtest);
   if (app.playtest) updatePlaytest(dt);
   else if (!app.topView) orbit.update();
-  updateIsolines();
+  if (!stroke) updateIsolines();
   // заметки, привязанные к объектам, следуют за ними
   for (const n of app.world.notes) {
     if (!n.attachedTo) continue;
@@ -278,5 +277,5 @@ function frame() {
   }
   updateLabels();
   labelRenderer.render(scene, app.camera);
-  updateMinimap();
+  if (!stroke) updateMinimap();
 }

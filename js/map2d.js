@@ -159,8 +159,8 @@ function wrapText(ctx, text, x, y, maxW, lh, maxLines) {
 }
 
 /** Отмывка рельефа: canvas resX × resZ (строка 0 — север), цвет слоя × освещение с северо-запада. */
-export function shadeTerrain(t) {
-  const g = t.readRegion(t.bounds, { step: t.cell }), resX = g.w, resZ = g.h, H = g.heights;
+export function shadeTerrain(t, region = null) {
+  const g = region ?? t.readRegion(t.bounds, { step: t.cell }), resX = g.w, resZ = g.h, H = g.heights;
   const small = document.createElement('canvas');
   small.width = resX; small.height = resZ;
   const sctx = small.getContext('2d');
@@ -299,7 +299,7 @@ export function drawEntities(ctx, world, { X, Y, k, fs = 12, labels = true, hidd
   for (const p of paths) {
     const kd = PATH_BY_ID[p.kind];
     if (!kd?.width || p.points.length < 2) continue;
-    ctx.globalAlpha = 0.92;
+    ctx.globalAlpha = p.kind === 'ditch' ? 0.28 : 0.92;
     if (p.widths) {
       // река разной ширины: полоса, а не линия одной толщины
       traceBand(ctx, sampleBand(p.points, p.widths, p.closed, Math.max(0.5, 2 / k)), ([x, z]) => [X(x), Y(z)], k, 2);

@@ -1,4 +1,5 @@
-import { sampleAlong } from './geom.js';
+import { roadProfile, sampleAlong } from './geom.js';
+import { falloff } from './contours.js';
 import { DETAIL_STEPS } from './terrain.js';
 import { MIN_RIVER_WIDTH, bandDist, nearestOnPath, riverById, riverDepth, sampleBand, tributariesOf, widthsOf } from './rivers.js';
 
@@ -10,11 +11,67 @@ const CARVABLE = new Set(['road', 'river']);
 /** Наибольший допустимый продольный уклон (доля: 0.08 = 8 %). */
 export const MAX_GRADE = { asphalt: 0.08, gravel: 0.12, dirt: 0.15, trail: 0.3 };
 
+// После врезки продольный профиль уже записан в грунт, в том числе между вершинами.
+export function previewHeights(p) {
+  return p.carved || gradeConflict(p) ? null : p.heights;
+}
+
 export function gradeLimit(p) {
+  if (p.kind === 'road' && Number.isFinite(p.maxGradePermille)) return Math.max(0, p.maxGradePermille) / 1000;
   return p.kind === 'road' ? MAX_GRADE[p.surface] ?? MAX_GRADE.dirt : 1;
 }
 
 export { riverDepth };
+
+/** Заданные отметки нельзя сдвигать. Проверяем расстояние по оси, включая замыкающий участок. */
+export function gradeConflict(p) {
+  if (p.kind !== 'road' || !p.heights) return null;
+  const n = p.points.length, first = p.heights.findIndex(Number.isFinite);
+  if (first < 0) return null;
+  let from = first, distance = 0;
+  for (let k = first + 1; k < (p.closed && n > 2 ? first + n + 1 : n); k++) {
+    const i = k % n, a = p.points[(k - 1) % n], b = p.points[i];
+    distance += Math.hypot(b[0] - a[0], b[1] - a[1]);
+    if (p.heights[i] == null) continue;
+    const dh = Math.abs(p.heights[i] - p.heights[from]);
+    if (dh > distance * gradeLimit(p) + 1e-7) return { a: from + 1, b: i + 1, need: Math.ceil(dh * 1000 / distance) };
+    from = i;
+    distance = 0;
+  }
+  return null;
+}
+
+/** Допустимый диапазон высот с учётом ближайших заданных отметок с обеих сторон. */
+function fitRoad(p, h, s, step, g) {
+  if (!p.heights && !p.closed) return limitGrade(h, s, g);
+  const lo = h.map(() => -Infinity), hi = h.map(() => Infinity);
+  const last = h.length - 1;
+  let index = 0;
+  for (let i = 0; i < p.points.length; i++) {
+    if (p.heights?.[i] != null) lo[index] = hi[index] = p.heights[i];
+    const a = p.points[i], b = p.points[i + 1];
+    if (b) index += Math.max(1, Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / step));
+  }
+  const constrain = (i, j) => {
+    const d = g * Math.abs(s[i] - s[j]);
+    lo[i] = Math.max(lo[i], lo[j] - d);
+    hi[i] = Math.min(hi[i], hi[j] + d);
+  };
+  const clamp = (i) => Math.min(hi[i], Math.max(lo[i], h[i]));
+  if (p.closed && p.points.length > 2) {
+    for (let i = 1; i <= last; i++) constrain(i, i - 1);
+    for (let i = last - 1; i >= 0; i--) constrain(i, i + 1);
+    lo[0] = Math.max(lo[0], lo[last]);
+    hi[0] = Math.min(hi[0], hi[last]);
+    lo[last] = hi[last] = clamp(0);
+  }
+  for (let i = last - 1; i >= 0; i--) constrain(i, i + 1);
+  for (let i = 0; i <= last; i++) {
+    if (i) constrain(i, i - 1);
+    lo[i] = hi[i] = h[i] = clamp(i);
+  }
+  return h;
+}
 
 /** Продольный профиль: точки вдоль пути через ~1 м, длина от начала и высота рельефа. */
 function profileOf(terrain, points, closed) {
@@ -55,10 +112,11 @@ function limitGrade(h, s, g) {
 }
 
 /** Максимальный уклон пути по текущему рельефу (сглаживание 5 м), доля. */
-export function maxGrade(terrain, points, closed) {
+export function maxGrade(terrain, points, closed, heights) {
   if (points.length < 2) return 0;
   const { s, h } = profileOf(terrain, points, closed);
-  const hs = smooth(h, s, 2.5);
+  const profile = roadProfile(terrain, points, closed, heights, Math.max(0.5, terrain.cell));
+  const hs = smooth(profile ? h.map((v, i) => profile[i] ?? v) : h, s, 2.5);
   let g = 0;
   const span = 5;
   for (let i = 0, j = 0; i < hs.length; i++) {
@@ -272,6 +330,8 @@ function bedLevels(region, best, bw, guess, skip, top) {
  * линия, под которую вырыто русло, если её с тех пор изменили (см. recarveRiver).
  */
 export function carvePath(terrain, p, world = null, bed = null) {
+  const conflict = gradeConflict(p);
+  if (conflict) return { changed: 0, grade: 0, conflict };
   const r = carveOne(terrain, p, world, bed);
   if (r.changed) p.carved = true;
   if (world && p.kind === 'river' && p.carved) {
@@ -304,6 +364,8 @@ export function recarveRiver(terrain, p, bed, world = null) {
  * линии и остаётся врезанной. Возвращает то же, что carvePath.
  */
 export function recarveRoad(terrain, p, bed, world = null) {
+  const conflict = gradeConflict(p);
+  if (conflict) return { changed: 0, grade: 0, conflict };
   const back = restoreCut(terrain, bed, world, p.id);
   const r = carveOne(terrain, p, world, null);
   p.carved = true;
@@ -341,7 +403,7 @@ function restoreCut(terrain, bed, world, id) {
   });
   const sideA = side(1), sideB = side(-1);
   // где полотно шло с предельным уклоном — земля на оси была другой: там прямая между сторонами
-  const g = gradeLimit({ kind: 'road', surface: bed.surface });
+  const g = gradeLimit(bed);
   const steep = level.map((v, i) => {
     const j = Math.min(i, n - 2), ds = s[j + 1] - s[j];
     return ds > 1e-6 && Math.abs(level[j + 1] - level[j]) / ds >= 0.9 * g ? 1 : 0;
@@ -381,10 +443,12 @@ function restoreCut(terrain, bed, world, id) {
 export function recarveEdited(terrain, world, beds) {
   if (!beds?.size) return { rivers: [], roads: [] };
   const edited = (p, b) => !!p.closed !== b.closed || (p.joins ?? null) !== b.joins || !samePoints(p.points, b.points) ||
+    (p.kind === 'road' && gradeLimit(p) !== gradeLimit(b)) ||
+    (p.kind === 'road' && p.points.some((_, i) => (p.heights?.[i] ?? null) !== (b.heights?.[i] ?? null))) ||
     widthsOf(p).some((w, i) => w !== b.widths[i]);
   const todo = world.paths.filter((p) => CARVABLE.has(p.kind) && !p.carved && p.points.length >= 2 && beds.get(p.id)?.kind === p.kind &&
     edited(p, beds.get(p.id)));
-  const roads = todo.filter((p) => p.kind === 'road'), rivers = todo.filter((p) => p.kind === 'river');
+  const roads = todo.filter((p) => p.kind === 'road' && !gradeConflict(p)), rivers = todo.filter((p) => p.kind === 'river');
   const depth = (p) => {
     let d = 0;
     for (const seen = new Set([p.id]); p.joins; d++) {
@@ -572,7 +636,7 @@ function carveOne(terrain, p, world, bed) {
     if (prof.some((v, i) => v > base[i] + 1e-3)) lift = prof.map((v, i) => v - base[i]);
     if (old?.same) fill = prof; // та же линия: засыпать до нынешнего уровня воды
   } else {
-    prof = limitGrade(smooth(h, s, 6), s, gradeLimit(p));
+    prof = fitRoad(p, smooth(h, s, 6), s, step, gradeLimit(p));
   }
 
   // точки области q: best — их привязка к новой оси, bestOld — к оси русла; ok(k) — можно ли менять точку
@@ -617,4 +681,58 @@ function carveOne(terrain, p, world, bed) {
     if (changed) terrain.writeRegion(r);
   } else changed = editParts(terrain, box, cell, (q, ok) => applyTo(q, bindToAxis(q, pts, bw, rw), null, ok));
   return { changed, grade: isRiver ? 0 : maxGrade(terrain, p.points, p.closed) };
+}
+
+// Канавы меняют высоту относительно местной поверхности. На изгибах и пересечениях
+// одной линии каждый узел обрабатываем один раз по ближайшему отрезку.
+function cutDitch(terrain, p, restore) {
+  const radius = p.width / 2, bottom = p.bottomWidth / 2;
+  const pts = sampleAlong(p.points, p.closed, Math.max(1, radius));
+  const box = { minX: Infinity, minZ: Infinity, maxX: -Infinity, maxZ: -Infinity };
+  for (const [x, z] of pts) {
+    box.minX = Math.min(box.minX, x - radius); box.maxX = Math.max(box.maxX, x + radius);
+    box.minZ = Math.min(box.minZ, z - radius); box.maxZ = Math.max(box.maxZ, z + radius);
+  }
+  const r = terrain.readRegion(box, { step: 0.5 });
+  if (!r) return;
+  const cells = bindToAxis(r, pts, pts.map(() => p.width), pts.map(() => radius));
+  // На нижней границе карты вычтена только часть глубины. При переносе возвращаем ровно её.
+  const clipped = new Map();
+  if (restore) for (const [x, z, amount] of p.clipped ?? []) {
+    clipped.set((z - r.z0) / r.cell * r.w + (x - r.x0) / r.cell, amount);
+  }
+  else delete p.clipped;
+  for (const [i, [, d]] of cells) {
+    const t = radius === bottom ? 1 : (radius - d) / (radius - bottom);
+    const depth = p.depth * falloff(p.edge, t);
+    const h = r.heights[i];
+    if (restore) r.heights[i] = Math.min(terrain.maxHeight, h + Math.max(0, Math.min(depth, clipped.get(i) ?? depth)));
+    else {
+      if (h < depth) (p.clipped ??= []).push([r.x0 + (i % r.w) * r.cell, r.z0 + Math.floor(i / r.w) * r.cell, h]);
+      r.heights[i] = Math.max(0, h - depth);
+    }
+  }
+  terrain.writeRegion(r);
+}
+
+export function ditchBeds(world) {
+  return new Map(world.paths.filter((p) => p.kind === 'ditch' && p.points.length >= 2).map((p) => [p.id, {
+    points: p.points.map((q) => [...q]), closed: p.closed, width: p.width, depth: p.depth,
+    bottomWidth: p.bottomWidth, edge: p.edge, clipped: p.clipped,
+  }]));
+}
+
+export function syncDitches(terrain, world, before) {
+  const changed = [];
+  for (const p of world.paths) {
+    if (p.kind !== 'ditch' || p.points.length < 2) continue;
+    const b = before.get(p.id);
+    if (b && b.closed === p.closed && b.width === p.width && b.depth === p.depth &&
+        b.bottomWidth === p.bottomWidth && b.edge === p.edge && samePoints(b.points, p.points)) {
+      before.delete(p.id);
+    } else changed.push(p);
+  }
+  for (const b of before.values()) cutDitch(terrain, b, true);
+  for (const p of changed) cutDitch(terrain, p, false);
+  return before.size + changed.length;
 }

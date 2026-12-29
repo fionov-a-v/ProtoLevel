@@ -1,3 +1,4 @@
+import { previewHeights } from '../carve.js';
 // Выбор: одиночный и множественный, гизмо, ручки вершин.
 
 import * as THREE from 'three';
@@ -96,9 +97,17 @@ export function updateHandles() {
   handlesGroup.clear();
   const T = app.world?.terrain;
   if (!T) return;
+  const f = findEnt(app.selectedId);
+  const road = !app.draft && f && previewHeights(f.e) ? f.e : null;
   const add = (p, mat, data) => {
     const m = new THREE.Mesh(hGeo, mat);
-    m.position.set(p[0], T.heightAt(p[0], p[1]) + 0.4, -p[1]);
+    let y = T.heightAt(...p);
+    if (road && data.mid) {
+      const i = data.insert - 1, j = data.insert % road.points.length;
+      const h = (k) => road.heights[k] ?? T.heightAt(...road.points[k]);
+      if (road.heights[i] != null || road.heights[j] != null) y = (h(i) + h(j)) / 2;
+    } else y = road?.heights[data.index] ?? y;
+    m.position.set(p[0], y + 0.4, -p[1]);
     m.renderOrder = 12;
     Object.assign(m.userData, data);
     handlesGroup.add(m);
@@ -107,7 +116,6 @@ export function updateHandles() {
     app.draft.points.forEach((p, i) => add(p, i === 0 && app.draft.type === 'zone' ? hMatFirst : hMat, { draft: true }));
     return;
   }
-  const f = findEnt(app.selectedId);
   if (!f || isMulti() || state.tool !== 'select' || !PTS_TYPES.includes(f.type) || isLocked(f.e.id)) return;
   const pts = ptsOf(f.type, f.e);
   pts.forEach((p, i) => add(p, app.activeVertex?.index === i ? hMatActive : hMat, { index: i }));
@@ -136,6 +144,17 @@ export function pickHandle() {
   if (!handlesGroup.children.length || app.draft) return null;
   handlesGroup.updateMatrixWorld(true);
   raycaster.setFromCamera(pointer, app.camera);
+  if (app.mode2d) {
+    // В 2D ручки нарисованы в пикселях и не зависят от геометрии Three.js.
+    const pos = new THREE.Vector3();
+    let best = null, distance = 9;
+    for (const m of handlesGroup.children) {
+      pos.copy(m.position).project(app.camera);
+      const d = Math.hypot((pos.x - pointer.x) * canvas.clientWidth / 2, (pos.y - pointer.y) * canvas.clientHeight / 2);
+      if (d < distance) { best = m.userData; distance = d; }
+    }
+    return best;
+  }
   const h = raycaster.intersectObjects(handlesGroup.children, false)[0];
   return h ? h.object.userData : null;
 }
@@ -147,7 +166,7 @@ export function pickMeshEntity() {
   raycaster.setFromCamera(pointer, app.camera);
   raycaster.camera = app.camera;
   const targets = [], locked = lockedIds();
-  for (const [id, g] of vis) if (['object', 'wall', 'note'].includes(g.userData.type) && g.visible && !locked?.has(id)) targets.push(g);
+  for (const [id, g] of vis) if ((['object', 'wall', 'note'].includes(g.userData.type) || g.children.some((c) => c.userData.ownMaterial)) && g.visible && !locked?.has(id)) targets.push(g);
   const hits = raycaster.intersectObjects(targets, true);
   const tDist = app.hit ? raycaster.ray.origin.distanceTo(new THREE.Vector3(app.hit.x, app.hit.y, -app.hit.z)) : Infinity;
   for (const h of hits) {
@@ -166,21 +185,45 @@ export function pxToMeters(px) {
   return (px * 2 * d * Math.tan((persp.fov * DEG) / 2)) / h;
 }
 
+// Внутри вложенных горизонталей выбираем самую маленькую. У линии приоритет выше.
+export function pickContour(p, inside = true) {
+  const hidden = hiddenIds(), locked = lockedIds();
+  let edge = null, interior = null, distance = pxToMeters(8), area = Infinity;
+  for (const c of app.world.contours ?? []) {
+    if (hidden?.has(c.id) || locked?.has(c.id)) continue;
+    const d = distToPolyline(p, c.points, true);
+    if (d < distance) { distance = d; edge = c.id; }
+    if (inside && !edge && pointInPolygon(p, c.points)) {
+      const a = polygonArea(c.points);
+      if (a < area) { area = a; interior = c.id; }
+    }
+  }
+  return edge ?? interior;
+}
+
 export function pickAny() {
   const m = pickMeshEntity();
-  if (m) return m;
-  if (!app.hit) return null;
+  if (!app.hit || (m && findEnt(m)?.e.kind !== 'road')) return m;
   const p = [app.hit.x, app.hit.z];
   let best = null, bd = pxToMeters(10);
   const hidden = hiddenIds(), locked = lockedIds();
   const ok = (e) => !hidden?.has(e.id) && !locked?.has(e.id);
+  // Полоса дороги даёт отрицательное расстояние. Проверяем тонкую линию маршрута отдельно.
+  let route = null, nearest = pxToMeters(6);
+  for (const e of app.world.paths) {
+    if (e.kind !== 'route' || !ok(e)) continue;
+    const d = distToPolyline(p, e.points, e.closed);
+    if (d < nearest) { nearest = d; route = e.id; }
+  }
+  if (route || m) return route ?? m;
+  const contour = pickContour(p, false);
+  if (contour) return contour;
   for (const e of app.world.paths.filter(ok)) { const d = e.width > 0 ? bandDist(e, p[0], p[1]) : distToPolyline(p, e.points, e.closed); if (d < bd) { bd = d; best = e.id; } }
   for (const e of app.world.walls.filter(ok)) { const d = distToPolyline(p, e.points, e.closed) - e.thickness / 2; if (d < bd) { bd = d; best = e.id; } }
-  for (const e of (app.world.contours ?? []).filter(ok)) { const d = distToPolyline(p, e.points, true); if (d < bd) { bd = d; best = e.id; } }
   if (best) return best;
   let za = Infinity;
   for (const e of app.world.zones.filter(ok)) {
     if (e.polygon.length >= 3 && pointInPolygon(p, e.polygon)) { const a = polygonArea(e.polygon); if (a < za) { za = a; best = e.id; } }
   }
-  return best;
+  return best ?? pickContour(p);
 }

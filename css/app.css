@@ -91,7 +91,7 @@ html, body { margin: 0; height: 100%; background: var(--bg); overflow: hidden; }
 .lasso-mode button { flex: 1; }
 #lasso-opts select, #lasso-opts .lasso-level input { width: 100%; }
 #lasso-opts .lasso-level input { margin-top: 2px; font-size: 14px; font-weight: 600; }
-.contour-view { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 8px 0 4px; white-space: nowrap; }
+.contour-view { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin: 8px 0 4px; white-space: nowrap; }
 .contour-view label { margin: 0 !important; }
 .contour-view select { width: auto !important; }
 .obj-label.contour-label { color: #ffd9b0; border-color: #ff9f43; }
@@ -173,8 +173,8 @@ kbd { font-family: ui-monospace, monospace; font-size: 10px; padding: 0 4px; bor
 section { padding: 10px; border-bottom: 1px solid var(--line); }
 section h3 { margin: 0 0 8px; font-size: 11px; text-transform: uppercase; letter-spacing: .8px; color: var(--muted); }
 .brush-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; margin-bottom: 8px; }
-.brush { text-align: left; padding: 5px 6px; }
-.brush kbd { float: right; }
+.brush { display: flex; align-items: center; min-height: 30px; gap: 2px; padding: 5px 4px; font-size: 12px; white-space: nowrap; }
+.brush kbd { margin-left: auto; padding: 0 2px; }
 .slider { display: block; margin: 6px 0; }
 .slider span { display: block; margin-bottom: 2px; }
 .slider input { width: 100%; padding: 0; }
@@ -365,3 +365,13 @@ button.ico.on { opacity: 1; }
 .prefab-btn img, .prefab-btn .noprev { width: 100%; aspect-ratio: 1; object-fit: contain; border-radius: 3px; background: #1b1e24; display: block; }
 .prefab-btn span.nm { width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: center; }
 .prefab-btn.active { background: var(--accent-2); border-color: var(--accent); }
+
+.edge-flat { white-space: nowrap; padding-right: 6px; }
+#dlg-lasso { width: min(340px, 90vw); padding: 18px; }
+#dlg-lasso label { display: block; margin: 10px 0; }
+#dlg-lasso input, #dlg-lasso select { display: block; width: 100%; margin-top: 4px; }
+#dlg-lasso .btns { margin-top: 14px; }
+
+.ditch-options { grid-column: 1 / -1; width: 100%; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
+.ditch-options label { display: grid; gap: 3px; min-width: 0; }
+.ditch-options input, .ditch-options select { min-width: 0; width: 100%; }

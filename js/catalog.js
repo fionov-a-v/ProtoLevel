@@ -64,7 +64,7 @@ export const BRUSHES = [
   { id: 'flatten', label: 'Выровнять', icon: '▬', hint: 'Выравнивает к высоте начала мазка или к фиксированной' },
   { id: 'noise',   label: 'Шум',       icon: '∿', hint: 'Добавляет естественные неровности' },
   { id: 'paint',   label: 'Покраска',  icon: '◆', hint: 'Красит поверхность выбранным слоем' },
-  { id: 'lasso',   label: 'Лассо',     icon: '◌', hint: 'Обвести область и задать ей уровень и переход — получится горизонталь' },
+  { id: 'lasso',   label: 'Горизонтали',     icon: '◌', hint: 'Обвести область и задать ей уровень и переход — получится горизонталь' },
   { id: 'detail',  label: 'Детализация', icon: '▦', hint: 'Мельче сетка рельефа там, где нужны детали: 1 м или 0,5 м (Shift — огрубить)' },
 ];
 
@@ -179,6 +179,7 @@ export const PATH_KINDS = [
   { id: 'patrol', label: 'Патруль',        color: '#e0483e', width: 0, arrows: true,  description: 'Маршрут патруля NPC/врагов (refs — кто патрулирует)' },
   { id: 'arrow',  label: 'Стрелка',        color: '#ffd84a', width: 0, arrows: true,  description: 'Указатель для дизайнера: направление, взгляд, связь' },
   { id: 'road',   label: 'Дорога',         color: '#7a6248', width: 4, arrows: false, description: 'Дорога шириной width м; покрытие — surface (asphalt, gravel, dirt, trail)' },
+  { id: 'ditch',  label: 'Канава', color: '#93653e', width: 4, arrows: false, description: 'Выемка в рельефе вдоль линии. Глубина, ширина дна и форма краёв настраиваются.' }, // i18n-key
   { id: 'river',  label: 'Река',           color: '#3f79b5', width: 6, arrows: true,  description: 'Река/ручей шириной width м, течёт по порядку точек; ширина может меняться от точки к точке, конец на другой реке — приток' },
 ];
 

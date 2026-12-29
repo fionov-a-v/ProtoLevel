@@ -330,6 +330,17 @@ namespace ProtoLevel.Importer
 
         float Ground(float x, float z) => hf.Sample(x, z);
 
+        static float?[] RoadHeights(Dictionary<string, object> d, int count)
+        {
+            if (d.Str("kind") != "road" || d.Bool("carved")) return null;
+            var raw = d.Arr("heights");
+            if (raw.Count != count) return null;
+            return raw.ConvertAll(v => v is double h ? (float?)h : null).ToArray();
+        }
+
+        float PathY(Vector2 point, float?[] heights, int i) =>
+            heights?[i] ?? Ground(point.x, point.y);
+
         // ======================= Объекты =======================
 
         void BuildObjects(Transform root)
@@ -785,7 +796,10 @@ namespace ProtoLevel.Importer
                 path.kind = kind; path.surface = surface; path.width = width; path.closed = closed;
                 path.widths = ws != null ? ws.ToArray() : new float[0];
                 path.joins = joins;
-                path.points = pts.ConvertAll(p => new Vector3(p.x, Ground(p.x, p.y), p.y) - origin).ToArray();
+                var heights = RoadHeights(d, pts.Count);
+                path.points = new Vector3[pts.Count];
+                for (int i = 0; i < pts.Count; i++)
+                    path.points[i] = new Vector3(pts[i].x, PathY(pts[i], heights, i), pts[i].y) - origin;
 
                 if (!visual) continue;
                 bool ribbon = width > 0 && ((kind == "road" && opt.roadMeshes) || (kind == "river" && opt.riverMeshes));
@@ -798,7 +812,7 @@ namespace ProtoLevel.Importer
                     Func<float, float> lift = carvedRiver ? (Func<float, float>)(w => Mathf.Min(3f, Mathf.Max(1, w * 0.25f)) - 0.2f) : (w => flat);
                     River mouth = null;
                     if (joins != "" && joins != d.Str("id")) rivers.TryGetValue(joins, out mouth);
-                    var mesh = RibbonMesh(pts, ws, width, closed, lift, origin, $"path_{d.Str("id")}", carvedRiver, mouth);
+                    var mesh = RibbonMesh(pts, ws, width, closed, lift, origin, $"path_{d.Str("id")}", carvedRiver, mouth, heights);
                     Generated<MeshFilter>(go).sharedMesh = mesh;
                     Generated<MeshRenderer>(go).sharedMaterial = kind == "river"
                         ? Mat(ProtoLevelPalette.Hex("#3f79b5", Color.blue), 0.9f)
@@ -816,21 +830,33 @@ namespace ProtoLevel.Importer
         /// полоса обрезается у её берега, чтобы гладь не ложилась на гладь.
         /// </summary>
         Mesh RibbonMesh(List<Vector2> pts, List<float> ws, float width, bool closed, Func<float, float> lift, Vector3 origin, string name,
-            bool levelAcross = false, River mouth = null)
+            bool levelAcross = false, River mouth = null, float?[] heights = null)
         {
             // плотная выборка вдоль ломаной (шаг 1 м), чтобы полоса шла по рельефу
             var line = new List<Vector2>();
             var lw = new List<float>();
+            var levels = heights == null ? null : new List<float?>();
             int np = pts.Count, segs = closed && np > 2 ? np : np - 1;
             for (int s = 0; s < segs; s++)
             {
                 Vector2 a = pts[s], c = pts[(s + 1) % np];
                 int k = Mathf.Max(1, Mathf.CeilToInt(Vector2.Distance(a, c)));
-                for (int i = 0; i < k; i++) { line.Add(Vector2.Lerp(a, c, (float)i / k)); lw.Add(WidthOn(ws, width, s, (float)i / k)); }
+                int next = (s + 1) % np;
+                bool fixedGrade = heights != null && (heights[s].HasValue || heights[next].HasValue);
+                float from = fixedGrade ? PathY(a, heights, s) : 0;
+                float to = fixedGrade ? PathY(c, heights, next) : 0;
+                for (int i = 0; i < k; i++)
+                {
+                    float t = (float)i / k;
+                    line.Add(Vector2.Lerp(a, c, t));
+                    lw.Add(WidthOn(ws, width, s, t));
+                    levels?.Add(fixedGrade ? (float?)Mathf.Lerp(from, to, t) : null);
+                }
             }
             int last = closed && np > 2 ? 0 : np - 1;
             line.Add(pts[last]);
             lw.Add(ws != null ? ws[last] : width);
+            levels?.Add(heights[last]);
             if (mouth != null) ClipAtMouth(line, lw, mouth);
 
             var b = new MeshBuilder();
@@ -844,9 +870,11 @@ namespace ProtoLevel.Importer
                 Vector2 dir = (next - prev).sqrMagnitude > 1e-8f ? (next - prev).normalized : Vector2.up;
                 Vector2 nrm = new Vector2(-dir.y, dir.x);
                 Vector2 lp = line[i] + nrm * half, rp = line[i] - nrm * half;
-                float yc = Ground(line[i].x, line[i].y) + up;
-                var L = new Vector3(lp.x, levelAcross ? yc : Ground(lp.x, lp.y) + up, lp.y) - origin;
-                var R = new Vector3(rp.x, levelAcross ? yc : Ground(rp.x, rp.y) + up, rp.y) - origin;
+                float? elevation = levels?[i];
+                float yc = (elevation ?? Ground(line[i].x, line[i].y)) + up;
+                bool flat = levelAcross || elevation.HasValue;
+                var L = new Vector3(lp.x, flat ? yc : Ground(lp.x, lp.y) + up, lp.y) - origin;
+                var R = new Vector3(rp.x, flat ? yc : Ground(rp.x, rp.y) + up, rp.y) - origin;
                 if (i > 0) b.QuadN(prevL, L, R, prevR, Vector3.up);
                 prevL = L; prevR = R;
             }

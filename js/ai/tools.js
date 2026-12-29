@@ -2,6 +2,7 @@
 // Список значений (виды зон, путей, стен, покрытия) берётся из словарей каталога — не расходится с редактором.
 // Описания — на английском: их читает модель.
 
+import { DITCH_EDGES } from '../contours.js';
 import { PATH_KINDS, ROAD_SURFACES, WALL_TYPES, ZONE_KINDS } from '../catalog.js';
 
 const ids = (list) => list.map((x) => x.id);
@@ -140,12 +141,15 @@ export const TOOLS = [
   },
   {
     name: 'draw_path',
-    description: 'Draw a path: player route, patrol, designer arrow, road (with surface and width) or river (flows in point order). A river can be wider or narrower at each point (widths) and can flow into another river (joins: its last point is moved onto that river). Roads and rivers can be carved into the terrain.',
+    description: 'Draw a path: player route, patrol, designer arrow, road (with surface and width), ditch (automatically cuts the terrain) or river (flows in point order). A river can be wider or narrower at each point (widths) and can flow into another river (joins: its last point is moved onto that river). Roads and rivers can be carved into the terrain.',
     inputSchema: obj({
       points: pts(2, 'Polyline [[x, z], ...] in the direction of travel / flow'),
       kind: { type: 'string', enum: ids(PATH_KINDS), description: 'Default "route"' },
       surface: { type: 'string', enum: ids(ROAD_SURFACES), description: 'Roads only; default "dirt"' },
-      width: { type: 'number', description: 'Strip width in meters (roads/rivers); default per kind/surface' },
+      width: { type: 'number', description: 'Strip width in meters (roads/rivers/ditches); default per kind/surface' },
+      depth: { type: 'number', exclusiveMinimum: 0, description: 'Ditch depth in meters' },
+      bottomWidth: { type: 'number', minimum: 0, description: 'Ditch floor width in meters' },
+      edge: { type: 'string', enum: ids(DITCH_EDGES), description: 'Ditch edge profile' },
       widths: { type: 'array', items: { type: 'number', minimum: 0.5 }, description: 'Rivers: width in meters at each point (same count as points); it changes smoothly between points. Use it for a river that spreads out or narrows.' },
       joins: { type: 'string', description: 'Rivers: id of the river this one flows into (a tributary). Its last point is placed on that river.' },
       closed: { type: 'boolean', description: 'A loop (circular patrol)' },
@@ -171,7 +175,7 @@ export const TOOLS = [
   },
   {
     name: 'update_entities',
-    description: 'Change fields of existing entities. Objects: name, preset, x, y, z, rotY, size, tags, note, group (moving without y keeps the height above ground). Walls: name, type, points, closed, height, thickness. Zones: name, kind, polygon, refs. Paths: name, kind, surface, points, closed, width, refs; rivers also widths (a width per point, null = one width) and joins (river id it flows into, null = none); width on a river with widths scales the whole river; changing the points or width of a carved river re-digs its bed under the new line: the water keeps its level where the new bed follows the old one, and the old bed is filled in (result.recarvedRivers); changing the points or width of a carved road carves it again along the new line and smooths the old cut back into the ground (result.recarvedRoads). Notes: text, x, z, attachedTo. Contours: level, transition, width, side, points. Everything: tags, note, group (null removes from the group). Ids cannot be changed. All-or-nothing.',
+    description: 'Change fields of existing entities. Objects: name, preset, x, y, z, rotY, size, tags, note, group (moving without y keeps the height above ground). Walls: name, type, points, closed, height, thickness. Zones: name, kind, polygon, refs. Paths: name, kind, surface, points, closed, width, refs; ditches also depth, bottomWidth and edge; rivers also widths (a width per point, null = one width) and joins (river id it flows into, null = none); width on a river with widths scales the whole river; changing the points or width of a carved river re-digs its bed under the new line: the water keeps its level where the new bed follows the old one, and the old bed is filled in (result.recarvedRivers); changing the points or width of a carved road carves it again along the new line and smooths the old cut back into the ground (result.recarvedRoads). Notes: text, x, z, attachedTo. Contours: level, transition, width, side, points. Everything: tags, note, group (null removes from the group). Ids cannot be changed. All-or-nothing.',
     inputSchema: obj({
       updates: {
         type: 'array', minItems: 1, maxItems: 500,
