@@ -311,8 +311,7 @@ def editor_checks(browser, base, path, lang, templates):
         paths = page.evaluate("""async () => {
           const { app, state } = await import('/js/editor/state.js');
           const { setTool, addDraftPoint, finishDraft } = await import('/js/editor/tools.js');
-          const { pickAny, select, updateHandles } = await import('/js/editor/selection.js');
-          const { refreshInspectorValues } = await import('/js/editor/inspector.js');
+          const { pickAny, select } = await import('/js/editor/selection.js');
           const { history } = await import('/js/editor/world.js');
           const t = app.world.terrain, z = 90, old = t.heightAt(50, z);
           const draw = kind => {
@@ -331,13 +330,18 @@ def editor_checks(browser, base, path, lang, templates):
           const road = draw('road');
           setTool('select');
           select(road.id);
-          app.activeVertex = {id: road.id, index: 1};
-          updateHandles();
-          refreshInspectorValues();
-          const field = document.querySelector('[data-t=vheight]');
-          field.value = old + 2;
-          field.dispatchEvent(new Event('change', {bubbles:true}));
+          const setHeight = (index, height) => {
+            const vertex = document.querySelector('[data-t=vertex]');
+            vertex.value = index;
+            vertex.dispatchEvent(new Event('change', {bubbles:true}));
+            const field = document.querySelector('[data-t=vheight]');
+            field.value = height;
+            field.dispatchEvent(new Event('change', {bubbles:true}));
+          };
+          setHeight(1, old + 2);
           const raised = road.carved && Math.abs(t.heightAt(50, z) - old - 2) < .01;
+          setHeight(2, old + 3);
+          const straight = Math.abs(t.heightAt(60, z) - old - 2.5) < .01;
           const route = draw('route');
           app.hit = {x: 40, z, y: t.heightAt(40,z)};
           const routePicked = pickAny() === route.id;
@@ -345,7 +349,7 @@ def editor_checks(browser, base, path, lang, templates):
           const inTerrain = state.panel === 'terrain' && river.kind === 'river';
           setTool('path');
           const separate = !state.terrainLine && !document.querySelector('[data-draw="ditch"],[data-draw="river"]');
-          return {cut, restored, raised, routePicked, inTerrain, separate};
+          return {cut, restored, raised, straight, routePicked, inTerrain, separate};
         }""")
         check(all(paths.values()), f'{path} [{lang}]: пути {paths}')
     if path == '/tests/ui-smoke.html':

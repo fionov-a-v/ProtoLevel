@@ -117,7 +117,8 @@ WebGL: `bash tests/mk_smoke.sh`.
   Drag a river's end onto another river and it snaps to that river's axis: the river becomes a tributary. A tributary
   follows the main river when you move it.
 - **Road elevation.** Roads follow the terrain by default. Select a point on the map or in the inspector and enter
-  its elevation in meters. The terrain adjusts to the road. **Follow terrain** clears the override.
+  its elevation in meters. The terrain adjusts to the road. Two adjacent points with fixed elevations define
+  a constant grade. Equal elevations give a level stretch. **Follow terrain** clears the override.
   **Max grade, ‰** sets the maximum rise in meters per kilometer. For example, 40‰ means 4%.
   If two fixed points require a steeper grade, the editor identifies them and leaves the terrain unchanged.
 - **Carve into terrain** levels the roadbed and blends the shoulders into the surrounding ground.

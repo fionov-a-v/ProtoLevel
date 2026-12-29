@@ -46,11 +46,20 @@ function fitRoad(p, h, s, step, g) {
   if (!p.heights && !p.closed) return limitGrade(h, s, g);
   const lo = h.map(() => -Infinity), hi = h.map(() => Infinity);
   const last = h.length - 1;
+  const loop = p.closed && p.points.length > 2;
   let index = 0;
   for (let i = 0; i < p.points.length; i++) {
-    if (p.heights?.[i] != null) lo[index] = hi[index] = p.heights[i];
-    const a = p.points[i], b = p.points[i + 1];
-    if (b) index += Math.max(1, Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / step));
+    const from = p.heights?.[i];
+    if (from != null) lo[index] = hi[index] = from;
+    const j = (i + 1) % p.points.length;
+    if (!loop && j === 0) break;
+    const a = p.points[i], b = p.points[j], to = p.heights?.[j];
+    const count = Math.max(1, Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / step));
+    // sampleBand делит отрезок равномерно. Две заданные высоты фиксируют весь уклон между ними.
+    if (from != null && to != null) {
+      for (let k = 1; k < count; k++) lo[index + k] = hi[index + k] = from + (to - from) * k / count;
+    }
+    index += count;
   }
   const constrain = (i, j) => {
     const d = g * Math.abs(s[i] - s[j]);
@@ -58,7 +67,7 @@ function fitRoad(p, h, s, step, g) {
     hi[i] = Math.min(hi[i], hi[j] + d);
   };
   const clamp = (i) => Math.min(hi[i], Math.max(lo[i], h[i]));
-  if (p.closed && p.points.length > 2) {
+  if (loop) {
     for (let i = 1; i <= last; i++) constrain(i, i - 1);
     for (let i = last - 1; i >= 0; i--) constrain(i, i + 1);
     lo[0] = Math.max(lo[0], lo[last]);
@@ -172,8 +181,15 @@ function bandMask(paths, margin) {
   });
 }
 
-/** Шаг сетки, на котором врезается дорога: шаг рельефа (свой, а не самый мелкий в её рамке — см. editParts). */
-const roadStep = (terrain) => DETAIL_STEPS.find((st) => st <= terrain.cell) ?? DETAIL_STEPS[DETAIL_STEPS.length - 1];
+// На оси между заданными отметками все четыре вершины ячейки должны лежать на полотне,
+// иначе интерполяция подмешивает высоту откоса. Для диагональной дороги нужен запас в диагональ ячейки.
+function roadGrid(terrain, road, width) {
+  const fixed = road.heights?.some((h, i, hs) => h != null &&
+    (hs[i + 1] != null || (road.closed && hs.length > 2 && i === hs.length - 1 && hs[0] != null)));
+  const limit = fixed ? Math.min(terrain.cell, width / (2 * Math.SQRT2)) : terrain.cell;
+  const step = DETAIL_STEPS.find((st) => st <= limit) ?? DETAIL_STEPS[DETAIL_STEPS.length - 1];
+  return { step, width: Math.max(fixed ? 2 * Math.SQRT2 * step : 1, width) };
+}
 
 /**
  * Правка рельефа в box на сетке step, а где сетка мельче (ручей, детализация), — ещё раз, на её шаге. Так правка
@@ -381,8 +397,8 @@ export function recarveRoad(terrain, p, bed, world = null) {
  */
 function restoreCut(terrain, bed, world, id) {
   if (!(bed?.points?.length >= 2)) return 0;
-  const step = roadStep(terrain);
-  const ws = bed.points.map((_, i) => Math.max(1, bed.widths?.[i] || 4));
+  const { step, width } = roadGrid(terrain, bed, bed.widths?.[0] || 4);
+  const ws = bed.points.map(() => width);
   const { pts, w: bw, s } = sampleBand(bed.points, ws, !!bed.closed, Math.max(0.5, terrain.cell));
   const n = pts.length;
   if (n < 2) return 0;
@@ -522,7 +538,8 @@ function bindToAxis(r, P, W, R) {
 function carveOne(terrain, p, world, bed) {
   const isRiver = p.kind === 'river';
   const riverW = (w) => Math.max(MIN_RIVER_WIDTH, w || 6);
-  const ws = isRiver ? widthsOf(p).map(riverW) : p.points.map(() => Math.max(1, p.width || 4));
+  const grid = isRiver ? null : roadGrid(terrain, p, p.width || 4);
+  const ws = isRiver ? widthsOf(p).map(riverW) : p.points.map(() => grid.width);
   const step = Math.max(0.5, terrain.cell);
   const band = sampleBand(p.points, ws, p.closed, step);
   const { pts, s, w: bw } = band;
@@ -557,7 +574,7 @@ function carveOne(terrain, p, world, bed) {
   // река — одной областью на своём шаге (её уровень берётся из точек русла); дорога — по участкам сетки (editParts)
   const r = isRiver ? terrain.readRegion(box, { step: riverStep(terrain, ws), exact: true }) : null;
   if (isRiver && !r) return { changed: 0, grade: 0 };
-  const cell = r ? r.cell : roadStep(terrain);
+  const cell = r ? r.cell : grid.step;
   const xOf = (k) => r.x0 + (k % r.w) * r.cell, zOf = (k) => r.z0 + Math.floor(k / r.w) * r.cell;
   const best = r ? bindToAxis(r, pts, bw, rw) : null;
   // привязка к оси, по которой вырыто русло (другая линия или ширина — своя)

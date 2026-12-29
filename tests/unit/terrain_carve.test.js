@@ -528,6 +528,44 @@ test('дорога: врезка учитывает промилле и фикс
   near(t.heightAt(110, 30), 10, 0.002);
 });
 
+test('дорога: между соседними заданными отметками полотно прямое, даже на неровном грунте', () => {
+  const t = flat();
+  shapeTerrain(t, (x) => 12 + 6 * Math.sin(x / 8));
+  const road = normalizePath({ id: 'road', kind: 'road', width: 6, maxGradePermille: 150,
+    points: [[10, 30], [40, 30], [100, 30], [160, 30], [210, 30]], heights: [null, 12, 12, 15, null] });
+  const w = { paths: [road] };
+  ok(carvePath(t, road, w).changed);
+  for (let x = 40; x <= 160; x++) {
+    for (const z of [28, 30, 32]) near(t.heightAt(x, z), 12 + Math.max(0, x - 100) * 0.05, 0.002);
+  }
+  // Меняем одну общую вершину. Пересчитываются оба соседних отрезка.
+  const beds = carvedBeds(w);
+  road.heights[2] = 18;
+  delete road.carved;
+  deepEq(recarveEdited(t, w, beds).roads, ['road']);
+  for (let x = 40; x <= 160; x++) {
+    near(t.heightAt(x, 30), x <= 100 ? 12 + (x - 40) * 0.1 : 18 - (x - 100) * 0.05, 0.002);
+  }
+});
+
+test('дорога: прямая на замыкающем отрезке петли, нулевая высота и свободные точки', () => {
+  const t = flat();
+  const road = normalizePath({ kind: 'road', width: 6, closed: true,
+    points: [[30, 30], [110, 30], [110, 110], [30, 110]], heights: [0, null, null, 4] });
+  ok(carvePath(t, road).changed);
+  for (let z = 30; z <= 110; z++) near(t.heightAt(30, z), (z - 30) * 0.05, 0.002);
+  near(t.heightAt(110, 70), 5, 0.002);
+  near(t.heightAt(80, 30), 5, 0.002);
+});
+
+test('дорога: на крупной сетке откосы не искажают заданную высоту узкой диагональной дороги', () => {
+  const t = flat({ cell: 4 });
+  const road = { kind: 'road', width: 1.5, points: [[20, 10], [85, 83]], heights: [30, 30] };
+  ok(carvePath(t, road).changed);
+  for (let k = 0; k <= 100; k++) near(t.heightAt(20 + 65 * k / 100, 10 + 73 * k / 100), 30, 0.002);
+  near(t.heightAt(60, 10), 5);
+});
+
 test('дорога: невозможный уклон между заданными отметками не меняет рельеф', () => {
   const t = flat(), v = t.version;
   const road = { kind: 'road', width: 4, points: [[10, 30], [60, 30], [110, 30]],
