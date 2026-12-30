@@ -11,9 +11,9 @@ const CARVABLE = new Set(['road', 'river']);
 /** Наибольший допустимый продольный уклон (доля: 0.08 = 8 %). */
 export const MAX_GRADE = { asphalt: 0.08, gravel: 0.12, dirt: 0.15, trail: 0.3 };
 
-// После врезки продольный профиль уже записан в грунт, в том числе между вершинами.
+// После врезки профиль уже в грунте. После кисти грунт важнее сохранённых отметок.
 export function previewHeights(p) {
-  return p.carved || gradeConflict(p) ? null : p.heights;
+  return p.carved || p.followTerrain || gradeConflict(p) ? null : p.heights;
 }
 
 export function gradeLimit(p) {
@@ -349,7 +349,10 @@ export function carvePath(terrain, p, world = null, bed = null) {
   const conflict = gradeConflict(p);
   if (conflict) return { changed: 0, grade: 0, conflict };
   const r = carveOne(terrain, p, world, bed);
-  if (r.changed) p.carved = true;
+  if (r.changed) {
+    p.carved = true;
+    delete p.followTerrain;
+  }
   if (world && p.kind === 'river' && p.carved) {
     const done = new Set([p.id]);
     const next = (id) => tributariesOf(world, id).filter((q) => q.carved && !done.has(q.id));
@@ -385,6 +388,7 @@ export function recarveRoad(terrain, p, bed, world = null) {
   const back = restoreCut(terrain, bed, world, p.id);
   const r = carveOne(terrain, p, world, null);
   p.carved = true;
+  delete p.followTerrain;
   return { changed: back + r.changed, grade: r.grade };
 }
 
@@ -490,9 +494,13 @@ export function uncarveUnder(world, dabs) {
   if (!dabs.length) return [];
   const out = [];
   for (const p of world.paths) {
-    if (p.kind !== 'road' || !p.carved || p.points.length < 2) continue;
+    if (p.kind !== 'road' || p.points.length < 2 || (!p.carved && !previewHeights(p))) continue;
     const half = Math.max(...widthsOf(p)) / 2;
-    if (dabs.some(([x, z, r]) => nearestOnPath(p, x, z).d < 0.9 * r + half)) { delete p.carved; out.push(p.id); }
+    if (!dabs.some(([x, z, r]) => nearestOnPath(p, x, z).d < r + half)) continue;
+    delete p.carved;
+    // Отметки нужны при следующей врезке, но сейчас полотно должно повторять обе кромки грунта.
+    if (p.heights) p.followTerrain = true;
+    out.push(p.id);
   }
   return out;
 }

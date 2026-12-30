@@ -206,7 +206,9 @@ limited grade; under a river, a riverbed `min(3, max(1, width / 4))` m deep, whe
 spot. The riverbed never goes below 0.1 m: where the water is too low for the full depth, it stands higher and the banks
 are raised to it. When a carved road or river is moved or its width changes, the editor carves it again under the new
 line: the old cut of a road is smoothed back into the ground, the old bed of a river is filled in. Reshaping the
-terrain under a road with a brush clears the road's flag.
+terrain under a road with a brush clears the road's flag. The project keeps any explicit elevations with
+`followTerrain: true` until the next point elevation edit or carve. During that time `world.json` omits both
+`heights` and `followTerrain` so the road follows the surface in `terrain_height.raw`.
 
 The water surface of a carved river sits 0.2 m below the top of the bank: `min(3, max(1, w / 4)) − 0.2` m above the
 riverbed, where `w` is the width at that spot. So the water level is the same at any width and never rises downstream. The water

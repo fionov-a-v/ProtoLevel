@@ -3,7 +3,7 @@
 // без сети — копия из кэша. Регистрируется из index.html только не на localhost.
 // Новый файл редактора — добавьте в PRECACHE (это проверяет tests/check_pwa.py) и поднимите VERSION.
 
-const VERSION = 'protolevel-v20';
+const VERSION = 'protolevel-v21';
 const PRECACHE = [
   './',
   'index.html',

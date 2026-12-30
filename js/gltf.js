@@ -387,7 +387,7 @@ export function buildBlockoutGlb(world, opts = {}) {
       if (e.width) extras.width = e.width;
       if (e.maxGradePermille != null) extras.maxGradePermille = e.maxGradePermille;
       if (e.kind === 'ditch') Object.assign(extras, { depth: e.depth, edge: e.edge, bottomWidth: e.bottomWidth });
-      if (e.heights) extras.heights = e.heights;
+      if (e.heights && !e.followTerrain) extras.heights = e.heights;
       if (e.widths) extras.widths = e.widths;
       if (e.joins) extras.joins = e.joins;
       let mesh = null;

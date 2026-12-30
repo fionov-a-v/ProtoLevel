@@ -1,4 +1,5 @@
 import { test, eq, ok, near, deepEq } from './harness.js';
+import { carvePath, uncarveUnder } from '../../js/carve.js';
 import { sampleWorld } from './fixtures.js';
 import { buildBlockoutGlb, parseGlb, ribbonPrimitive, zonePrimitive, terrainPrimitive, GltfWriter } from '../../js/gltf.js';
 import { worldFromTemplate } from '../../js/templates.js';
@@ -76,6 +77,22 @@ function facesUp(prim) {
   }
   return true;
 }
+
+test('gltf: кисть опустила один край дороги, обе кромки полосы лежат на грунте', () => {
+  const w = io.emptyWorld({ size: 96, baseHeight: 5 });
+  const p = io.normalizePath({ id: 'road', kind: 'road', points: [[10, 30], [70, 30]], width: 8, heights: [6, 6] });
+  w.paths.push(p);
+  carvePath(w.terrain, p, w);
+  w.terrain.applyBrush('lower', 40, 34, 3, 1, 1 / 12);
+  w.terrain.endStroke();
+  uncarveUnder(w, [[40, 34, 3]]);
+  const { json, read } = checkGlb(buildBlockoutGlb(w, { terrain: false }).glb);
+  const road = byName(json, 'road');
+  const { data } = read(json.meshes[road.mesh].primitives[0].attributes.POSITION);
+  near(data[30 * 6 + 1], 5.05, 0.001);
+  near(data[30 * 6 + 4], 6.05, 0.001);
+  eq(road.extras.heights, undefined);
+});
 
 test('gltf: GLB по спецификации, иерархия и extras с данными мира', () => {
   const w = sampleWorld();

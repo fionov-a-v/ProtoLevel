@@ -352,6 +352,47 @@ def editor_checks(browser, base, path, lang, templates):
           return {cut, restored, raised, straight, routePicked, inTerrain, separate};
         }""")
         check(all(paths.values()), f'{path} [{lang}]: пути {paths}')
+
+        # Кисть задевает только одну половину дороги с заданными высотами.
+        x, y = page.evaluate("""async () => {
+          const { canvas, top } = await import('/js/editor/scene.js');
+          const { setBrush, setRadius } = await import('/js/editor/tools.js');
+          const { updateOrtho } = await import('/js/editor/view.js');
+          setBrush('lower');
+          setRadius(1.5);
+          Object.assign(top, {cx: 60, cz: 91, scale: 12});
+          updateOrtho();
+          const rect = canvas.getBoundingClientRect();
+          return [rect.left + rect.width / 2, rect.top + rect.height / 2];
+        }""")
+        page.mouse.click(x, y)
+        brushed = page.evaluate("""async () => {
+          const { app } = await import('/js/editor/state.js');
+          const { setTool } = await import('/js/editor/tools.js');
+          const { select } = await import('/js/editor/selection.js');
+          const { vis } = await import('/js/editor/scene.js');
+          const { history } = await import('/js/editor/world.js');
+          const road = () => app.world.paths.find(p => p.kind === 'road');
+          const t = app.world.terrain;
+          const floating = () => vis.get(road().id).children.some(c => c.userData.ownMaterial);
+          const cut = t.heightAt(60, 91) < t.heightAt(60, 89) - 0.01;
+          const draped = !road().carved && !floating();
+          history.undo();
+          const restored = road().carved && Math.abs(t.heightAt(60, 91) - t.heightAt(60, 89)) < .01;
+          history.redo();
+          const redone = !floating() && t.heightAt(60, 91) < t.heightAt(60, 89) - .01;
+          setTool('select');
+          select(road().id);
+          const vertex = document.querySelector('[data-t=vertex]');
+          vertex.value = 2;
+          vertex.dispatchEvent(new Event('change', {bubbles:true}));
+          const field = document.querySelector('[data-t=vheight]');
+          field.value = road().heights[1];
+          field.dispatchEvent(new Event('change', {bubbles:true}));
+          const leveled = road().carved && [89, 90, 91].every(z => Math.abs(t.heightAt(60,z) - road().heights[1]) < .01);
+          return {cut, draped, restored, redone, leveled};
+        }""")
+        check(all(brushed.values()), f'{path} [{lang}]: кисть поверх дороги {brushed}')
     if path == '/tests/ui-smoke.html':
         states = page.evaluate("""async () => {
           const { vis } = await import('/js/editor/scene.js');

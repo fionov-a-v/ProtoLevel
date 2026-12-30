@@ -126,8 +126,9 @@ WebGL: `bash tests/mk_smoke.sh`.
   On a river the button digs a riverbed as wide as the river, where the water never flows uphill. A tributary meets the main river's water level and
   does not fill in its bed. Carving the main river again re-carves its tributaries. The inspector shows the road's
   current grade. When a carved road is moved or its width changes, it is carved again along the new line, and the old
-  cut is smoothed back into the ground around it. Reshaping the terrain under a carved road with a brush marks it as no
-  longer carved. A road crossing a finer grid (near a stream, in a detailed area) keeps that area's detail and doesn't
+  cut is smoothed back into the ground around it. Brush strokes under a road reshape the surface, even on just one side.
+  The project keeps the point elevations. Change a point elevation or choose **Carve into terrain** to apply them again.
+  A road crossing a finer grid (near a stream, in a detailed area) keeps that area's detail and doesn't
   make the grid finer along the whole road.
 - **Road surfaces:** asphalt, gravel, dirt, trail. Chosen while drawing or in the properties; sets the color and width.
 - **Extending the map:** start small (64 m). Move the camera to the edge, and “＋ 128 256 512 [custom] m” appears

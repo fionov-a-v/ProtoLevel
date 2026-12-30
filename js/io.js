@@ -206,12 +206,14 @@ export function normalizePath(p) {
   if (k.id === 'river') ({ width, widths } = tidyWidths(p.widths, points.length, width));
   const heights = surface && Array.isArray(p.heights) && p.heights.length === points.length
     ? p.heights.map((h) => Number.isFinite(h) ? h : null) : null;
+  const hasHeights = heights?.some(Number.isFinite);
   const joins = k.id === 'river' && !closed && typeof p.joins === 'string' && p.joins.trim() ? p.joins.trim() : null;
   return {
     id: String(p.id ?? '').trim(), kind: k.id, name: p.name ?? '',
     ...(surface ? { surface: surface.id } : {}),
     ...(surface && Number.isFinite(p.maxGradePermille) && p.maxGradePermille >= 0 ? { maxGradePermille: p.maxGradePermille } : {}),
-    ...(heights?.some(Number.isFinite) ? { heights } : {}),
+    ...(hasHeights ? { heights } : {}),
+    ...(hasHeights && p.followTerrain && !p.carved ? { followTerrain: true } : {}),
     points, closed, width, ...(widths ? { widths } : {}), ...(joins ? { joins } : {}),
     ...(k.id === 'ditch' ? ditchSettings(p) : {}),
     ...(k.id === 'ditch' && Array.isArray(p.clipped) ? {
@@ -404,6 +406,12 @@ function scatterSummary(world, xs, zs, step) {
 }
 
 // ---------- world.json для ИИ и Unity ----------
+// Отметки, которые перекрыла кисть, сохраняются только в проекте.
+// Без них импортёры (включая старые версии) возьмут фактический профиль из карты высот.
+function exportPath(p) {
+  return normalizePath(p.followTerrain ? { ...p, heights: undefined } : p);
+}
+
 export function buildWorldJson(world) {
   const t = world.terrain;
   const st = t.stats();
@@ -499,7 +507,7 @@ export function buildWorldJson(world) {
       objectCount: world.objects.length, byKind: counts, scatterCount: scatterCount(world.scatter),
       walls: world.walls.length, zones: world.zones.length, paths: world.paths.length, notes: world.notes.length,
     },
-    ...Object.fromEntries(LAYER_KEYS.map((k) => [k, world[k].map(NORMALIZE[k])])),
+    ...Object.fromEntries(LAYER_KEYS.map((k) => [k, world[k].map(k === 'paths' ? exportPath : NORMALIZE[k])])),
   };
 }
 

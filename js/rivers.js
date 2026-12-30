@@ -147,7 +147,7 @@ export function keepWidths(p, oldPoints) {
   if (p.heights && p.heights.length !== p.points.length) {
     const byPoint = new Map(oldPoints.map((pt, i) => [pt.join(','), p.heights[i]]));
     p.heights = p.points.map((pt) => byPoint.get(pt.join(',')) ?? null);
-    if (!p.heights.some(Number.isFinite)) delete p.heights;
+    if (!p.heights.some(Number.isFinite)) { delete p.heights; delete p.followTerrain; }
   }
   if (!p.widths) return;
   if (p.widths.length === p.points.length && oldPoints.length === p.points.length) return;

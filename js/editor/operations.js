@@ -65,7 +65,7 @@ export function deleteSelected() {
     pts.splice(app.activeVertex.index, 1);
     if (f.e.heights) {
       f.e.heights.splice(app.activeVertex.index, 1);
-      if (!f.e.heights.some(Number.isFinite)) delete f.e.heights;
+      if (!f.e.heights.some(Number.isFinite)) { delete f.e.heights; delete f.e.followTerrain; }
     }
     if (f.e.kind === 'road') delete f.e.carved;
     if (f.type === 'path') keepWidths(f.e, old);

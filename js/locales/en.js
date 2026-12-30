@@ -2,6 +2,7 @@
 // После export default — строгий JSON (его читает tests/check_i18n.py). Плейсхолдеры {name} сохраняются.
 // Для tn(): ключ «одна|две|пять» (русские формы), значение «one|many».
 export default {
+ " · По рельефу. Сохранённые высоты применятся при изменении высоты точки или врезке.": " · Following terrain. Edit a point elevation or carve the road to reapply saved elevations.",
  "Река: ставьте точки по течению. Enter — завершить. Для создания русла нажмите «Врезать в рельеф» в свойствах.": "River: place points downstream. Press Enter to finish, then choose Carve into terrain in Properties to dig the riverbed.",
  "Канава: ставьте точки вдоль выемки. Enter — вырыть, Esc — отменить.": "Ditch: place points along the cut. Enter to dig, Esc to cancel.",
  "Канава": "Ditch",

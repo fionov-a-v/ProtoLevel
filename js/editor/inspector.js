@@ -5,7 +5,7 @@ import {
   ZONE_BY_ID, ZONE_KINDS, pathColor,
 } from '../catalog.js';
 import { polygonArea, polylineLength, r1, r2 } from '../geom.js';
-import { carvePath, gradeConflict, gradeLimit, maxGrade } from '../carve.js';
+import { carvePath, gradeConflict, gradeLimit, maxGrade, previewHeights } from '../carve.js';
 import { MIN_RIVER_WIDTH, canJoin, keepWidths, riverById, scaleWidths, setWidthAt, syncJoins, tributariesOf, widthsOf } from '../rivers.js';
 import { tn, t as tr } from '../i18n.js';
 import { app } from './state.js';
@@ -318,7 +318,7 @@ $('#inspector-body').addEventListener('change', (ev) => {
     const previous = gradeLimit(e);
     if (el.value === '') delete e.maxGradePermille;
     else e.maxGradePermille = el.valueAsNumber;
-    if (gradeLimit(e) !== previous) updateRoadGround(e);
+    if (!e.followTerrain && gradeLimit(e) !== previous) updateRoadGround(e);
     markDirty();
     renderInspector();
     return;
@@ -331,7 +331,7 @@ $('#inspector-body').addEventListener('change', (ev) => {
     history.record();
     e.heights ??= e.points.map(() => null);
     e.heights[i] = h;
-    if (!e.heights.some(Number.isFinite)) delete e.heights;
+    if (!e.heights.some(Number.isFinite)) { delete e.heights; delete e.followTerrain; }
     updateRoadGround(e);
     markDirty();
     renderInspector();
@@ -411,7 +411,7 @@ $('#inspector-body').addEventListener('change', (ev) => {
       if (type === 'wall') { const d = WALL_BY_ID[el.value]; e.height = d.height; e.thickness = d.thickness; }
       if (type === 'path' && f === 'kind') {
         if (el.value === 'road') { e.surface = SURFACE_BY_ID[e.surface] ? e.surface : 'dirt'; e.width = SURFACE_BY_ID[e.surface].width; }
-        else { delete e.maxGradePermille; delete e.heights; delete e.surface; e.width = PATH_BY_ID[el.value].width; }
+        else { delete e.maxGradePermille; delete e.heights; delete e.followTerrain; delete e.surface; e.width = PATH_BY_ID[el.value].width; }
         if (el.value === 'ditch') Object.assign(e, ditchSettings(e));
         else { delete e.depth; delete e.bottomWidth; delete e.edge; delete e.clipped; }
         delete e.carved;
@@ -451,6 +451,7 @@ function updateRoadGround(e) {
   else if (e.heights && !gradeConflict(e)) {
     carvePath(app.world.terrain, e, app.world);
     e.carved = true;
+    delete e.followTerrain;
     rebuildDraped();
     repaintOverlay();
   }
@@ -487,7 +488,8 @@ function gradeInfo(e) {
   }
   const lim = r2(gradeLimit(e) * 1000), conflict = gradeConflict(e);
   if (conflict) return tr('Точки {a}–{b} требуют не менее {need}‰ при лимите {lim}‰. Измените высоты или лимит.', { ...conflict, lim });
-  const g = Math.round(maxGrade(app.world.terrain, e.points, e.closed, e.carved ? null : e.heights) * 1000);
+  const g = Math.round(maxGrade(app.world.terrain, e.points, e.closed, previewHeights(e)) * 1000);
   return tr('Уклон до {g}‰ · лимит {lim}‰', { g, lim }) + (g > lim ? tr(' · превышен') : '') +
-    (e.carved ? tr(' · врезана') : '');
+    (e.carved ? tr(' · врезана') : '') +
+    (e.followTerrain ? tr(' · По рельефу. Сохранённые высоты применятся при изменении высоты точки или врезке.') : '');
 }

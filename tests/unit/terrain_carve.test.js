@@ -1,7 +1,7 @@
 import { test, eq, deepEq, near, ok } from './harness.js';
 import { DETAIL_TOL, MAX_EXTEND, Terrain, brushStep, parseExtendAmount } from '../../js/terrain.js';
 import { ditchBeds, syncDitches, previewHeights, carvePath, maxGrade, gradeLimit, MAX_GRADE, recarveEdited, riverDepth, uncarveUnder } from '../../js/carve.js';
-import { normalizePath } from '../../js/io.js';
+import { buildWorldJson, deserializeProject, emptyWorld, normalizePath, serializeProject } from '../../js/io.js';
 import { roadProfile } from '../../js/geom.js';
 import { carvedBeds, keepWidths } from '../../js/rivers.js';
 import { baseAt, grid, setPoint, shapeTerrain } from './fixtures.js';
@@ -497,6 +497,48 @@ test('carve: кисть по врезанной дороге снимает от
   deepEq(uncarveUnder(w, [[20, 30, 5], [20, 7, 5]]), ['r'], 'кисть задела полотно');
   eq(road.carved, undefined);
   eq(river.carved, true, 'река остаётся врезанной');
+});
+
+test('дорога: кисть меняет одну сторону, сохранённый профиль возвращается только при новой врезке', () => {
+  const w = emptyWorld({ size: 96, baseHeight: 5 });
+  const t = w.terrain;
+  const p = normalizePath({ id: 'raised', kind: 'road', points: [[10, 30], [70, 30]], width: 8, heights: [6, 6] });
+  w.paths.push(p);
+  ok(carvePath(t, p, w).changed);
+  const beds = carvedBeds(w);
+  near(t.heightAt(40, 33), 6);
+  ok(t.applyBrush('lower', 40, 33, 2, 1, 1 / 12));
+  t.endStroke();
+  deepEq(uncarveUnder(w, [[40, 33, 2]]), [p.id]);
+  deepEq(recarveEdited(t, w, beds).roads, []);
+  near(t.heightAt(40, 33), 5);
+  near(t.heightAt(40, 27), 6);
+  eq(previewHeights(p), null, 'после кисти полотно должно следовать рельефу');
+  eq(p.carved, undefined);
+  const project = deserializeProject(JSON.parse(JSON.stringify(serializeProject(w))));
+  const road = project.paths[0];
+  eq(previewHeights(road), null);
+  deepEq(road.heights, [6, 6], 'проект помнит заданные отметки');
+  const exported = buildWorldJson(project).paths[0];
+  eq(exported.heights, undefined, 'импортёр должен взять профиль из рельефа');
+  eq(exported.followTerrain, undefined, 'состояние правки нужно только проекту');
+  road.heights[1] = 7;
+  ok(carvePath(project.terrain, road, project).changed);
+  eq(road.carved, true);
+  near(project.terrain.heightAt(40, 33), 6.5, 0.002);
+  near(project.terrain.heightAt(40, 27), 6.5, 0.002);
+  deepEq(buildWorldJson(project).paths[0].heights, [6, 7]);
+});
+
+test('дорога: отдельное полотно сохраняется до касания кистью, соседняя дорога не меняется', () => {
+  const r = (id, z) => normalizePath({ id, kind: 'road', points: [[10, z], [70, z]], width: 4, heights: [6, 7] });
+  const a = r('a', 30), b = r('b', 60);
+  const w = { paths: [a, b] };
+  deepEq(previewHeights(a), [6, 7]);
+  deepEq(uncarveUnder(w, [[40, 31, 2]]), ['a']);
+  eq(previewHeights(a), null);
+  deepEq(previewHeights(b), [6, 7]);
+  deepEq(uncarveUnder(w, [[40, 31, 2]]), [], 'повторный мазок уже ничего не переключает');
 });
 
 test('дорога: высота вершины, нулевая отметка, вставка, удаление и экспорт', () => {

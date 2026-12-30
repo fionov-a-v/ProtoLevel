@@ -17,7 +17,7 @@ import { refreshInspectorValues, renderInspector } from './inspector.js';
 import {
   RING_N, brushRing, canvas, orbit, ringGeo, ruler, setWheelHandler, tc, top, viewport,
 } from './scene.js';
-import { findEnt, history, markDirty, noteAnchor, rebuildDraped, rebuildVis } from './world.js';
+import { findEnt, history, markDirty, noteAnchor, rebuildDraped, rebuildVis, repaintOverlay } from './world.js';
 import {
   bankNormal, onTransformChange, pickAny, pickHandle, pxToMeters, select, selectMany, selectedEnts, updateHandles,
   updateSelBox,
@@ -421,6 +421,7 @@ window.addEventListener('pointerup', (e) => {
     rebuildDraped();
     markDirty();
     if (roads.length) {
+      repaintOverlay(); // отдельное полотно сменилось полосой на грунте
       if (roads.includes(app.selectedId)) renderInspector();
       toast(tr('Кисть изменила рельеф под дорогой {ids} — она больше не врезана. «Врезать в рельеф» выровняет её снова.', { ids: roads.join(', ') }));
     }
