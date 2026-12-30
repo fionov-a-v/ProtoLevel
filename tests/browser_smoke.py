@@ -354,19 +354,27 @@ def editor_checks(browser, base, path, lang, templates):
         check(all(paths.values()), f'{path} [{lang}]: пути {paths}')
 
         # Кисть задевает только одну половину дороги с заданными высотами.
-        x, y = page.evaluate("""async () => {
-          const { canvas, top } = await import('/js/editor/scene.js');
+        before = page.evaluate("""async () => {
+          const { top } = await import('/js/editor/scene.js');
+          const { app } = await import('/js/editor/state.js');
           const { setBrush, setRadius } = await import('/js/editor/tools.js');
           const { updateOrtho } = await import('/js/editor/view.js');
           setBrush('lower');
           setRadius(1.5);
           Object.assign(top, {cx: 60, cz: 91, scale: 12});
           updateOrtho();
-          const rect = canvas.getBoundingClientRect();
-          return [rect.left + rect.width / 2, rect.top + rect.height / 2];
+          return [app.world.terrain.heightAt(60, 91), app.world.terrain.heightAt(60, 89)];
         }""")
-        page.mouse.click(x, y)
-        brushed = page.evaluate("""async () => {
+        # Дождаться доступного холста и провести мазок до измеримого изменения грунта.
+        # Одиночный клик сразу после смены камеры зависит от порядка событий и кадров.
+        page.locator('#viewport canvas.view2d').hover()
+        page.mouse.down()
+        try:
+            page.wait_for_function("h => window.ws.world.terrain.heightAt(60, 91) < h - 0.05",
+                                   arg=before[0], timeout=5000)
+        finally:
+            page.mouse.up()
+        brushed = page.evaluate("""async ([left, right]) => {
           const { app } = await import('/js/editor/state.js');
           const { setTool } = await import('/js/editor/tools.js');
           const { select } = await import('/js/editor/selection.js');
@@ -375,12 +383,12 @@ def editor_checks(browser, base, path, lang, templates):
           const road = () => app.world.paths.find(p => p.kind === 'road');
           const t = app.world.terrain;
           const floating = () => vis.get(road().id).children.some(c => c.userData.ownMaterial);
-          const cut = t.heightAt(60, 91) < t.heightAt(60, 89) - 0.01;
+          const sameProfile = (a, b) => Math.abs(t.heightAt(60, 91) - a) < .01 && Math.abs(t.heightAt(60, 89) - b) < .01;
+          const lowered = t.heightAt(60, 91);
+          const cut = lowered < left - .01 && Math.abs(t.heightAt(60, 89) - right) < .01;
           const draped = !road().carved && !floating();
-          history.undo();
-          const restored = road().carved && Math.abs(t.heightAt(60, 91) - t.heightAt(60, 89)) < .01;
-          history.redo();
-          const redone = !floating() && t.heightAt(60, 91) < t.heightAt(60, 89) - .01;
+          const restored = history.undo() && road().carved && sameProfile(left, right);
+          const redone = history.redo() && !road().carved && !floating() && sameProfile(lowered, right);
           setTool('select');
           select(road().id);
           const vertex = document.querySelector('[data-t=vertex]');
@@ -391,7 +399,7 @@ def editor_checks(browser, base, path, lang, templates):
           field.dispatchEvent(new Event('change', {bubbles:true}));
           const leveled = road().carved && [89, 90, 91].every(z => Math.abs(t.heightAt(60,z) - road().heights[1]) < .01);
           return {cut, draped, restored, redone, leveled};
-        }""")
+        }""", before)
         check(all(brushed.values()), f'{path} [{lang}]: кисть поверх дороги {brushed}')
     if path == '/tests/ui-smoke.html':
         states = page.evaluate("""async () => {
