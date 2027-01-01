@@ -290,4 +290,45 @@ public class PlannerTests
         Assert.Equal(Operation.Keep, kept.kind);
         Assert.True(kept.retire);
     }
+
+    static PaintLayer Paint(string id, int rgb, float area, bool own = true) =>
+        new PaintLayer { id = id, own = own, area = area, r = rgb >> 16, g = (rgb >> 8) & 255, b = rgb & 255 };
+    static string[] Fit(int limit, params PaintLayer[] layers) =>
+        LayerLimit.Fit(layers, limit).Select((t, i) => t == i ? "" : layers[i].id + ":" + (t < 0 ? "-" : layers[t].id))
+            .Where(x => x != "").ToArray();
+
+    [Fact]
+    public void LayersUnderLimitStay()
+    {
+        Assert.Empty(Fit(3, Paint("grass", 0x6f9e4c, 9), Paint("dirt", 0x8a6a45, 0), Paint("road_dirt", 0x86653f, 1)));
+    }
+    [Fact]
+    public void UnpaintedLayersGoFirst()
+    {
+        // пустые слои импортёра убраны, пустой слой пользователя остался, слияния не понадобились
+        Assert.Equal(new[] { "sand:-", "snow:-" }, Fit(3, Paint("grass", 0x6f9e4c, 9), Paint("sand", 0xd6c189, 0),
+            Paint("mine", 0x6f9e4d, 0, false), Paint("snow", 0xeef2f5, 0), Paint("road_gravel", 0x9d9282, 1)));
+    }
+    [Fact]
+    public void ClosestColorsMerge()
+    {
+        // тайл настоящей карты: 10 слоёв при пределе HDRP в 8
+        Assert.Equal(new[] { "road_gravel:rock", "road_dirt:dirt" }, Fit(8,
+            Paint("grass", 0x6f9e4c, 97300), Paint("forest", 0x4b6e36, 64156), Paint("dirt", 0x8a6a45, 5569),
+            Paint("rock", 0x8e8d89, 8664), Paint("water", 0x3f79b5, 2393), Paint("boloto", 0x6bd1bd, 4033),
+            Paint("polya", 0x06fe72, 14493), Paint("road_asphalt", 0x4b4c52, 466), Paint("road_gravel", 0x9d9282, 22),
+            Paint("road_dirt", 0x86653f, 513)));
+    }
+    [Fact]
+    public void MergedLayerFollowsItsTarget()
+    {
+        // a слит с b, затем b слит с c: a тоже закрашен слоем c
+        Assert.Equal(new[] { "a:c", "b:c" }, Fit(2, Paint("a", 0x101010, 1), Paint("b", 0x111111, 2),
+            Paint("c", 0x141414, 9), Paint("d", 0xffffff, 5)));
+    }
+    [Fact]
+    public void UserLayersAreNotMerged()
+    {
+        Assert.Empty(Fit(1, Paint("a", 0x101010, 1, false), Paint("b", 0x101010, 0, false), Paint("c", 0x101010, 3)));
+    }
 }

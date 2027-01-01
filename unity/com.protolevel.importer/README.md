@@ -117,6 +117,10 @@ Assets (TerrainData, layers, materials, meshes) are created in `Assets/ProtoLeve
   `null` entries in `heights` follow the terrain. Enable **Strip mesh for roads (over the terrain)** to see a raised road above the ground.
   On carved roads the importer follows the exported terrain along the whole road, including between control points.
 - Ditches are already cut into the exported terrain. A `ProtoLevelPath` with kind `ditch` marks the centerline.
+- HDRP draws at most 8 layers per tile. If a tile needs more, the importer paints some of them with the closest layer
+  by color, for example `road_dirt` with `dirt`, and lists them in the report. To keep the layers separate, reduce
+  **Max tile size**: a 256 m tile needs fewer layers. Changing the tile size rebuilds the terrain and replaces
+  manual terrain edits.
 - Roads are painted on the terrain with a separate layer per surface: `road_asphalt`, `road_gravel`,
   `road_dirt`, `road_trail`. Rivers are painted with the `water` layer and also get a water strip mesh.
   If a river was carved into the terrain in the editor, the water surface is flat and sits inside the riverbed.

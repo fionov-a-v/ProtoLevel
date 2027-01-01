@@ -113,7 +113,7 @@ await test('mcp: initialize, список инструментов, неизве
   const init = await S.rpc('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'e2e', version: '1' } });
   eq(init.result.protocolVersion, '2025-06-18');
   eq(init.result.serverInfo.name, 'protolevel');
-  eq(init.result.serverInfo.version, '0.2.0');
+  eq(init.result.serverInfo.version, '0.3.0');
   ok(init.result.capabilities.tools);
   ok(/Ctrl\+Z/.test(init.result.instructions));
   const old = await S.rpc('initialize', { protocolVersion: '1999-01-01', capabilities: {} });
@@ -147,6 +147,12 @@ await test('mcp: файл проекта — чтение и правки сох
   ok(road.data.carvedCells > 0, 'дорога врезана через холм');
   const bad = await S.call('place_objects', { objects: [{ preset: 'house_small', x: 999, z: 0 }] });
   ok(bad.isError && /outside the map/.test(bad.data), 'ошибка проверки — isError');
+  const ext = await S.call('extend_map', { east: 60, south: 40 });
+  eq(ext.data.bounds, { minX: 0, minZ: -40, maxX: 180, maxZ: 100 });
+  eq((await S.call('get_status')).data.world.size, [180, 140]);
+  const far = await S.call('place_objects', { objects: [{ preset: 'tree', x: 170, z: -30 }] });
+  ok(!far.isError, 'на новой земле можно строить');
+  eq((await S.call('delete_entities', { ids: ['tree_01'] })).data.deleted, ['tree_01']);
   const onlyEditor = await S.call('get_map_image', {});
   ok(onlyEditor.isError && /needs the ProtoLevel editor/.test(onlyEditor.data));
 
@@ -154,6 +160,7 @@ await test('mcp: файл проекта — чтение и правки сох
   eq(saved.objects.map((o) => o.id), ['house_small_01', 'gate_01']);
   eq(saved.objects[1].prefabGuid, 'abc123');
   eq(saved.contours.length, 1);
+  eq(saved.terrain.bounds, { minX: 0, minZ: -40, maxX: 180, maxZ: 100 });
   ok(Math.abs(saved.terrain.heightAt(85, 65) - 15) < 0.05, `плато горизонтали в файле: ${saved.terrain.heightAt(85, 65)}`);
   ok(saved.terrain.readRegion(saved.terrain.bounds, { base: true }).base, 'исходный рельеф под горизонталями сохранён');
   ok(saved.paths[0].carved);

@@ -4,6 +4,7 @@
 
 import { DITCH_EDGES } from '../contours.js';
 import { PATH_KINDS, ROAD_SURFACES, WALL_TYPES, ZONE_KINDS } from '../catalog.js';
+import { MAX_EXTEND } from '../terrain.js';
 
 const ids = (list) => list.map((x) => x.id);
 const P2 = { type: 'array', items: { type: 'number' }, minItems: 2, maxItems: 2, description: '[x, z] in meters' };
@@ -19,6 +20,7 @@ const refs = { type: 'array', items: { type: 'string' }, description: 'Ids of re
 const ro = { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false };
 const add = { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false };
 const edit = { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: false };
+const side = (where) => ({ type: 'integer', minimum: 1, maximum: MAX_EXTEND, description: `Meters to add on the ${where}` });
 const obj = (properties, required = []) => ({ type: 'object', properties, required, additionalProperties: false });
 
 /** Общие правила — уходят клиенту в instructions при подключении. */
@@ -32,7 +34,8 @@ Ids are unique across the whole world and stable; refer to entities by id.
 
 Good workflow: get_status → get_brief (overview in words) → get_catalog (valid presets and kinds) → plan →
 sample_terrain where heights matter → place/draw in batches → get_map_image to check the result visually (editor only).
-Objects are placed on the ground unless y is given. Keep things inside the map bounds from get_status.
+Objects are placed on the ground unless y is given. Keep things inside the map bounds from get_status;
+if the plan does not fit, add land with extend_map first (coordinates of existing things do not change).
 Prefer a few calls with many items over many tiny calls. Do not delete or move things the user made unless asked.`;
 
 /** Инструменты. editorOnly — работают только с открытым редактором (нужен экран или выделение). */
@@ -201,6 +204,15 @@ export const TOOLS = [
     description: 'Carve an existing road (flat bed, grade limited by surface, smooth shoulders) or river (water level never rises downstream) into the terrain. A tributary meets the water level of the river it joins; carving a river again re-carves its carved tributaries.',
     inputSchema: obj({ id: { type: 'string' } }, ['id']),
     annotations: { title: 'Carve road/river', ...edit },
+  },
+  {
+    name: 'extend_map',
+    description: 'Add land to one or more sides of the map. Nothing that exists moves and coordinates stay the same: east/north raise the maximum x/z, west/south make the minimum x/z smaller (it can become negative). The new land continues the heights of the old edge, or is flat at "height" with a smooth slope from the edge. Its surface is grass. Returns the new bounds. The map cannot be made smaller.',
+    inputSchema: obj({
+      north: side('north (+Z)'), south: side('south (−Z)'), east: side('east (+X)'), west: side('west (−X)'),
+      height: { type: 'number', minimum: 0, description: 'Flat height of the new land in meters. Omit to continue the heights of the edge.' },
+    }),
+    annotations: { title: 'Extend map', ...add },
   },
   {
     name: 'shape_terrain',

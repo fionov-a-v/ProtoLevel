@@ -38,6 +38,7 @@ namespace ProtoLevel.Importer
         public int maxTileSize = 512;
         public string outputFolder = "Assets/ProtoLevel";
         public ProtoLevelPrefabMap prefabMap;
+        [NonSerialized] internal int? maxLayers; // предел слоёв на тайл вместо предела конвейера (для тестов)
     }
 
     /// <summary>Импорт экспорта ProtoLevel в открытую сцену.</summary>
@@ -123,12 +124,8 @@ namespace ProtoLevel.Importer
             int alphaRes = Mathf.Clamp(samples, 16, 2048);
 
             // какие слои реально нужны
-            var used = new SortedSet<int>();
-            if (hf.layers != null) foreach (var l in hf.layers) used.Add(KnownLayer(l));
-            else used.Add(0);
             var roads = opt.paintRoads ? CollectRoadStrokes() : new List<Stroke>();
-            foreach (var s in roads) used.Add(s.layer);
-            var layerList = new List<int>(used);
+            var layerList = new List<int>(UsedLayers(roads));
             var terrainLayers = new TerrainLayer[layerList.Count];
             EnsureFolder(assetDir + "/Terrain");
             for (int i = 0; i < layerList.Count; i++) terrainLayers[i] = MakeTerrainLayer(layerList[i]);
@@ -171,6 +168,7 @@ namespace ProtoLevel.Importer
                         tx > 0 ? tiles[tx - 1, tz] : null, tz < nz - 1 ? tiles[tx, tz + 1] : null,
                         tx < nx - 1 ? tiles[tx + 1, tz] : null, tz > 0 ? tiles[tx, tz - 1] : null);
             }
+            ReportMergedLayers();
             report.Add(nx * nz == 1
                 ? $"Terrain {sizeX}×{sizeZ} m, heightmap {res}."
                 : $"Terrain {sizeX}×{sizeZ} m: {nx}×{nz} tiles of {tile} m (edge tiles shorter), heightmap {res}.");
@@ -188,6 +186,15 @@ namespace ProtoLevel.Importer
             public Vector2 a, b;
             public float half;
             public int layer;
+        }
+
+        SortedSet<int> UsedLayers(List<Stroke> roads)
+        {
+            var used = new SortedSet<int>();
+            if (hf.layers != null) foreach (var l in hf.layers) used.Add(KnownLayer(l));
+            else used.Add(0);
+            foreach (var s in roads) used.Add(s.layer);
+            return used;
         }
 
         List<Stroke> CollectRoadStrokes()

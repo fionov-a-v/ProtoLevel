@@ -237,7 +237,7 @@ ProtoLevel · <world name>   extras: format, bounds, groups
 
 ## AI agents: Claude and others edit the world (MCP)
 
-ProtoLevel includes an [MCP](https://modelcontextprotocol.io) server **0.2.0**. Claude Desktop, Claude Code and other MCP clients
+ProtoLevel includes an [MCP](https://modelcontextprotocol.io) server **0.3.0**. Claude Desktop, Claude Code and other MCP clients
 read and edit the open world directly: they place houses, draw roads, zones and walls, shape hills and pits, and plant
 forests. Every edit appears in the editor right away and is one Ctrl+Z step. The server needs only Node.js 22+
 (no `npm install`).
@@ -271,7 +271,8 @@ The AI gets these tools:
 - editing: `place_objects`, `draw_wall`, `draw_zone`, `draw_path` (carve roads and rivers or use
   `kind: "ditch"` with `width`, `bottomWidth`, `depth` and `edge` to dig a ditch),
   `add_note`, `create_group`, `update_entities`, `move_entities`, `delete_entities`, `carve_path`, `shape_terrain`
-  (a contour: plateau, hill or pit that stays editable), `paint_terrain`, `scatter`, `clear_scatter`.
+  (a contour: plateau, hill or pit that stays editable), `paint_terrain`, `scatter`, `clear_scatter`,
+  `extend_map` (add land to any side of the map).
 
 Every call is checked before it changes anything: an unknown preset or a point outside the map returns a clear error and
 leaves the world as it was. Objects standing on the ground stay on it when a contour or a carved road changes the

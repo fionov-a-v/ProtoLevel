@@ -856,6 +856,7 @@ export default {
  "Перемещение": "Move",
  "Удаление": "Delete",
  "Врезка в рельеф": "Carve into terrain",
+ "Расширение карты": "Map extension",
  "Окраска рельефа": "Terrain paint",
  "Очистка разброса": "Clear scatter",
  "Выделение": "Selection",

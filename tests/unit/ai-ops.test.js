@@ -220,3 +220,35 @@ test('ai-ops: канава меняет грунт один раз и засып
   run(w, 'delete_entities', { ids: ['ditch_test'] });
   near(w.terrain.heightAt(30, 20), 5);
 });
+
+test('ai-ops: extend_map — земля с нужных сторон, всё прежнее на месте', () => {
+  const w = world();
+  shapeTerrain(w.terrain, (x, z) => 5 + x / 20 + z / 40);
+  run(w, 'place_objects', { objects: [{ preset: 'house_small', x: 90, z: 20 }] });
+  const pos = [...w.objects[0].pos], old = w.terrain, was = [[10, 10], [50, 40], [99, 79]].map(([x, z]) => old.heightAt(x, z));
+  fails(w, 'draw_path', { points: [[90, 20], [150, 20]] }, /outside the map.*extend_map/);
+  const { result, changes } = run(w, 'extend_map', { east: 100, south: 50 });
+  eq(result.bounds, { minX: 0, minZ: -50, maxX: 200, maxZ: 80 });
+  eq(result.size, [200, 130]);
+  eq(result.added, { south: 50, east: 100 });
+  ok(changes.resized && changes.terrain && hasChanges(changes) && w.terrain !== old);
+  eq(w.objects[0].pos, pos, 'объекты не сдвинулись');
+  [[10, 10], [50, 40], [99, 79]].forEach(([x, z], i) => near(w.terrain.heightAt(x, z), was[i], 0.01));
+  near(w.terrain.heightAt(180, 40), w.terrain.heightAt(100, 40), 0.05, 'высота края продолжается');
+  eq(run(w, 'draw_path', { points: [[90, 20], [190, -40]], kind: 'road', surface: 'gravel' }).result.created, 'road_01');
+});
+
+test('ai-ops: extend_map — ровная земля на заданной высоте и проверки', () => {
+  const w = world();
+  run(w, 'extend_map', { west: 120, height: 12 });
+  near(w.terrain.heightAt(-110, 40), 12, 0.05);
+  near(w.terrain.heightAt(1, 40), 5, 0.05, 'старая земля прежняя');
+  const T = w.terrain;
+  fails(w, 'extend_map', {}, /at least one side/);
+  fails(w, 'extend_map', { north: 0 }, /whole number of meters/);
+  fails(w, 'extend_map', { north: 10.5 }, /whole number of meters/);
+  fails(w, 'extend_map', { north: 64, east: 20000 }, /"east" must be/);
+  fails(w, 'extend_map', { north: 64, height: 41 }, /"height" must be within 0…40/);
+  fails(w, 'extend_map', { north: 'много' }, /north/);
+  ok(w.terrain === T, 'после ошибки карта прежняя');
+});

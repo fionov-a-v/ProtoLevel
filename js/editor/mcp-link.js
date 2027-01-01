@@ -10,7 +10,7 @@ import { $, esc, toast } from './common.js';
 import { getLang, t as tr } from '../i18n.js';
 import { OpError, WRITE_OPS, hasChanges, runOp } from '../ai/ops.js';
 import { renderTopdown } from '../map2d.js';
-import { findEnt, history, markDirty, rebuildAll, rebuildDraped, rebuildVis, removeVis, repaintOverlay } from './world.js';
+import { findEnt, history, markDirty, rebuildAll, rebuildDraped, rebuildVis, removeVis, repaintOverlay, terrainSwapped } from './world.js';
 import { selectMany } from './selection.js';
 import { isHidden } from './groups.js';
 import { renderSceneList } from './scene-list.js';
@@ -25,7 +25,7 @@ const LOG_MAX = 40;
 const OP_LABEL = {
   place_objects: 'Объекты', draw_wall: 'Стена', draw_zone: 'Зона', draw_path: 'Путь', add_note: 'Заметка', // i18n-key
   create_group: 'Группа', update_entities: 'Правка', move_entities: 'Перемещение', delete_entities: 'Удаление', // i18n-key
-  carve_path: 'Врезка в рельеф', shape_terrain: 'Рельеф', paint_terrain: 'Окраска рельефа', scatter: 'Разброс', // i18n-key
+  carve_path: 'Врезка в рельеф', extend_map: 'Расширение карты', shape_terrain: 'Рельеф', paint_terrain: 'Окраска рельефа', scatter: 'Разброс', // i18n-key
   clear_scatter: 'Очистка разброса', get_map_image: 'Карта сверху', get_selection: 'Выделение', show_entities: 'Показ', // i18n-key
 };
 const opLabel = (op) => (OP_LABEL[op] ? tr(OP_LABEL[op]) : op);
@@ -118,20 +118,25 @@ function handleCall(op, args) {
 
   if (app.playtest) throw new OpError('The user is in walk mode (Playtest) right now; editing is paused. Ask them to press Esc to leave it, then retry.');
   history.record();
+  const terrain = app.world.terrain;
   let r;
   try {
     r = runOp(app.world, op, args, { syncTerrain: () => syncContours() }); // рельеф сразу, чтобы объекты встали на землю
   } catch (e) {
     if (e instanceof OpError) history.discard(); // проверки идут до первой правки — мир не тронут
-    else { history.undo(); history.redoStack.pop(); } // сбой посреди правки — вернуть как было
+    else { // сбой посреди правки — вернуть как было
+      if (app.world.terrain !== terrain) terrainSwapped(terrain);
+      history.undo(); history.redoStack.pop();
+    }
     throw e;
   }
   if (!hasChanges(r.changes)) { history.discard(); return r.result; }
+  if (r.changes.resized) { terrainSwapped(terrain); repaintOverlay(); }
   applyChanges(r.changes);
   const ch = r.changes;
   const res = r.result ?? {};
   const n = [ch.created.length && `+${ch.created.length}`, ch.updated.length && `~${ch.updated.length}`, ch.removed.length && `−${ch.removed.length}`,
-    res.added && `+${res.added}`, op === 'clear_scatter' && res.removed && `−${res.removed}`, res.layer].filter(Boolean).join(' '); // разброс и окраска — без id
+    ch.resized ? `${res.size[0]}×${res.size[1]}` : res.added && `+${res.added}`, op === 'clear_scatter' && res.removed && `−${res.removed}`, res.layer].filter(Boolean).join(' '); // разброс и окраска — без id
   const ids = [...ch.created, ...ch.updated, ...ch.removed];
   addLog(op, true, `${n} ${ids.slice(0, 4).join(', ')}${ids.length > 4 ? '…' : ''}`.trim(), [...ch.created, ...ch.updated]);
   toast(tr('ИИ: {what}{n} · Ctrl+Z — отменить', { what: opLabel(op), n: n ? ` (${n})` : '' }));

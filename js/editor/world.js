@@ -191,9 +191,14 @@ export function frameWorld() {
 /** Заменить террейн (расширение карты, undo расширения). */
 function swapTerrain(t) {
   const old = app.world.terrain;
+  app.world.terrain = t;
+  terrainSwapped(old);
+}
+/** В мире уже другой террейн вместо old (так расширяет карту ИИ): показать его и освободить прежний. */
+export function terrainSwapped(old) {
+  const t = app.world.terrain;
   scene.remove(old.mesh);
   old.dispose();
-  app.world.terrain = t;
   scene.add(t.mesh);
   t.setGrid($('#opt-grid').checked);
   fitCameraRange();

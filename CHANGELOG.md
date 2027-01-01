@@ -100,6 +100,13 @@ versions. Downloads are on [Releases](https://github.com/fionov-a-v/ProtoLevel/r
 
 Package `com.protolevel.importer`, folder [unity/com.protolevel.importer](unity/com.protolevel.importer/README.md).
 
+### Unreleased
+
+- **Roads in HDRP.** HDRP draws at most 8 terrain layers per tile and silently skips the rest. Road layers came last,
+  so gravel roads, dirt roads and trails disappeared on maps with many layers. A tile now keeps only the layers it
+  needs. If there are still more than 8, the ones closest in color are merged, and the import report lists them with
+  their tiles. A regular update fixes worlds that are already imported.
+
 ### [0.5.0](https://github.com/fionov-a-v/ProtoLevel/releases/tag/unity-v0.5.0) (2026-12-29)
 
 - The importer reads road point elevations from `heights`. On uncarved roads, points without an override
@@ -153,6 +160,13 @@ First release; in development since 2026-12-12.
 ## MCP server
 
 [mcp/server.mjs](mcp/server.mjs), Node 22, no dependencies. Runs from the repository; not published separately.
+
+### 0.3.0 (2027-01-01)
+
+- New `extend_map` tool adds land to any side of the map: `north`, `south`, `east`, `west` in meters. Nothing that
+  exists moves. The new land continues the heights of the edge or is flat at `height`. In the editor it is
+  a single Ctrl+Z step.
+- The “outside the map” error points the AI to this tool.
 
 ### 0.2.0 (2026-12-29)
 

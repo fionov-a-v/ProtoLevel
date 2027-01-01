@@ -509,5 +509,22 @@ namespace ProtoLevel.Tests
             CollectionAssert.AreEqual(points, mesh.vertices);
             Assert.AreNotSame(mesh, zone.GetComponentInChildren<MeshCollider>().sharedMesh);
         }
+
+        // У HDRP не больше 8 слоёв на тайл. Здесь предел 4, а слоёв 5: трава, лес, грунт, скала и грунтовая дорога.
+        [Test]
+        public void LayerLimitKeepsRoadPainted()
+        {
+            string dir = CopyFixture("changed");
+            var splat = new byte[65 * 65];
+            for (int z = 0; z < 65; z++) for (int x = 0; x < 65; x++) splat[z * 65 + x] = (byte)(x < 32 ? z < 32 ? 0 : 1 : z < 32 ? 2 : 5);
+            File.WriteAllBytes(dir + "/terrain_splat.raw", splat);
+            options.maxLayers = 4;
+            ProtoLevelImporter.Update(dir, world, options, out var report);
+            var td = world.GetComponentInChildren<Terrain>().terrainData;
+            CollectionAssert.AreEquivalent(new[] { "grass", "forest", "dirt", "rock" }, td.terrainLayers.Select(l => l.name));
+            Assert.Greater(td.GetAlphamaps(7, 7, 1, 1)[0, 0, Array.FindIndex(td.terrainLayers, l => l.name == "dirt")], 0.9f);
+            Assert.IsTrue(report.Any(l => l.Contains("road_dirt → dirt (tile 0_0)")), string.Join("\n", report));
+            Assert.AreEqual(0, ProtoLevelImporter.Plan(dir, world, options).Changes);
+        }
     }
 }

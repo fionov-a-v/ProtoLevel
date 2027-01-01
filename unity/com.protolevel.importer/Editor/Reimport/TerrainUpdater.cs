@@ -4,6 +4,7 @@ using System.IO;
 using System.Linq;
 using UnityEditor;
 using UnityEngine;
+using UnityEngine.Rendering;
 using ProtoLevel.Planner;
 using Object = UnityEngine.Object;
 using Row = System.Collections.Generic.Dictionary<string, object>;
@@ -32,6 +33,9 @@ namespace ProtoLevel.Importer
             terrainKey = Fingerprint(pkg.json.Get("terrain"), Digest(pkg.heightRaw), Digest(pkg.splatRaw),
                 opt.maxTileSize, opt.paintRoads, opt.paintRoads ? CollectRoadStrokes().Select(s => Key(
                     s.a.x, s.a.y, s.b.x, s.b.y, s.half, s.layer)) : null);
+            // слоёв больше, чем рисует конвейер: прежний импорт мог оставить лишние, их поправит обновление
+            if (MaxLayers < int.MaxValue && UsedLayers(opt.paintRoads ? CollectRoadStrokes() : new List<Stroke>()).Count > MaxLayers)
+                terrainKey = Fingerprint(terrainKey, "layers", MaxLayers);
             if (updating)
             {
                 if (!dirs.TryGetValue("terrain", out var group) && migrating) group = rootT.Find("Terrain");
@@ -184,8 +188,73 @@ namespace ProtoLevel.Importer
                     td.SetAlphamaps(left, top, current);
                 }
             }
+            if (td.terrainLayers.Length > MaxLayers) FitLayers(td, $"{tx}_{tz}");
             EditorUtility.SetDirty(td);
             return td;
+        }
+
+        /// <summary>
+        /// Сколько слоёв на тайле рисует конвейер. У шейдера HDRP/TerrainLit нет добавочного прохода: слои после
+        /// восьмого не видны. Слои дорог идут последними, поэтому пропадали именно они. Остальные конвейеры
+        /// рисуют любое число слоёв.
+        /// </summary>
+        int MaxLayers => opt.maxLayers ?? (GraphicsSettings.currentRenderPipeline &&
+            GraphicsSettings.currentRenderPipeline.GetType().Name == "HDRenderPipelineAsset" ? 8 : int.MaxValue);
+
+        // что каким слоем закрашено из-за предела → тайлы
+        readonly SortedDictionary<string, List<string>> mergedLayers = new SortedDictionary<string, List<string>>();
+
+        /// <summary>Оставить на тайле не больше MaxLayers слоёв: убрать незакрашенные, похожие по цвету слить.</summary>
+        void FitLayers(TerrainData td, string tile)
+        {
+            var all = td.terrainLayers;
+            int n = all.Length, w = td.alphamapWidth, h = td.alphamapHeight;
+            var map = td.GetAlphamaps(0, 0, w, h);
+            var area = new float[n];
+            for (int j = 0; j < h; j++) for (int i = 0; i < w; i++) for (int k = 0; k < n; k++) area[k] += map[j, i, k];
+
+            var colors = new Dictionary<string, string>();
+            foreach (int k in Enumerable.Range(0, LayerIds.Length).Concat(customLayers.Keys)
+                .Concat(Enumerable.Range(RoadLayerBase, RoadLayerIds.Length))) colors[LayerId(k)] = LayerColor(k);
+            var layers = new List<PaintLayer>();
+            for (int k = 0; k < n; k++)
+            {
+                string path = all[k] ? AssetDatabase.GetAssetPath(all[k]) : "";
+                string id = Path.GetFileNameWithoutExtension(path);
+                // слой, которого нет в эскизе, без цвета: убрать можно, только если он не закрашен
+                bool known = colors.TryGetValue(id, out var hex);
+                Color32 c = ProtoLevelPalette.Hex(hex, Color.gray);
+                layers.Add(new PaintLayer
+                {
+                    id = id, area = area[k], r = c.r, g = c.g, b = c.b,
+                    own = path.StartsWith(assetDir + "/Terrain/", StringComparison.Ordinal) && (known || area[k] <= 0),
+                });
+            }
+
+            var target = LayerLimit.Fit(layers, MaxLayers);
+            var keep = Enumerable.Range(0, n).Where(k => target[k] == k).ToList();
+            if (keep.Count == n) return;
+            var next = new float[h, w, keep.Count];
+            for (int k = 0; k < n; k++)
+            {
+                if (target[k] < 0) continue;
+                int to = keep.IndexOf(target[k]);
+                for (int j = 0; j < h; j++) for (int i = 0; i < w; i++) next[j, i, to] += map[j, i, k];
+                if (target[k] == k) continue;
+                string merged = $"{layers[k].id} → {layers[target[k]].id}";
+                if (!mergedLayers.TryGetValue(merged, out var tiles)) mergedLayers[merged] = tiles = new List<string>();
+                tiles.Add(tile);
+            }
+            td.terrainLayers = keep.Select(k => all[k]).ToArray();
+            td.SetAlphamaps(0, 0, next);
+        }
+
+        void ReportMergedLayers()
+        {
+            if (mergedLayers.Count == 0) return;
+            report.Add($"The render pipeline draws at most {MaxLayers} terrain layers per tile. Painted with the closest layer: " +
+                string.Join(", ", mergedLayers.Select(m => $"{m.Key} (tile {string.Join(", ", m.Value)})")) +
+                ". A smaller Max tile size keeps more layers separate.");
         }
 
         void ApplyTerrain()

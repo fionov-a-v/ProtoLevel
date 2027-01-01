@@ -12,6 +12,7 @@ import { SCATTER_IDS, SCATTER_PRESETS, defaultHeightRange, scatterDab } from '..
 import { buildBrief } from '../brief.js';
 import { centroid, pointInPolygon, polygonArea, polylineLength, r2 } from '../geom.js';
 import { getLang, setLang } from '../i18n.js';
+import { MAX_EXTEND } from '../terrain.js';
 
 /** Ошибка, понятная ИИ: показывается ему как результат инструмента. */
 export class OpError extends Error {}
@@ -23,6 +24,7 @@ const ID_RE = /^[a-z0-9_]+$/;
 const MAX_BATCH = 500;
 const MAX_SAMPLES = 4000;
 const MAX_SCATTER = 20000;
+const EXTEND_SIDES = ['north', 'south', 'east', 'west'];
 
 // ======================= Общие помощники =======================
 
@@ -86,7 +88,7 @@ function bounds(world) {
   return `X ${b.minX}…${b.maxX}, Z ${b.minZ}…${b.maxZ}`;
 }
 function checkInside(world, x, z, what) {
-  if (!world.terrain.contains(x, z)) throw new OpError(`${what} (${r2(x)}, ${r2(z)}) is outside the map (${bounds(world)}).`);
+  if (!world.terrain.contains(x, z)) throw new OpError(`${what} (${r2(x)}, ${r2(z)}) is outside the map (${bounds(world)}). Use extend_map first if more land is needed.`);
 }
 /** Список точек [[x, z], ...]: числа, внутри карты, не меньше min. */
 function points(world, v, name, min) {
@@ -215,9 +217,9 @@ function meanHeightIn(world, poly) {
 // ======================= Изменения (что перерисовать) =======================
 
 function newChanges() {
-  return { created: [], updated: [], removed: [], terrain: false, scatter: false, contours: false, groups: false };
+  return { created: [], updated: [], removed: [], terrain: false, resized: false, scatter: false, contours: false, groups: false };
 }
-export const hasChanges = (c) => !!(c.created.length || c.updated.length || c.removed.length || c.terrain || c.scatter || c.contours || c.groups);
+export const hasChanges = (c) => !!(c.created.length || c.updated.length || c.removed.length || c.terrain || c.resized || c.scatter || c.contours || c.groups);
 
 // ======================= Операции =======================
 // Каждая: (world, args, ch) → результат (JSON). ch — накопитель изменений.
@@ -526,6 +528,31 @@ const OPS = {
     return { id: f.e.id, ...carve(world, f.e, ch) };
   },
 
+  // world.terrain становится новым объектом; прежний освобождает вызывающий (в редакторе он стоит в сцене)
+  extend_map(world, a, ch) {
+    const sides = EXTEND_SIDES.filter((dir) => a[dir] !== undefined).map((dir) => [dir, num(a[dir], dir)]);
+    if (!sides.length) throw new OpError('Give at least one side: "north", "south", "east" or "west" (meters of land to add).');
+    for (const [dir, n] of sides) if (!Number.isInteger(n) || n < 1 || n > MAX_EXTEND) throw new OpError(`"${dir}" must be a whole number of meters, 1…${MAX_EXTEND}.`);
+    const T = world.terrain;
+    const flat = a.height === undefined ? null : num(a.height, 'height');
+    if (flat !== null && (flat < 0 || flat > T.maxHeight)) throw new OpError(`"height" must be within 0…${T.maxHeight} m (the height limit of this map).`);
+    let next = T;
+    try {
+      for (const [dir, n] of sides) {
+        const t = next.extended(dir, n, { flat });
+        if (next !== T) next.dispose();
+        next = t;
+      }
+    } catch (e) {
+      if (next !== T) next.dispose();
+      if (e instanceof RangeError) throw new OpError(`Not enough memory for a map that large (now ${T.sizeX}×${T.sizeZ} m). The map was not changed.`);
+      throw e;
+    }
+    world.terrain = next;
+    ch.terrain = ch.resized = true;
+    return { bounds: next.bounds, size: [next.sizeX, next.sizeZ], added: Object.fromEntries(sides) };
+  },
+
   shape_terrain(world, a, ch) {
     const poly = points(world, a.polygon, 'polygon', 3);
     if (polygonArea(poly) < 2) throw new OpError('The polygon is too small (area under 2 m²).');
@@ -751,7 +778,7 @@ function patched(world, { type, e }, u, at) {
 
 /** Операции, которые меняют мир (остальные — только чтение). */
 export const WRITE_OPS = new Set(['place_objects', 'draw_wall', 'draw_zone', 'draw_path', 'add_note', 'create_group', 'update_entities',
-  'move_entities', 'delete_entities', 'carve_path', 'shape_terrain', 'paint_terrain', 'scatter', 'clear_scatter']);
+  'move_entities', 'delete_entities', 'carve_path', 'extend_map', 'shape_terrain', 'paint_terrain', 'scatter', 'clear_scatter']);
 export const OP_NAMES = Object.keys(OPS);
 
 // Операции, после которых рельеф может сдвинуться под стоящими на земле объектами.

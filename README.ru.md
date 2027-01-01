@@ -207,7 +207,7 @@ ProtoLevel · <имя мира>     extras: format, bounds, groups
 
 ## ИИ-агенты: Claude и другие меняют мир (MCP)
 
-В ProtoLevel есть [MCP](https://modelcontextprotocol.io)-сервер **0.2.0**. Claude Desktop, Claude Code и другие MCP-клиенты читают
+В ProtoLevel есть [MCP](https://modelcontextprotocol.io)-сервер **0.3.0**. Claude Desktop, Claude Code и другие MCP-клиенты читают
 и меняют открытый мир напрямую: расставляют дома, рисуют дороги, зоны и стены, делают холмы и котлованы, сажают лес.
 Каждая правка сразу видна в редакторе и отменяется одним Ctrl+Z. Серверу нужен только Node.js 22+ (`npm install` не нужен).
 
@@ -240,7 +240,8 @@ ProtoLevel · <имя мира>     extras: format, bounds, groups
 - правка: `place_objects`, `draw_wall`, `draw_zone`, `draw_path` (дороги и реки можно сразу врезать в рельеф,
   а `kind: "ditch"` роет канаву с параметрами `width`, `bottomWidth`, `depth` и `edge`),
   `add_note`, `create_group`, `update_entities`, `move_entities`, `delete_entities`, `carve_path`, `shape_terrain`
-  (горизонталь: площадка, холм или котлован, остаётся редактируемой), `paint_terrain`, `scatter`, `clear_scatter`.
+  (горизонталь: площадка, холм или котлован, остаётся редактируемой), `paint_terrain`, `scatter`, `clear_scatter`,
+  `extend_map` (добавить землю с любых сторон карты).
 
 Каждый вызов проверяется до правки: неизвестный пресет или точка за краем карты — понятная ошибка, мир не меняется.
 Объекты, стоявшие на земле, остаются на ней, когда горизонталь или врезанная дорога меняет рельеф под ними. В меню
