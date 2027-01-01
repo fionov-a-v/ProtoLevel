@@ -287,7 +287,7 @@ namespace ProtoLevel.Tests
             foreach (var g in world.GetComponentsInChildren<ProtoLevelGenerated>()) Object.DestroyImmediate(g);
             options.migrationSketchWins = true;
             UpdateWorld();
-            Assert.AreEqual("0.5.0", world.importerVersion);
+            Assert.AreEqual("0.5.1", world.importerVersion);
             Assert.AreEqual(10, world.GetComponentInChildren<Terrain>().terrainData.treeInstanceCount);
             Assert.AreSame(world, world.Find("a").owner);
             Assert.AreEqual(5, world.Find("b").transform.position.x);
@@ -511,15 +511,20 @@ namespace ProtoLevel.Tests
         }
 
         // У HDRP не больше 8 слоёв на тайл. Здесь предел 4, а слоёв 5: трава, лес, грунт, скала и грунтовая дорога.
-        [Test]
-        public void LayerLimitKeepsRoadPainted()
+        [TestCase(false)]
+        [TestCase(true)]
+        public void LayerLimitKeepsRoadPainted(bool fresh)
         {
             string dir = CopyFixture("changed");
             var splat = new byte[65 * 65];
             for (int z = 0; z < 65; z++) for (int x = 0; x < 65; x++) splat[z * 65 + x] = (byte)(x < 32 ? z < 32 ? 0 : 1 : z < 32 ? 2 : 5);
             File.WriteAllBytes(dir + "/terrain_splat.raw", splat);
             options.maxLayers = 4;
-            ProtoLevelImporter.Update(dir, world, options, out var report);
+            System.Collections.Generic.List<string> report;
+            if (fresh)
+                world = ProtoLevelImporter.ImportCopy(dir, options, out report).GetComponent<ProtoLevelWorld>();
+            else
+                ProtoLevelImporter.Update(dir, world, options, out report);
             var td = world.GetComponentInChildren<Terrain>().terrainData;
             CollectionAssert.AreEquivalent(new[] { "grass", "forest", "dirt", "rock" }, td.terrainLayers.Select(l => l.name));
             Assert.Greater(td.GetAlphamaps(7, 7, 1, 1)[0, 0, Array.FindIndex(td.terrainLayers, l => l.name == "dirt")], 0.9f);

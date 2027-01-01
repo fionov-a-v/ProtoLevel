@@ -1,4 +1,4 @@
-# ProtoLevel Importer for Unity 0.5.0
+# ProtoLevel Importer for Unity 0.5.1
 
 **English** · [Русский](README.ru.md)
 
@@ -8,12 +8,12 @@ Works in Unity 2021.3 and later with the Built-in pipeline, URP and HDRP.
 ## Installation
 
 Window → Package Manager → "+" → **Add package from git URL…** →
-`https://github.com/fionov-a-v/ProtoLevel.git?path=/unity/com.protolevel.importer#unity-v0.5.0`
+`https://github.com/fionov-a-v/ProtoLevel.git?path=/unity/com.protolevel.importer#unity-v0.5.1`
 
-The `#unity-v0.5.0` tag pins a release; without it you get the latest code from `main`. To update, change the tag in
+The `#unity-v0.5.1` tag pins a release; without it you get the latest code from `main`. To update, change the tag in
 `Packages/manifest.json`. All versions and what changed in each: [Releases](https://github.com/fionov-a-v/ProtoLevel/releases).
 
-From a file: download `com.protolevel.importer-0.5.0.tgz` from the [release](https://github.com/fionov-a-v/ProtoLevel/releases/tag/unity-v0.5.0), put it inside
+From a file: download `com.protolevel.importer-0.5.1.tgz` from the [release](https://github.com/fionov-a-v/ProtoLevel/releases/tag/unity-v0.5.1), put it inside
 your project (for example in `Packages/`), then "+" → **Add package from tarball…**. Unity keeps the path to the file,
 so leave it there.
 
@@ -117,10 +117,14 @@ Assets (TerrainData, layers, materials, meshes) are created in `Assets/ProtoLeve
   `null` entries in `heights` follow the terrain. Enable **Strip mesh for roads (over the terrain)** to see a raised road above the ground.
   On carved roads the importer follows the exported terrain along the whole road, including between control points.
 - Ditches are already cut into the exported terrain. A `ProtoLevelPath` with kind `ditch` marks the centerline.
-- HDRP draws at most 8 layers per tile. If a tile needs more, the importer paints some of them with the closest layer
-  by color, for example `road_dirt` with `dirt`, and lists them in the report. To keep the layers separate, reduce
-  **Max tile size**: a 256 m tile needs fewer layers. Changing the tile size rebuilds the terrain and replaces
-  manual terrain edits.
+- **HDRP road fix in 0.5.1.** If gravel roads, dirt roads or trails look black or disappear, install 0.5.1.
+  Select **Update existing world** and **Terrain → Update changed areas**, keep **Paint roads and rivers with terrain layers**
+  enabled and select the same export. Keep the original **Max tile size** to preserve manual sculpting.
+- HDRP draws up to eight terrain layers per tile. The importer removes its unused layers first. If necessary,
+  it combines its closest colors and lists each substitution and tile in the import report. For example, a dirt
+  road can use the local dirt texture. The importer preserves layers added in Unity. If these alone leave too few
+  slots, inspect the tile's layers. Reducing **Max tile size** can keep more surfaces separate, but changing it
+  rebuilds the terrain and replaces manual edits.
 - Roads are painted on the terrain with a separate layer per surface: `road_asphalt`, `road_gravel`,
   `road_dirt`, `road_trail`. Rivers are painted with the `water` layer and also get a water strip mesh.
   If a river was carved into the terrain in the editor, the water surface is flat and sits inside the riverbed.

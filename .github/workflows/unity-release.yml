@@ -1,8 +1,8 @@
-name: Unity importer 0.5.0
+name: Unity importer 0.5.1
 
 on:
   push:
-    tags: ['unity-v0.5.0']
+    tags: ['unity-v0.5.1']
 
 jobs:
   publish:
@@ -37,7 +37,7 @@ jobs:
                   tar.addfile(entry, io.BytesIO(data))
           data = archive.getvalue()
           # Check the uncompressed tar so the host zlib version cannot affect verification.
-          if hashlib.sha256(data).hexdigest() != '14cfd76c10b27f49bc31a5ad3278dfe3c4c32dcb3c3fbd17bd2d4fc569ee3cf4':
+          if hashlib.sha256(data).hexdigest() != '50e9cd36580530708487752d6bc389bc3e1123c66c738322323dc0c7b8487729':
               raise SystemExit('Package contents differ from the tested archive')
           with open(f'com.protolevel.importer-{version}.tgz', 'wb') as out:
               with gzip.GzipFile(filename='', fileobj=out, mode='wb', mtime=0) as gz:
@@ -48,28 +48,31 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           cat > "$RUNNER_TEMP/notes.md" <<'NOTES'
-          ## Road elevations on import and update
+          ## HDRP terrain roads
 
-          - Fixed elevations in `heights` now drive road points and the optional strip mesh. Unset points follow the terrain.
-          - Carved roads follow the exported ground profile between points. Ditch cuts are already part of the terrain.
-          - Reimport detects height-only edits even when X and Z stay the same.
+          Gravel roads, dirt roads and trails could render black or disappear when a terrain tile exceeded HDRP's eight-layer limit. Version 0.5.1 fixes both fresh imports and updates.
+
+          - The importer tracks newly created layers before Unity assigns their asset paths.
+          - Each tile drops unused importer layers first. If necessary, similar colors are combined and the affected tiles and layers are listed in the import report. Layers added manually in Unity are preserved.
 
           ## Install or update
 
           In Unity Package Manager, choose **Add package from git URL…** and paste
 
           ```
-          https://github.com/fionov-a-v/ProtoLevel.git?path=/unity/com.protolevel.importer#unity-v0.5.0
+          https://github.com/fionov-a-v/ProtoLevel.git?path=/unity/com.protolevel.importer#unity-v0.5.1
           ```
 
-          Or download `com.protolevel.importer-0.5.0.tgz` below and choose **Add package from tarball…**.
-          To upgrade an existing Git install, change the tag in `Packages/manifest.json` to `#unity-v0.5.0`.
+          Or download `com.protolevel.importer-0.5.1.tgz` below and choose **Add package from tarball…**.
+          To upgrade an existing Git install, change the tag in `Packages/manifest.json` to `#unity-v0.5.1`.
+
+          To repair a scene imported with 0.5.0, use **Update existing world** with **Terrain → Update changed areas**. Keep **Paint roads and rivers with terrain layers** enabled and use the original tile size and export.
 
           ## Verification
 
-          30 EditMode tests passed in Unity 6000.7.0f1 with the tarball installed, including an import, update and comparison with a fresh import.
+          All 31 EditMode tests passed with the tarball installed in Unity 6000.7.0f1 and HDRP 17.7.0. On a 1,408 × 512 m map, fresh import and update from 0.5.0 produced identical terrain paint weights across three tiles (7, 8 and 8 layers). A manual height edit survived the update.
 
-          [English guide](https://github.com/fionov-a-v/ProtoLevel/blob/unity-v0.5.0/unity/com.protolevel.importer/README.md) · [Инструкция на русском](https://github.com/fionov-a-v/ProtoLevel/blob/unity-v0.5.0/unity/com.protolevel.importer/README.ru.md)
+          [English guide](https://github.com/fionov-a-v/ProtoLevel/blob/unity-v0.5.1/unity/com.protolevel.importer/README.md) · [Инструкция на русском](https://github.com/fionov-a-v/ProtoLevel/blob/unity-v0.5.1/unity/com.protolevel.importer/README.ru.md)
           NOTES
-          gh release create "$GITHUB_REF_NAME" com.protolevel.importer-0.5.0.tgz \
-            --verify-tag --title "Unity importer 0.5.0" --notes-file "$RUNNER_TEMP/notes.md"
+          gh release create "$GITHUB_REF_NAME" com.protolevel.importer-0.5.1.tgz \
+            --verify-tag --title "Unity importer 0.5.1" --notes-file "$RUNNER_TEMP/notes.md"

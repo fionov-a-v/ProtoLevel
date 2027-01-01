@@ -35,7 +35,7 @@ namespace ProtoLevel.Importer
                     s.a.x, s.a.y, s.b.x, s.b.y, s.half, s.layer)) : null);
             // слоёв больше, чем рисует конвейер: прежний импорт мог оставить лишние, их поправит обновление
             if (MaxLayers < int.MaxValue && UsedLayers(opt.paintRoads ? CollectRoadStrokes() : new List<Stroke>()).Count > MaxLayers)
-                terrainKey = Fingerprint(terrainKey, "layers", MaxLayers);
+                terrainKey = Fingerprint(terrainKey, "layers-v2", MaxLayers);
             if (updating)
             {
                 if (!dirs.TryGetValue("terrain", out var group) && migrating) group = rootT.Find("Terrain");
@@ -188,7 +188,7 @@ namespace ProtoLevel.Importer
                     td.SetAlphamaps(left, top, current);
                 }
             }
-            if (td.terrainLayers.Length > MaxLayers) FitLayers(td, $"{tx}_{tz}");
+            if (td.terrainLayers.Length > MaxLayers) FitLayers(td, $"{tx}_{tz}", slot);
             EditorUtility.SetDirty(td);
             return td;
         }
@@ -205,7 +205,7 @@ namespace ProtoLevel.Importer
         readonly SortedDictionary<string, List<string>> mergedLayers = new SortedDictionary<string, List<string>>();
 
         /// <summary>Оставить на тайле не больше MaxLayers слоёв: убрать незакрашенные, похожие по цвету слить.</summary>
-        void FitLayers(TerrainData td, string tile)
+        void FitLayers(TerrainData td, string tile, Dictionary<int, int> slot)
         {
             var all = td.terrainLayers;
             int n = all.Length, w = td.alphamapWidth, h = td.alphamapHeight;
@@ -216,18 +216,23 @@ namespace ProtoLevel.Importer
             var colors = new Dictionary<string, string>();
             foreach (int k in Enumerable.Range(0, LayerIds.Length).Concat(customLayers.Keys)
                 .Concat(Enumerable.Range(RoadLayerBase, RoadLayerIds.Length))) colors[LayerId(k)] = LayerColor(k);
+            // До StopAssetEditing у только что созданного слоя ещё нет пути в AssetDatabase.
+            // Слои текущего импорта известны по тем же индексам, что использовались для Alphamap.
+            var imported = new string[n];
+            foreach (var pair in slot) imported[pair.Value] = LayerId(pair.Key);
             var layers = new List<PaintLayer>();
             for (int k = 0; k < n; k++)
             {
                 string path = all[k] ? AssetDatabase.GetAssetPath(all[k]) : "";
-                string id = Path.GetFileNameWithoutExtension(path);
+                string id = imported[k] ?? Path.GetFileNameWithoutExtension(path);
                 // слой, которого нет в эскизе, без цвета: убрать можно, только если он не закрашен
                 bool known = colors.TryGetValue(id, out var hex);
                 Color32 c = ProtoLevelPalette.Hex(hex, Color.gray);
                 layers.Add(new PaintLayer
                 {
                     id = id, area = area[k], r = c.r, g = c.g, b = c.b,
-                    own = path.StartsWith(assetDir + "/Terrain/", StringComparison.Ordinal) && (known || area[k] <= 0),
+                    own = imported[k] != null ||
+                        (path.StartsWith(assetDir + "/Terrain/", StringComparison.Ordinal) && (known || area[k] <= 0)),
                 });
             }
 

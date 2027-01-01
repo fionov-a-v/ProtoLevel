@@ -100,12 +100,14 @@ versions. Downloads are on [Releases](https://github.com/fionov-a-v/ProtoLevel/r
 
 Package `com.protolevel.importer`, folder [unity/com.protolevel.importer](unity/com.protolevel.importer/README.md).
 
-### Unreleased
+### [0.5.1](https://github.com/fionov-a-v/ProtoLevel/releases/tag/unity-v0.5.1) (2027-01-01)
 
-- **Roads in HDRP.** HDRP draws at most 8 terrain layers per tile and silently skips the rest. Road layers came last,
-  so gravel roads, dirt roads and trails disappeared on maps with many layers. A tile now keeps only the layers it
-  needs. If there are still more than 8, the ones closest in color are merged, and the import report lists them with
-  their tiles. A regular update fixes worlds that are already imported.
+- **HDRP roads.** Gravel roads, dirt roads and trails no longer turn black or disappear on import or update
+  because of the eight-layer limit per tile. The importer identifies new layers before Unity assigns their asset paths.
+- The importer drops its unused layers first, then merges similar colors if needed. The report lists each
+  substitution by tile. Layers added manually in Unity are preserved.
+- To repair an existing world, select **Update existing world** with **Terrain → Update changed areas**.
+  Keep the original tile size and reuse the existing export.
 
 ### [0.5.0](https://github.com/fionov-a-v/ProtoLevel/releases/tag/unity-v0.5.0) (2026-12-29)
 

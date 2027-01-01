@@ -191,13 +191,17 @@ The format is described in [docs/WORLD_FORMAT.md](docs/WORLD_FORMAT.md); the mac
 
 Export the village from the first demo as a ZIP and open it via **Tools → ProtoLevel → Import World…**.
 
-Importer **0.5.0** reads road point elevations on import and update. The terrain already includes ditch cuts.
+**Unity Importer 0.5.1** fixes black or missing HDRP roads on maps with many terrain layers.
+For an existing scene, use **Update existing world** with **Terrain → Update changed areas** and the original
+tile size. You can reuse the same world export.
+
+The importer reads road point elevations on import and update. The terrain already includes ditch cuts.
 Reimport matches entities by ID and preserves Unity edits in unchanged terrain areas.
 
 The importer package is [unity/com.protolevel.importer](unity/com.protolevel.importer/README.md) (Unity 2021.3+,
 Built-in/URP/HDRP). To add it: Window → Package Manager → “+” → **Add package from git URL…** →
-`https://github.com/fionov-a-v/ProtoLevel.git?path=/unity/com.protolevel.importer#unity-v0.5.0`
-(the tag pins a release). You can also install the `.tgz` from the [release](https://github.com/fionov-a-v/ProtoLevel/releases/tag/unity-v0.5.0), or use
+`https://github.com/fionov-a-v/ProtoLevel.git?path=/unity/com.protolevel.importer#unity-v0.5.1`
+(the tag pins a release). You can also install the `.tgz` from the [release](https://github.com/fionov-a-v/ProtoLevel/releases/tag/unity-v0.5.1), or use
 Add package from disk → `unity/com.protolevel.importer/package.json` from a clone of the repository.
 To import: Tools → ProtoLevel → Import World… → pick `<name>_export.zip` → **Import into the open scene**.
 

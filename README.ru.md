@@ -161,13 +161,17 @@ python3 serve.py
 
 Экспортируем деревню из первого ролика в ZIP и открываем архив через **Tools → ProtoLevel → Import World…**.
 
-Импортёр **0.5.0** учитывает высоты точек дороги при импорте и обновлении. Канавы уже вырезаны в рельефе.
+**Unity Importer 0.5.1** исправляет чёрные и пропавшие дороги в HDRP на картах с большим числом слоёв.
+Для существующей сцены выберите **Update existing world** и **Terrain → Update changed areas** с прежним
+размером тайла. Можно использовать тот же архив мира.
+
+Импортёр учитывает высоты точек дороги при импорте и обновлении. Канавы уже вырезаны в рельефе.
 Повторный импорт сопоставляет сущности по id и сохраняет ручные правки Unity на неизменённых участках террейна.
 
 Пакет импортёра — [unity/com.protolevel.importer](unity/com.protolevel.importer/README.ru.md) (Unity 2021.3+, Built-in/URP/HDRP).
 Подключение: Window → Package Manager → «+» → **Add package from git URL…** →
-`https://github.com/fionov-a-v/ProtoLevel.git?path=/unity/com.protolevel.importer#unity-v0.5.0`
-(метка закрепляет релиз). Можно поставить и `.tgz` из [релиза](https://github.com/fionov-a-v/ProtoLevel/releases/tag/unity-v0.5.0) или выбрать
+`https://github.com/fionov-a-v/ProtoLevel.git?path=/unity/com.protolevel.importer#unity-v0.5.1`
+(метка закрепляет релиз). Можно поставить и `.tgz` из [релиза](https://github.com/fionov-a-v/ProtoLevel/releases/tag/unity-v0.5.1) или выбрать
 Add package from disk → `unity/com.protolevel.importer/package.json` из клона репозитория.
 Импорт: Tools → ProtoLevel → Import World… → выбрать `<имя>_export.zip` → **Import into the open scene**.
 
